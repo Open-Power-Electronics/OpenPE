@@ -4,6 +4,7 @@ import type { PCB } from '@/lib/pcb';
 import type { PCBRouteGroup, PCBTagPaths, TagNetPaths } from '@/lib/pcb-tag-paths';
 import { useComponentTagGroups, useTagHighlight } from './TagVisualization';
 import { TagLayerProvider } from './TagRouteKey';
+import { configurePCBGeometry } from './pcbGeometryRuntime';
 
 export function useLayoutTagPaths(board: PCB | undefined, group?: PCBRouteGroup) {
   const request = useMemo(() => (board && group ? { board, group } : undefined), [board, group]);
@@ -27,10 +28,12 @@ export function useLayoutTagPaths(board: PCB | undefined, group?: PCBRouteGroup)
       });
     try {
       if (typeof Worker === 'function' && import.meta.url) {
-        worker = new Worker(new URL('./pcbTagPaths.worker.ts', import.meta.url), {
-          type: 'module',
-          name: 'OpenPE tag connections',
-        });
+        worker = configurePCBGeometry(
+          new Worker(new URL('./pcbTagPaths.worker.ts', import.meta.url), {
+            type: 'module',
+            name: 'OpenPE tag connections',
+          }),
+        );
         worker.onmessage = ({ data }) => finish(data);
         worker.onerror = fail;
         worker.postMessage(request);

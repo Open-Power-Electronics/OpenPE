@@ -120,7 +120,9 @@ OpenPE 自动检测本机的 Codex、Claude Code、DeepSeek Harness、Pi 和 Ant
 
 从 [GitHub Releases](https://github.com/Open-Power-Electronics/OpenPE/releases) 下载 Windows x64、macOS arm64 或 Linux x64 安装包。系统要求和首次启动步骤见[安装指南](docs/DEVELOPMENT.md#install-the-app)。
 
-OpenPE 自带[离线 KiCad 元件库](docs/LIBRARIES.md#resources-and-preparation)。内置的 Rust/WebAssembly 模块解析较大的 KiCad 原理图和 PCB 文件的嵌套结构，也负责检查 PCB 电气接触和布线间距、计算铺铜轮廓。原理图和 PCB 布局支持 [WebGPU](docs/ARCHITECTURE.md#shared-2d-drawing) 或 SVG。整板装配和 STEP 预览需要 WebGPU。
+OpenPE 自带[离线 KiCad 元件库](docs/LIBRARIES.md#resources-and-preparation)。内置的 Rust/WebAssembly 模块解析较大的 KiCad 原理图和 PCB 文件的嵌套结构，检查 PCB 电气接触和布线间距，计算铺铜轮廓，并为尚未连通的铜区生成[飞线](docs/LAYOUT.md#airwires-and-copper-display)。
+
+原理图和 PCB 布局支持 [WebGPU 或 SVG](docs/ARCHITECTURE.md#shared-2d-drawing)。在支持的铜层上，WebGPU 可以直接更新高亮颜色，无需重建三角网格。整板装配和 STEP 预览需要 WebGPU。
 
 ### 从源码运行
 

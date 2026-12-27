@@ -1,3 +1,4 @@
+import { pointBounds } from './point-bounds';
 import Clipper from 'clipper-lib';
 import type { Point } from './circuit';
 import type { Pad } from './pcb';
@@ -221,10 +222,7 @@ export function padBoundPoints(pad: PadBounds): Point[] {
         ]),
       ),
     ];
-    const minX = Math.min(...points.map(({ x }) => x)),
-      maxX = Math.max(...points.map(({ x }) => x));
-    const minY = Math.min(...points.map(({ y }) => y)),
-      maxY = Math.max(...points.map(({ y }) => y));
+    const { minX, minY, maxX, maxY } = pointBounds(points);
     return [
       { x: minX, y: minY },
       { x: minX, y: maxY },

@@ -3,6 +3,7 @@
 
 #![cfg(any(test, target_arch = "wasm32"))]
 
+mod airwire;
 mod drag;
 mod fill;
 mod outline;
@@ -268,6 +269,11 @@ mod wasm {
     #[unsafe(no_mangle)]
     pub extern "C" fn footprint_leads() -> i32 {
         BUFFER.with_borrow_mut(|b| b.solve(drag::leads))
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn airwire_tree() -> i32 {
+        BUFFER.with_borrow_mut(|b| b.solve(airwire::tree))
     }
 
     #[unsafe(no_mangle)]

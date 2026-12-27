@@ -27,8 +27,8 @@ flowchart TB
     GUI <--> API
     API --> Core[Core: ProjectCore]
     Core --> Domain[Pure domain models / geometry: lib]
-    Domain --> Validation[Editor and snapshot validators · shared PCB records]
-    GUI <-->|Board and native rule context| CopperWorker[Saved copper display and preview Workers]
+    Domain --> Validation[Editor and snapshot validators · shared PCB records and diagnostics]
+    GUI <-->|Display and inspection data| CopperWorker[Saved copper, preview and tag Workers]
     CopperWorker --> Domain
     GUI -->|Calculation ports| Core
     Core <-->|Checked fill and read-only DRC inputs| PCBWorkers[Dedicated renderer Workers]
@@ -37,7 +37,7 @@ flowchart TB
     PCBWorkers --> Domain
     GUI -->|Fixed local asset| Compiler[PCB WebAssembly compiler worker]
     Compiler -->|Compiled module| Geometry[Rust WebAssembly · private instance per realm]
-    Domain -->|KiCad token ranges, contacts, clearance and pours| Geometry
+    Domain -->|KiCad tokens, contacts, airwire trees, clearance and pours| Geometry
     API --> Plugin[Plugin: SPICE / Pulsim / Layout Thermal / PCB guidance]
     API --> Parasitics[Plugin: Layout Parasitics]
     API --> EMC[Plugin: EMC Analysis · intent / geometric review / reports]
@@ -61,9 +61,14 @@ projects repeated sheets by instance path and writes each drawing once.
 `lib/schematic-sheet-extract.ts` partitions the selection and checks connectivity.
 `lib/schematic-hierarchy.ts` projects the native interface
 geometry used by the canvas and wire tools.
-`lib/schematic-connectivity.ts` compiles sheet-local contacts and cross-sheet
-links for PCB synchronization, ERC, KiCad XML, hierarchical SPICE and
-schematic highlighting. Native PCB paths use the
+`lib/schematic-contacts.ts` indexes each sheet's wire segments for grouping,
+connectivity and ERC. Local cells and long spans filter candidates. The
+distance and endpoint tests decide contact. Grouping scans each coordinate
+once. Connectivity visits every anchor in native wire order for tracing.
+ERC retains its separate search budget. Single-sheet SPICE shares the anchor
+groups but uses its own contact predicate.
+`lib/schematic-connectivity.ts` adds cross-sheet links for PCB synchronization,
+ERC, KiCad XML, hierarchical SPICE and schematic highlighting. Native PCB paths use the
 project-wide symbol index from `lib/kicad-project.ts`.
 
 The mounted Schematic visualization requests [net and tag highlights](../DESIGN.md#schematic-canvas)
@@ -186,13 +191,17 @@ The Workbench starts a fixed compiler worker once per renderer. In production
 the service permits WebAssembly compilation only for a worker request to
 `/pcb-geometry-worker.js`. It keeps the document CSP unchanged. The worker
 fetches only `/pcb-geometry.wasm` from the same origin, rejects redirects and
-host imports, and receives no project input. The renderer shares compiled
-code with the copper preview and transaction workers through structured
-cloning. Each realm owns separate, bounded scratch buffers and at most one
+host imports and receives no project input.
+
+The renderer sends the compiled module by structured clone before the first
+calculation message. A copper transaction waits for preparation. Preview,
+full-board display, DRC and tag workers take the module when already available.
+A display request containing only zones skips it. Each realm instantiates
+its own module with separate, bounded scratch buffers and at most one
 prepared [routing outline](LAYOUT.md#bounded-walk-around-routing). The kernel
 uses numeric geometry buffers and bounded UTF-16 windows for KiCad
 S-expressions. It has no access to grants, I/O, project objects or undo.
-Until the renderer installs the module, TypeScript supplies both paths.
+TypeScript handles requests that start without the module.
 In Electron, `server/sexpr-format.mjs` shares a parser across the main
 process services. The first eligible read loads the bundled module from
 `out/` in a package or `public/` during development. A parse error rejects
@@ -375,7 +384,8 @@ the editor's tool availability and the pin overlay.
 `model-viewport.ts` owns the WebGPU session for each 3D canvas. Assembly,
 the library and footprint previews, and the standalone STEP editor reconfigure
 their existing canvas once after device loss. This preserves the scene,
-controls and camera. `model-preview-surface.ts` coalesces changes and stops
+controls and camera. The [3D rasterizer](LAYOUT.md#scene-lifetime-and-rendering) batches adjacent
+instances after sorting. `model-preview-surface.ts` coalesces changes and stops
 drawing idle previews. If no device is available, a required feature exceeds
 device limits or recovery fails, the preview reports an error with a retry
 action. A failure confined to Render leaves the editing viewport usable.
@@ -639,14 +649,6 @@ remain in Core.
 
 ### Shared 2D drawing
 
-`drawing/batch.ts` packs GPU instances and triangulates display polygons.
-Layout groups straight and curved tracks once for SVG targets and GPU ink,
-preserving their order on each layer. Fill passes reserve space for all
-visible triangles together and keep the original mask slot of each zone.
-The WebGPU backend and Layout load it on demand. Copper workers use the same
-triangulator through `drawing/copper.ts`. Workbench can retain a prepared
-display without importing the tessellator or GPU pipeline at startup.
-
 `components/drawing/` is a browser-only GUI adapter for the main Schematic
 and PCB Layout canvases. Each active surface requests one WebGPU device with
 three pipelines sharing a shader module. Missing adapters, initialization failures and GPU errors leave SVG
@@ -655,16 +657,35 @@ device. Deactivation releases targets, buffers and the device. Reactivation
 starts a new session. Pending initialization cannot publish to a retired
 surface.
 
+`drawing/batch.ts` packs GPU instances and triangulates display polygons.
+The WebGPU backend and Layout load it on demand. Copper workers use the same
+triangulator through `drawing/copper.ts`. Workbench can retain a prepared
+display without importing the tessellator or GPU pipeline at startup.
+Layout groups straight and curved tracks once for SVG targets and GPU ink,
+preserving their order on each layer.
+
 Geometry uses millimetres relative to a local origin. Each WebGPU instance
 draws a triangle strip. Triangle-only batches submit three vertices per
 instance. Other batches submit four, repeating the third vertex of any
 triangle to preserve paint order without adding a visible face.
-The general buffer holds 12 floats per instance. A single-color triangle
-batch retains seven floats per triangle for the three coordinates and mask
-slot, plus one four-float color uniform. Recoloring the full batch leaves
-its vertices in place. A plain fill interpolates no attributes. A track
-preview switches to the masked shader on the same buffer, carrying local
-coordinates and the mask slot. Mixed colors use the general pipeline.
+The general buffer holds 12 floats per instance.
+
+Layout packs visible copper directly into seven floats per triangle, six
+coordinates and the original zone slot. A 128-row color table uses row zero
+for a plain solid fill. Slots 1 through 127 address both a color and a
+preview mask, preserving gaps for hidden zones. Mixed colors and masked
+previews use the same vertex buffer. If a visible slot exceeds 127, a
+single color still uses the compact buffer and mixed colors use general
+instances. The [preview mask](LAYOUT.md#saved-zone-fills) has its own bounds.
+
+Only the exact ordered keys of privately frozen display polygons in the same
+slots allow reuse of the packed vertices, origin and clipping bounds.
+Recoloring then uploads only the changed range of the color table. A changed
+or unowned source requires repacking. Other artwork made entirely of
+single-color triangles can also use the compact buffer.
+Each target keeps private copies of its last camera and active mask values.
+Only the span between the first and last changed floats is uploaded. Removing
+a mask clears its header once. A later preview starts with a fresh upload.
 The [Layout zoom pass](LAYOUT.md#layout-tools-and-navigation) also uses
 strips for dashed zone outlines, with coverage computed in the fragment shader.
 Each frame submits all changed layers together.
@@ -985,16 +1006,29 @@ keyboard/IME-safe Pin/Unpin and removal from the list.
 TypeScript before building the dependent service bundles. Static validation
 keeps the schema branches read by enum errors and property-key checks.
 Unrecognized generated accesses fail the build. The validators and Node ESM
-services use compact whitespace and retain function names and complete errors.
-The validator generator shares the construction of complete Ajv errors and
-shortens generated local names. Each failure still gets fresh parameters.
-Services share `server/project-format.mjs` for project data. Those that use
-polygon operations import the pinned Clipper implementation once per host
-process from `server/clipper-format.mjs`. The renderer and its workers bundle
-their own dependencies. Independent outputs build concurrently.
+services use compact syntax and retain function names and complete errors.
+The validator generator shortens local names and shares literal diagnostics
+across both roots. A single error assignment followed by an immediate false
+return can share its schema path prefix and rejection code. Each failure gets
+fresh parameters. Enum values, dynamic expressions and temporary branch errors
+stay in their original scope. The tests compare complete diagnostics with
+standalone Ajv output, including property paths and escaped keys.
+Host services share `server/project-format.mjs` for project data. Manufacturing
+and XML export use its native board reader and schematic hierarchy. Services
+that need polygon operations, capability checks or KiCad stroke text import
+`server/clipper-format.mjs`, `server/capability-schema-format.mjs` or
+`server/pcb-stroke-format.mjs` once per host realm. Each bundle retains its
+own immutable input registry. The renderer and its workers bundle their own
+dependencies. Independent outputs build concurrently.
 `scripts/write-generated-file.mjs` compares complete bytes,
 preserves unchanged files and atomically replaces changed files with bounded
 Windows retries.
+
+Format preparation also derives the renderer's KaTeX stylesheet from the
+installed package. It keeps the WOFF2 source of every font face and the
+original layout rules. A change to the expected source lists stops the build
+for review. Next fingerprints and packages the local fonts. The development
+cache checks both the dependency stylesheet and its generated output.
 
 DesktopWorkspace sends serialized recovery through the required desktop preload
 `writeWorkspaceRecovery` port. `electron/workspace-recovery.cjs` checks the trusted
@@ -1210,19 +1244,12 @@ notice, cancellation within 1 s and worker shutdown checks remain independent.
 
 `npm test -- --test-concurrency=2` lowers the full suite's memory pressure.
 
-`node scripts/check-startup-ui.mjs --bundle-only` checks the split renderer
-without opening a browser. It sums minified esbuild output bytes for the
-startup imports and compares that set with the deferred editors or response
-formatter added, counting shared chunks once. It checks that thumbnails and
-the browser project loader exclude full projects from their static imports.
-Each project has its own deferred payload. The reported byte counts cover
-the esbuild graph only. Measure Next.js output and desktop timing separately.
+See [performance and size checks](DEVELOPMENT.md#performance-and-size-checks)
+for the startup graph, production worker checks and browser pixel comparisons.
 
 `scripts/renderer-fixture-helpers.mjs` mounts one in-memory script with its
 generated styles for isolated Layout, datasheet and simulation UI checks.
 Worker URLs are disabled unless the fixture serves its own worker modules.
-Run the exported worker check after the production build to verify worker
-loading and results.
 
 `tests/gui-agent-parity.test.ts` compares native KiCad bytes and undo for GUI
 and Agent edits behind revision, Source and close gates. Host parity checks

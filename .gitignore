@@ -16,6 +16,7 @@ node_modules/
 /test-results/
 /rust/pcb-geometry/target/
 /public/pcb-geometry.wasm
+/app/katex.generated.css
 /lib/home-preview-sheets.json
 /lib/home-project-data/
 /promotion/

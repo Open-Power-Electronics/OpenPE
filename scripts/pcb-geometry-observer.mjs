@@ -12,6 +12,7 @@ export function observePCBGeometry() {
       if (typeof original.footprint_leads !== 'function') return original;
       const seen = { ...original };
       for (const name of [
+        'airwire_tree',
         'footprint_leads',
         'prepare_outline',
         'check_outline',

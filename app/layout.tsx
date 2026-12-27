@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import 'katex/dist/katex.min.css';
+import './katex.generated.css';
 import './globals.css';
 import './workspace.css';
 import './layout-editor.css';

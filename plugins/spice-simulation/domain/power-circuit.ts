@@ -1,5 +1,5 @@
 import type { Part } from '../../../lib/circuit';
-import { partFields, unitGraphics } from '../../../lib/library';
+import { partFields, unitPins } from '../../../lib/library';
 import { nonDefaultComponentDetails } from '../../../lib/project-document';
 import { isSimulationField } from '../../../lib/simulation-fields';
 import { participatesInSimulation } from '../../../lib/simulation-participation';
@@ -73,7 +73,7 @@ export function powerCircuit(d: SpiceCircuit, stem: string): PowerView {
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
     if (!kind || (active && !marker && kind !== 'SUBCKT' && !source && !primitive))
       throw new Error(ref + ': restore the reviewed SPICE model.');
-    const pins = unitGraphics(lib, unit).flatMap((graphic) => children(graphic, 'pin'));
+    const pins = unitPins(lib, unit);
     // Library fields are not an alternate source of executable bindings.
     // Check them separately, including changes masked by an instance property.
     const symbolKey = libId + '/' + unit;

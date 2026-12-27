@@ -1,7 +1,11 @@
-import { validateProject, type Project } from './project';
+import {
+  parseKiCadPCB,
+  projectNativeFiles,
+  projectSchematicSymbols,
+  validateProject,
+  type Project,
+} from './project';
 import type { Point } from './circuit';
-import { projectNativeFiles, projectSchematicSymbols } from './kicad-project';
-import { parseKiCadPCB } from './kicad-pcb';
 import { child, children, parseSExpr, val, type SExpr } from './sexpr';
 import {
   hasNativeCustomPads,

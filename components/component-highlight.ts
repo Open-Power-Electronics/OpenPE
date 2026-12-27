@@ -1,7 +1,8 @@
+import type { GeometryBounds } from '@/lib/point-bounds';
 import { findSchematic, type Project } from '@/lib/project';
 import { projectSchematicPages } from '@/lib/kicad-project';
 import { schematicBranch, schematicSheetBlocks } from '@/lib/schematic-hierarchy';
-import { createEmptyPCB, pcbBounds, type PCBBounds } from '@/lib/pcb-layout';
+import { createEmptyPCB, pcbBounds } from '@/lib/pcb-layout';
 import type { PCB } from '@/lib/pcb';
 import type { Point } from '@/lib/circuit';
 
@@ -14,7 +15,7 @@ export type ModelComponentFocus = { request: number; board: PCB } & (
 );
 type ComponentHighlightTarget =
   | { view: 'canvas'; sheetId: string; partId: string; location: Point }
-  | { view: 'layout' | '3d'; board: PCB; footprintId: string; footprintIds?: string[]; bounds?: PCBBounds; location: Point };
+  | { view: 'layout' | '3d'; board: PCB; footprintId: string; footprintIds?: string[]; bounds?: GeometryBounds; location: Point };
 
 /** Resolve only the native symbol association; references and captions are not links. */
 export function resolveComponentHighlight(

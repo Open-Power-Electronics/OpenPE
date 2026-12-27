@@ -1,6 +1,7 @@
 import { memo, useId, type ComponentProps } from 'react';
 import type { Circuit } from '@/lib/circuit';
 import { pinPositions } from '@/lib/circuit';
+import { emptyBounds, includePoint } from '@/lib/point-bounds';
 import { partTransform } from '@/lib/schematic-edit';
 import SymbolGraphic from './SymbolGraphic';
 import SchematicText from './SchematicText';
@@ -71,27 +72,35 @@ const SchematicThumbnail = memo(function SchematicThumbnail({
   const instances = d.parts.map((part) => ({ part, id: graphicId(part) }));
   const blocks = schematicSheetBlocks(d);
   const ports = compact ? [] : schematicSheetPorts(d);
-  const content = [
-    ...d.parts,
-    ...d.parts.flatMap((p) => pinPositions(p, d.libraries[p.libId])),
-    ...schematicSheetCorners(blocks),
-    ...schematicSheetHeadingCorners(blocks),
-    ...schematicTexts(d.original),
-    ...schematicPolylines(d.original).flatMap((line) => line.points),
-    ...schematicNoteBoxCorners(d.original),
-    ...schematicImageCorners(d.original),
-  ];
+  const bounds = emptyBounds();
+  for (const part of d.parts) {
+    includePoint(bounds, part);
+    for (const pin of pinPositions(part, d.libraries[part.libId])) includePoint(bounds, pin);
+  }
+  for (const group of [
+    schematicSheetCorners(blocks),
+    schematicSheetHeadingCorners(blocks),
+    schematicTexts(d.original),
+    schematicNoteBoxCorners(d.original),
+    schematicImageCorners(d.original),
+  ])
+    for (const point of group) includePoint(bounds, point);
+  for (const line of schematicPolylines(d.original))
+    for (const point of line.points) includePoint(bounds, point);
   // Port leads can extend past the circuit or disappear when an interface pin
   // is removed. Fit the stable drawing and use routes for wire-only sheets.
-  const points =
-    compact && content.length
-      ? content
-      : [...content, ...d.wires.flatMap(({ a, b }) => [a, b]), ...d.labels, ...ports];
-  if (!points.length) points.push({ x: 0, y: 0 });
-  const minX = Math.min(...points.map((p) => p.x));
-  const minY = Math.min(...points.map((p) => p.y));
-  const spanX = Math.max(...points.map((p) => p.x)) - minX;
-  const spanY = Math.max(...points.map((p) => p.y)) - minY;
+  if (!compact || bounds.minX === Infinity) {
+    for (const { a, b } of d.wires) {
+      includePoint(bounds, a);
+      includePoint(bounds, b);
+    }
+    for (const label of d.labels) includePoint(bounds, label);
+    for (const port of ports) includePoint(bounds, port);
+  }
+  if (bounds.minX === Infinity) includePoint(bounds, { x: 0, y: 0 });
+  const { minX, minY, maxX, maxY } = bounds;
+  const spanX = maxX - minX;
+  const spanY = maxY - minY;
   const pad = compact ? Math.max(3, Math.max(spanX, spanY) * 0.12) : 10;
   return (
     <svg viewBox={`${minX - pad} ${minY - pad} ${spanX + 2 * pad} ${spanY + 2 * pad}`}>

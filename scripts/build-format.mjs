@@ -38,6 +38,19 @@ await loadSupplementalDatasheets();
 await import('./build-manufacturing-font.mjs');
 await buildHomePreviews();
 
+// Each KaTeX face ships three encodings. Keep its original WOFF2 source and
+// all layout rules, and let Next fingerprint the local files as usual.
+const mathCss = await readFile('node_modules/katex/dist/katex.min.css', 'utf8');
+const sources =
+  /src:url\(fonts\/(KaTeX_[\w-]+)\.woff2\) format\("woff2"\),url\(fonts\/\1\.woff\) format\("woff"\),url\(fonts\/\1\.ttf\) format\("truetype"\)/g;
+const faces = mathCss.match(/@font-face\{/g)?.length;
+if (!faces || mathCss.match(sources)?.length !== faces)
+  throw new Error('Review the installed KaTeX font sources before building the renderer.');
+await writeGeneratedFile(
+  'app/katex.generated.css',
+  mathCss.replace(sources, 'src:url(../node_modules/katex/dist/fonts/$1.woff2) format("woff2")'),
+);
+
 function servicePath(builder, filename) {
   return path
     .relative(
@@ -48,49 +61,45 @@ function servicePath(builder, filename) {
     .replace(/^(?![.])/, './');
 }
 
-// One parser instance per host realm. The consuming bundle still owns each
-// detached tree, including its immutable registry and semantic validation.
-const sharedParser = {
-  name: 'shared-kicad-parser',
-  setup(builder) {
-    builder.onResolve({ filter: /^\.\/sexpr-wasm$/ }, () => ({
-      path: servicePath(builder, 'sexpr-format.mjs'),
-      external: true,
-      sideEffects: false,
-    }));
+// Share pure helpers and the KiCad parser per host realm. Leave ownership
+// registries and validation of detached project trees in their own bundles.
+function sharedSource(source, output, sideEffects = false) {
+  const target = path.resolve(source);
+  const filter = new RegExp('/' + path.basename(source) + '(?:\\.ts)?$');
+  return {
+    name: 'shared-' + output,
+    setup(builder) {
+      builder.onResolve({ filter }, (args) => {
+        if (args.kind === 'entry-point') return;
+        const resolved = path.resolve(args.resolveDir, args.path).replace(/\.ts$/, '');
+        if (resolved === target)
+          return {
+            path: servicePath(builder, output + '-format.mjs'),
+            external: true,
+            sideEffects,
+          };
+      });
+    },
+  };
+}
+
+const sharedProject = sharedSource('lib/project', 'project', true);
+const sharedModelCad = sharedSource('lib/model-cad', 'model-cad', true);
+const hostModules = [
+  sharedSource('lib/sexpr-wasm', 'sexpr'),
+  sharedSource('lib/pcb-stroke-text', 'pcb-stroke'),
+  sharedSource('api/capability-schema', 'capability-schema'),
+  {
+    name: 'shared-host-clipper',
+    setup(builder) {
+      builder.onResolve({ filter: /^clipper-lib$/ }, () => ({
+        path: servicePath(builder, 'clipper-format.mjs'),
+        external: true,
+        sideEffects: false,
+      }));
+    },
   },
-};
-// Keep Clipper out of services whose tree-shaken entry points never use geometry.
-const sharedClipper = {
-  name: 'shared-host-clipper',
-  setup(builder) {
-    builder.onResolve({ filter: /^clipper-lib$/ }, () => ({
-      path: servicePath(builder, 'clipper-format.mjs'),
-      external: true,
-      sideEffects: false,
-    }));
-  },
-};
-const sharedProject = {
-  name: 'shared-project-format',
-  setup(builder) {
-    builder.onResolve({ filter: /^(?:\.\/|\.\.\/).*project(?:\.ts)?$/ }, (args) => {
-      const resolved = path.resolve(args.resolveDir, args.path).replace(/\.ts$/, '');
-      if (resolved === path.resolve('lib/project'))
-        return { path: servicePath(builder, 'project-format.mjs'), external: true };
-    });
-  },
-};
-// Component shapes use the exact same CAD validator as the host kernel.
-const sharedModelCad = {
-  name: 'shared-model-cad-format',
-  setup(builder) {
-    builder.onResolve({ filter: /^\.\/model-cad$/ }, () => ({
-      path: './model-cad-format.mjs',
-      external: true,
-    }));
-  },
-};
+];
 
 async function build(options) {
   // Keep readable function names, exports and line breaks. The standalone
@@ -99,8 +108,8 @@ async function build(options) {
   const compact = validator || options.outfile.endsWith('-format.mjs');
   const result = await compile({
     ...options,
-    ...(compact && { minifyWhitespace: true, lineLimit: 160 }),
-    ...(validator && { minifyIdentifiers: true, minifySyntax: true, keepNames: true }),
+    ...(compact && { minifyWhitespace: true, minifySyntax: true, lineLimit: 160 }),
+    ...(validator && { minifyIdentifiers: true, keepNames: true }),
     write: false,
   });
   for (const output of result.outputFiles) await writeGeneratedFile(output.path, output.contents);
@@ -1201,7 +1210,7 @@ const service = (entry, outfile, plugins = []) =>
     platform: 'node',
     format: 'esm',
     outfile,
-    plugins: [sharedClipper, sharedParser, ...plugins],
+    plugins: [...hostModules, ...plugins],
     banner,
   });
 const ajv = new Ajv({
@@ -1295,6 +1304,7 @@ await Promise.all([
     banner,
   }),
   service('api/capability-schema.ts', 'server/capability-schema-format.mjs'),
+  service('lib/pcb-stroke-text.ts', 'server/pcb-stroke-format.mjs'),
   build({
     entryPoints: ['plugins/runtime/project-data.mjs'],
     bundle: true,

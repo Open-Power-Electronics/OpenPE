@@ -1,3 +1,4 @@
+import { emptyBounds, includePoint, type GeometryBounds } from './point-bounds';
 import type { Point } from './circuit';
 import type { CopperLayer, Pad, PCB } from './pcb';
 import {
@@ -7,7 +8,6 @@ import {
   queryBoundsIndex,
   segmentDistance,
   type BoundsIndex,
-  type GeometryBounds,
 } from './pcb-collision';
 import { padCopperLayers } from './pcb-connectivity';
 import { padDrillLine, padPosition } from './pcb-layout';
@@ -45,20 +45,13 @@ const keptViaEnd = (via: Via, layer: CopperLayer) =>
 const stroke = (line: Line, radius: number): Shape => ({ lines: [line], radius, precision: 0 });
 
 function shapeBounds(shape: Shape): GeometryBounds {
-  const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
-  for (const [a, b] of shape.lines) {
-    bounds.minX = Math.min(bounds.minX, a.x, b.x);
-    bounds.minY = Math.min(bounds.minY, a.y, b.y);
-    bounds.maxX = Math.max(bounds.maxX, a.x, b.x);
-    bounds.maxY = Math.max(bounds.maxY, a.y, b.y);
-  }
+  const bounds = emptyBounds();
   const extent = shape.radius + shape.precision;
-  return {
-    minX: bounds.minX - extent,
-    minY: bounds.minY - extent,
-    maxX: bounds.maxX + extent,
-    maxY: bounds.maxY + extent,
-  };
+  for (const [a, b] of shape.lines) {
+    includePoint(bounds, a, extent);
+    includePoint(bounds, b, extent);
+  }
+  return bounds;
 }
 
 function boreContact(bore: Shape, candidate: Shape, spend: Spend) {

@@ -1,9 +1,10 @@
+import { type GeometryBounds, pointBounds } from './point-bounds';
 import type { Point } from './circuit';
 import { insidePolygon, polygonEdges, segmentDistance } from './pcb-collision';
 import { analyzePCBConnectivity, type Airwire } from './pcb-connectivity';
 import { defaultPCBDisplay, pcbFootprintBodyBounds } from './pcb-display';
 import { createPCBFootprintDrag } from './pcb-footprint-drag';
-import { footprintPoint, padPosition, type PCBBounds, type PCBSelection } from './pcb-layout';
+import { footprintPoint, padPosition, type PCBSelection } from './pcb-layout';
 import { boardPolygons, worldZones, type Polygon } from './pcb-polygons';
 import type { Footprint, Pad, PCB } from './pcb';
 
@@ -11,41 +12,30 @@ const quarterTurns = [0, 90, -90, 180];
 const geometryDisplay = defaultPCBDisplay();
 const edgeTolerance = 0.000001;
 
-function boundsOf(points: readonly Point[]): PCBBounds {
-  return points.reduce(
-    (box, { x, y }) => ({
-      minX: Math.min(box.minX, x),
-      maxX: Math.max(box.maxX, x),
-      minY: Math.min(box.minY, y),
-      maxY: Math.max(box.maxY, y),
-    }),
-    { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity },
-  );
-}
-const cornersOf = ({ minX, maxX, minY, maxY }: PCBBounds) => [
+const cornersOf = ({ minX, maxX, minY, maxY }: GeometryBounds) => [
   { x: minX, y: minY },
   { x: maxX, y: minY },
   { x: maxX, y: maxY },
   { x: minX, y: maxY },
 ];
-const overlaps = (a: PCBBounds, b: PCBBounds, gap = 0) =>
+const overlaps = (a: GeometryBounds, b: GeometryBounds, gap = 0) =>
   a.minX < b.maxX + gap && a.maxX + gap > b.minX && a.minY < b.maxY + gap && a.maxY + gap > b.minY;
-const includes = (box: PCBBounds, { x, y }: Point, tolerance = 0) =>
+const includes = (box: GeometryBounds, { x, y }: Point, tolerance = 0) =>
   x >= box.minX - tolerance &&
   x <= box.maxX + tolerance &&
   y >= box.minY - tolerance &&
   y <= box.maxY + tolerance;
-const dimensions = (box: PCBBounds) => ({ x: box.maxX - box.minX, y: box.maxY - box.minY });
-const centerOf = (box: PCBBounds) => ({
+const dimensions = (box: GeometryBounds) => ({ x: box.maxX - box.minX, y: box.maxY - box.minY });
+const centerOf = (box: GeometryBounds) => ({
   x: (box.minX + box.maxX) / 2,
   y: (box.minY + box.maxY) / 2,
 });
-const areaOf = (box: PCBBounds) => (box.maxX - box.minX) * (box.maxY - box.minY);
+const areaOf = (box: GeometryBounds) => (box.maxX - box.minX) * (box.maxY - box.minY);
 const centroid = (points: readonly Point[]) => ({
   x: points.reduce((sum, point) => sum + point.x, 0) / points.length,
   y: points.reduce((sum, point) => sum + point.y, 0) / points.length,
 });
-const translate = (box: PCBBounds, { x, y }: Point): PCBBounds => ({
+const translate = (box: GeometryBounds, { x, y }: Point): GeometryBounds => ({
   minX: x + box.minX,
   maxX: x + box.maxX,
   minY: y + box.minY,
@@ -54,21 +44,21 @@ const translate = (box: PCBBounds, { x, y }: Point): PCBBounds => ({
 
 function footprintBounds(board: PCB, part: Footprint) {
   const local = pcbFootprintBodyBounds(board, part, geometryDisplay);
-  return local && boundsOf(cornersOf(local).map((point) => footprintPoint(part, point)));
+  return local && pointBounds(cornersOf(local).map((point) => footprintPoint(part, point)));
 }
 
 function region(polygon: Polygon) {
-  const bounds = boundsOf(polygon.outer);
+  const bounds = pointBounds(polygon.outer);
   const edges = polygonEdges(polygon).map(([start, end]) => ({
     start,
     end,
-    bounds: boundsOf([start, end]),
+    bounds: pointBounds([start, end]),
   }));
   return {
     bounds,
     edgeCount: edges.length,
     containsPoint: (point: Point) => includes(bounds, point) && insidePolygon(point, polygon),
-    touchesBoundary(box: PCBBounds, corners: Point[]) {
+    touchesBoundary(box: GeometryBounds, corners: Point[]) {
       return edges.some(
         ({ start, end, bounds }) =>
           overlaps(bounds, box, edgeTolerance) &&
@@ -85,7 +75,7 @@ function region(polygon: Polygon) {
 
 type Region = ReturnType<typeof region>;
 
-function intersectsRegion(polygon: Region, box: PCBBounds, corners: Point[]) {
+function intersectsRegion(polygon: Region, box: GeometryBounds, corners: Point[]) {
   return (
     overlaps(polygon.bounds, box, edgeTolerance) &&
     (corners.some(polygon.containsPoint) || polygon.touchesBoundary(box, corners))
@@ -134,11 +124,11 @@ function placementGeometry(board: PCB, spacing: number) {
     points,
     pitch,
     center: centerOf(largest.bounds),
-    outside(box: PCBBounds) {
+    outside(box: GeometryBounds) {
       const corners = cornersOf(box);
       return !islands.some((island) => intersectsRegion(island, box, corners));
     },
-    fits(box: PCBBounds) {
+    fits(box: GeometryBounds) {
       const corners = cornersOf(box);
       return (
         islands.some(
@@ -175,7 +165,7 @@ function placementLinks(board: PCB, ids: ReadonlySet<string>, edges: readonly Ai
 }
 
 type Connection = { pad: Pad; point: Point };
-type Target = { part: Footprint; body: PCBBounds; links: Link[]; fixedCount: number };
+type Target = { part: Footprint; body: GeometryBounds; links: Link[]; fixedCount: number };
 
 function groupAirwireLength(board: PCB, targets: Target[], ids: ReadonlySet<string>) {
   const poses = new Map(board.footprints.map((part) => [part.id, part]));
@@ -193,7 +183,7 @@ function rankPoses(
   board: PCB,
   part: Footprint,
   connections: Connection[],
-  occupied: PCBBounds[],
+  occupied: GeometryBounds[],
   focus: Point,
   geometry: Geometry,
   spacing: number,
@@ -306,7 +296,7 @@ function placeGroup(
   board: PCB,
   targets: Target[],
   ids: ReadonlySet<string>,
-  bodies: ReadonlyMap<string, PCBBounds>,
+  bodies: ReadonlyMap<string, GeometryBounds>,
   focus: Point,
   geometry: Geometry,
   spacing: number,

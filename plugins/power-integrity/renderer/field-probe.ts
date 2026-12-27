@@ -1,3 +1,4 @@
+import type { GeometryBounds } from '../../../lib/point-bounds';
 import type { Point } from '../../../lib/circuit';
 import {
   edgeBounds,
@@ -5,7 +6,6 @@ import {
   makeBoundsIndex,
   pointSegmentDistance,
   queryBoundsIndex,
-  type GeometryBounds,
 } from '../../../lib/pcb-collision';
 import type { CopperLayer, PCB } from '../../../lib/pcb';
 import { padDrillLine } from '../../../lib/pcb-layout';

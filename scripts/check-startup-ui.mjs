@@ -107,6 +107,11 @@ assert.ok(eagerMarkdownBytes - afterBytes > 300_000, 'Response formatting stays 
 const sizes = {
   beforeBytes,
   afterBytes,
+  // This is a contribution to afterBytes, never a separate download.
+  startupValidatorBytes: [...startupFiles].reduce(
+    (sum, file) => sum + (outputs[file].inputs['lib/project-validator.mjs']?.bytesInOutput ?? 0),
+    0,
+  ),
   eagerMarkdownBytes,
   deferredMarkdownBytes: eagerMarkdownBytes - afterBytes,
   reductionPercent: +((1 - afterBytes / beforeBytes) * 100).toFixed(1),

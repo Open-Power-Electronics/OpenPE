@@ -1,6 +1,7 @@
-import { pinPositions, type Circuit, type Part, type Point } from './circuit';
+import { partPinGeometry, type Circuit, type Part, type Point } from './circuit';
 import { componentTagGroups, type ComponentTag } from './component-tags';
-import { symbolAnnotation, unitGraphics } from './library';
+import { pointBounds } from './point-bounds';
+import { symbolAnnotation, unitGraphics, unitPins } from './library';
 import { documentPinKey, projectPhysicalNetGroups } from './project-net-groups';
 import { fieldId } from './schematic-edit';
 import {
@@ -9,7 +10,7 @@ import {
   schematicConnectivity,
 } from './schematic-connectivity';
 import { schematicSheetBlocks, schematicSheetPorts } from './schematic-hierarchy';
-import { child, children, val } from './sexpr';
+import { child, val } from './sexpr';
 import { symbolBodyBounds } from './symbol-bounds';
 import { symbolRole } from './symbol-role';
 
@@ -51,13 +52,12 @@ function bodyBounds(part: Part, circuit: Circuit) {
     x: part.x + (part.mirror === 'y' ? -1 : 1) * (point.x * cosine - point.y * sine),
     y: part.y + (part.mirror === 'x' ? -1 : 1) * (point.x * sine + point.y * cosine),
   }));
-  const minX = Math.min(...corners.map((point) => point.x));
-  const minY = Math.min(...corners.map((point) => point.y));
+  const { minX, minY, maxX, maxY } = pointBounds(corners);
   return {
     x: rounded(minX),
     y: rounded(minY),
-    width: rounded(Math.max(...corners.map((point) => point.x)) - minX),
-    height: rounded(Math.max(...corners.map((point) => point.y)) - minY),
+    width: rounded(maxX - minX),
+    height: rounded(maxY - minY),
   };
 }
 
@@ -122,12 +122,12 @@ export function schematicOrganizationGeometry(circuit: Circuit) {
   return {
     symbols: boundedGeometry(circuit.parts, 6100, (part) => {
       const library = circuit.libraries[part.libId];
-      const definitions = unitGraphics(library, part.unit || 1).flatMap((group) => children(group, 'pin'));
+      const { definitions, positions } = partPinGeometry(part, library);
       const bounds = bodyBounds(part, circuit);
       return [
         part.id, part.ref, part.x, part.y,
         bounds && [bounds.x, bounds.y, bounds.width, bounds.height],
-        pinPositions(part, library).map(({ x, y }, index) => [val(child(definitions[index], 'number')), x, y]),
+        positions.map(({ x, y }, index) => [val(child(definitions[index], 'number')), x, y]),
       ];
     }),
     sheets: boundedGeometry(schematicSheetBlocks(circuit), 1100, (block) => [
@@ -156,16 +156,13 @@ export function schematicDrafting(circuit: Circuit) {
     emittedPins = 0;
   const componentItems = circuit.parts.slice(0, limits.components).map((part) => {
     const library = circuit.libraries[part.libId];
-    const definitions = unitGraphics(library, part.unit || 1).flatMap((group) =>
-      children(group, 'pin'),
-    );
-    const locations = pinPositions(part, library);
+    const { definitions, positions } = partPinGeometry(part, library);
     const available = Math.min(limits.pinsPerComponent, limits.pins - emittedPins);
     const pins = definitions.map((pin, index) => ({
       number: val(child(pin, 'number')),
       name: val(child(pin, 'name')),
       type: val(pin),
-      position: position(locations[index]),
+      position: position(positions[index]),
       hidden: pin.includes('hide') || val(child(pin, 'hide')) === 'yes',
     }));
     const observedPins = bounded(pins, available);
@@ -204,9 +201,7 @@ export function schematicDrafting(circuit: Circuit) {
   for (const part of circuit.parts) {
     const library = circuit.libraries[part.libId];
     const marker = symbolRole(library, part) === 'marker';
-    const definitions = unitGraphics(library, part.unit || 1).flatMap((group) =>
-      children(group, 'pin'),
-    );
+    const definitions = unitPins(library, part.unit || 1);
     pinCount += definitions.length;
     if (marker) powerNames.add(part.value);
     for (const pin of definitions) {

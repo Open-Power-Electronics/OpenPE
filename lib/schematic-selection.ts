@@ -1,9 +1,9 @@
 import type { Circuit, Point } from './circuit';
 import { isCommandModifier } from './command-modifier';
-import { unitGraphics } from './library';
+import { unitPins } from './library';
 import { selectedField } from './schematic-edit';
 import { schematicPolylines, schematicTextBoxes } from './schematic-text';
-import { child, children, num } from './sexpr';
+import { child, num } from './sexpr';
 import { symbolBodyBounds, symbolPointOnSheet } from './symbol-bounds';
 import { schematicSheetBlocks } from './schematic-hierarchy';
 import { segmentTouchesRectangle, type Rectangle } from './schematic-geometry';
@@ -164,16 +164,14 @@ export function schematicIdsInRectangle(
     const shape = emptyShape(),
       bounds = symbolBodyBounds(library, part.unit || 1);
     if (bounds) shape.polygons.push(boundsPolygon(bounds).map((p) => symbolPointOnSheet(part, p)));
-    for (const group of unitGraphics(library, part.unit || 1)) {
-      for (const pin of children(group, 'pin')) {
-        if (pin.includes('hide') || child(pin, 'hide')?.[1] === 'yes') continue;
-        const at = child(pin, 'at'),
-          angle = (num(at, 3) * Math.PI) / 180,
-          length = num(child(pin, 'length')),
-          a = { x: num(at), y: -num(at, 2) },
-          b = { x: a.x + length * Math.cos(angle), y: a.y - length * Math.sin(angle) };
-        shape.segments.push([symbolPointOnSheet(part, a), symbolPointOnSheet(part, b)]);
-      }
+    for (const pin of unitPins(library, part.unit || 1)) {
+      if (pin.includes('hide') || child(pin, 'hide')?.[1] === 'yes') continue;
+      const at = child(pin, 'at'),
+        angle = (num(at, 3) * Math.PI) / 180,
+        length = num(child(pin, 'length')),
+        a = { x: num(at), y: -num(at, 2) },
+        b = { x: a.x + length * Math.cos(angle), y: a.y - length * Math.sin(angle) };
+      shape.segments.push([symbolPointOnSheet(part, a), symbolPointOnSheet(part, b)]);
     }
     shapes.set(part.id, shape);
   }

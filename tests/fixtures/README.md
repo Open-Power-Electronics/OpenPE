@@ -10,6 +10,12 @@ Tests read [native projects](../../docs/EXAMPLES.md#original-project-directories
 directly from `examples/`. Writable checks use isolated copies. Keep independent
 test expectations separate from [generated Home data](../../docs/EXAMPLES.md#thumbnail-and-project-data).
 
+For a writable fixture, `await temporaryDirectory(t, 'name')` from
+[`temporary-directory.ts`](temporary-directory.ts) creates a unique directory
+and registers its removal on the current test, including assertion failures.
+Stop children and await service shutdown in the test's `finally` block before
+the cleanup hook runs.
+
 <!-- prettier-ignore -->
 | Input | Coverage |
 | --- | --- |

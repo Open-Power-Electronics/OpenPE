@@ -7,44 +7,32 @@ import {
 import { copyDrawingStyle, unwrapLayoutMotion } from './drawing-export';
 import { createLayoutGridApplicator } from './drawing-grid';
 import { flushLayoutCamera } from './layout-camera-presentation';
+import { emptyBounds, includePoint, pointBounds, type GeometryBounds } from './point-bounds';
+
+function annotationFrame({ minX: x, minY: y, maxX, maxY }: GeometryBounds): AnnotationBounds {
+  return { x, y, width: Math.max(1, maxX - x), height: Math.max(1, maxY - y) };
+}
 
 export function annotationSelectionBounds(svg: SVGSVGElement, ids: string[]): AnnotationBounds {
   flushLayoutCamera(svg);
   const selected = new Set(ids);
   const inverse = svg.getScreenCTM()?.inverse();
   if (!inverse) throw new Error('The drawing is not visible.');
-  const points = [...svg.querySelectorAll<SVGGraphicsElement>('[data-selection-id]')]
-    .filter(
-      (node) =>
-        selected.has(node.dataset.selectionId!) && getComputedStyle(node).display !== 'none',
-    )
-    .flatMap((node) => {
-      const b = node.getBoundingClientRect();
-      return [new DOMPoint(b.left, b.top), new DOMPoint(b.right, b.bottom)].map((p) =>
-        p.matrixTransform(inverse),
-      );
-    });
-  if (!points.length) throw new Error('The selected elements are not visible. Select them again.');
-  const x = Math.min(...points.map((p) => p.x)),
-    y = Math.min(...points.map((p) => p.y));
-  return {
-    x,
-    y,
-    width: Math.max(1, Math.max(...points.map((p) => p.x)) - x),
-    height: Math.max(1, Math.max(...points.map((p) => p.y)) - y),
-  };
+  const bounds = emptyBounds();
+  for (const node of svg.querySelectorAll<SVGGraphicsElement>('[data-selection-id]')) {
+    if (!selected.has(node.dataset.selectionId!) || getComputedStyle(node).display === 'none')
+      continue;
+    const box = node.getBoundingClientRect();
+    includePoint(bounds, new DOMPoint(box.left, box.top).matrixTransform(inverse));
+    includePoint(bounds, new DOMPoint(box.right, box.bottom).matrixTransform(inverse));
+  }
+  if (bounds.minX === Infinity)
+    throw new Error('The selected elements are not visible. Select them again.');
+  return annotationFrame(bounds);
 }
 
 export function markupBounds(markup: AnnotationMarkup): AnnotationBounds {
-  if (markup.kind === 'rectangle') return markup.bounds;
-  const x = Math.min(...markup.points.map((p) => p.x)),
-    y = Math.min(...markup.points.map((p) => p.y));
-  return {
-    x,
-    y,
-    width: Math.max(1, Math.max(...markup.points.map((p) => p.x)) - x),
-    height: Math.max(1, Math.max(...markup.points.map((p) => p.y)) - y),
-  };
+  return markup.kind === 'rectangle' ? markup.bounds : annotationFrame(pointBounds(markup.points));
 }
 
 /** Capture the freshly rendered Object canvas. Coordinates use a 1000-unit viewport width. */

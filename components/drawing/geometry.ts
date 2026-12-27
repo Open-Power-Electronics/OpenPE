@@ -9,6 +9,7 @@ import type { LabelBand, LabelBounds } from './labels';
  * a disk, ring or a round-ended segment.
  * Negative stroke codes select triangles, the grid, arcs, labels and zone dashes. */
 export const instanceFloats = 12;
+export const triangleFloats = 7;
 export const maskRows = 128;
 export const zoneOutlineWidth = 0.08;
 export const zoneDashLength = 0.5;
@@ -33,6 +34,11 @@ export const drawingArcFits = (radius: number, width: number) =>
 
 export type DrawingData = {
   instances: Float32Array<ArrayBuffer>;
+  fill?: {
+    colors: Float32Array<ArrayBuffer>;
+    uniform: boolean;
+    sources?: (object | undefined)[];
+  };
   verticesPerInstance: 3 | 4;
   origin: Point;
   grid?: { spacing: number; layout: boolean };
@@ -379,6 +385,7 @@ export function drawingCamera(
 
 /** Skip unchanged rows, including long retained pours before a dragged track. */
 export function changedRange(previous: Float32Array | undefined, current: Float32Array) {
+  if (previous === current) return { start: current.length, end: current.length };
   let start = 0,
     end = current.length;
   if (previous) {

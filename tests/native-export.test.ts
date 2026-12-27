@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdtemp, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
+import { readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { temporaryDirectory } from './fixtures/temporary-directory';
 import { parseProject, serializeProject } from '../lib/project';
 import { exportProjectFile } from '../lib/manufacturing-export';
 import { projectExportFormats } from '../lib/export-formats';
@@ -146,8 +146,8 @@ test('Export prevents overlapping pickers and releases its lock for retry', asyn
   assert.equal(await retry, null);
 });
 
-test('Export atomically replaces selected files, rejects links and preserves the old file when the final guard fails', async () => {
-  const root = await mkdtemp(path.join(tmpdir(), 'openpe-manufacturing-')),
+test('Export atomically replaces selected files, rejects links and preserves the old file when the final guard fails', async (t) => {
+  const root = await temporaryDirectory(t, 'manufacturing'),
     file = path.join(root, 'bom.csv');
   await writeFile(file, 'previous');
   let valid = true;
@@ -196,8 +196,8 @@ test('OpenSCAD remains a separate exchange format and rejects unsupported solids
   assert.equal(rejected.dialogs.length, 0);
 });
 
-test('Export passes the canonical parent into the contained write', async () => {
-  const root = await mkdtemp(path.join(tmpdir(), 'openpe-export-parent-'));
+test('Export passes the canonical parent into the contained write', async (t) => {
+  const root = await temporaryDirectory(t, 'export-parent');
   const file = path.join(root, 'bom.csv');
   let received: { parentCanonical?: string; message?: string } | undefined;
   const run = createNativeExport({
@@ -218,8 +218,8 @@ test('Export passes the canonical parent into the contained write', async () => 
   assert.match(received?.message ?? '', /linked/);
 });
 
-test('file grants identify paths by the native canonical path', async () => {
-  const directory = await mkdtemp(path.join(tmpdir(), 'openpe-grants-'));
+test('file grants identify paths by the native canonical path', async (t) => {
+  const directory = await temporaryDirectory(t, 'grants');
   const file = path.join(directory, 'Board.kicad_pro');
   await writeFile(file, 'project');
   const grants = new FileGrants();

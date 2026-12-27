@@ -489,6 +489,23 @@ test('board fit requires closed geometry while all-elements fit respects indepen
   visible['B.Cu'] = false;
   assert.equal(visible['B.SilkS'], true);
 });
+test('all-elements fit includes visible fabrication points even without other footprint artwork', () => {
+  const board = fixture(1);
+  const footprint = board.footprints[0];
+  footprint.rotation = 90;
+  footprint.referencePoints = [{ id: uid(), layer: 'F.Fab', x: 25, y: 80, size: 2 }];
+  const visible = defaultPCBDisplay();
+  const bounds = pcbDisplayBounds(board, 'all', visible);
+  assert.equal(bounds.maxX, 81);
+  assert.equal(bounds.minY, -26);
+  visible['F.Fab'] = false;
+  assert.deepEqual(pcbDisplayBounds(board, 'all', visible), {
+    minX: -1,
+    minY: -1,
+    maxX: 1,
+    maxY: 1,
+  });
+});
 test('3D silkscreen resolves reference content and complete world transforms without changing the board', () => {
   const board = fixture(1),
     f = board.footprints[0];

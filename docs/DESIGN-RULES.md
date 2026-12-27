@@ -9,7 +9,9 @@ board geometry, schematic parts, applied settings, placement rules and the
 native texts needed to resolve clearance. For KiCad clearance checks, a
 project file without an explicit Default class supplies a 0.2 mm Default
 clearance. A standalone board has no implicit project class. The Worker
-has no project grant. Cancelling the query terminates that Worker. Core
+can use the [compiled geometry module](ARCHITECTURE.md#process-and-trust-boundaries)
+for [airwire trees](LAYOUT.md#airwires-and-copper-display). It has no project
+grant. Cancelling the query terminates that Worker. Core
 rechecks the revision and editing gates before returning its result.
 
 Open **Rule** from the Error/Warning summary at the left edge of the editor footer. It opens a compact, non-modal **Rule** popup in the lower-left of the editor. Schematic and Source show **ERC**, Layout shows **DRC**, and Assembly shows **ARC**. Opening ERC or DRC immediately displays any retained report and queues one idle refresh. SPICE and Layout Thermal appear in their respective editors’ left-aligned Plugins group after the editing tools. ERC targets the project schematic. DRC targets the linked board. Pending Source and a project-close barrier disable Rule; Layout and Assembly require a PCB to open Rule. Synchronizing or failed board data blocks DRC. Pointer and keyboard activation respect IME composition.

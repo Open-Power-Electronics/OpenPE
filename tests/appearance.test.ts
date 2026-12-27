@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile, readdir } from 'node:fs/promises';
-import os from 'node:os';
+import { readFile, writeFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
+import { temporaryDirectory } from './fixtures/temporary-directory';
 import { startServer } from '../server/index.mjs';
 import { gridSpacingOptions } from '../lib/schematic-layers';
 import { layoutGridSpacingOptions } from '../lib/layout-grid';
@@ -20,11 +20,11 @@ import {
   smartPunctuationEdit,
 } from '../lib/appearance';
 
-test('appearance persists across service origins without creating or changing project recovery', async () => {
+test('appearance persists across service origins without creating or changing project recovery', async (t) => {
   assert.equal(defaultAppearance.gridSpacing, 0.5);
   assert.equal(defaultAppearance.layoutGridSpacing, defaultAppearance.gridSpacing);
   assert.equal(defaultAppearance.modelGridSpacing, defaultAppearance.gridSpacing);
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'openpe-appearance-'));
+  const dir = await temporaryDirectory(t, 'appearance');
   let server = await startServer({ dataDir: dir });
   const request = (body?: unknown, origin?: string) =>
     fetch(server.base + '/api/appearance', {
@@ -158,7 +158,7 @@ test('appearance persists across service origins without creating or changing pr
     assert.equal(await readFile(path.join(dir, 'appearance-v1.json'), 'utf8'), saved);
     const originalBase = server.base;
     const restarted = await startServer({ dataDir: dir });
-    server.close();
+    await server.close();
     server = restarted;
     assert.notEqual(server.base, originalBase);
     assert.deepEqual(await (await request()).json(), chosen);
@@ -203,7 +203,7 @@ test('appearance persists across service origins without creating or changing pr
     };
     assert.equal((await request(customized)).status, 200);
     const nextServer = await startServer({ dataDir: dir });
-    server.close();
+    await server.close();
     server = nextServer;
     assert.deepEqual(await (await request()).json(), customized);
     assert.equal(await readFile(path.join(dir, 'openpe-workspace-v2.json'), 'utf8'), recovery);
@@ -211,12 +211,12 @@ test('appearance persists across service origins without creating or changing pr
     assert.equal((await request()).status, 500);
     assert.equal(await readFile(path.join(dir, 'appearance-v1.json'), 'utf8'), '{broken');
   } finally {
-    server.close();
+    await server.close();
   }
 });
 
-test('Layout preference is authenticated, strictly validated and persists independently', async () => {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'openpe-layout-preferences-'));
+test('Layout preference is authenticated, strictly validated and persists independently', async (t) => {
+  const dir = await temporaryDirectory(t, 'layout-preferences');
   const file = path.join(dir, 'layout-preferences-v1.json');
   let server = await startServer({ dataDir: dir });
   const request = (body?: unknown, origin?: string) =>
@@ -238,7 +238,7 @@ test('Layout preference is authenticated, strictly validated and persists indepe
     for (const invalid of [{}, { placementSuggestions: 'true' }, { ...enabled, extra: true }])
       assert.equal((await request(invalid)).status, 400);
     const nextServer = await startServer({ dataDir: dir });
-    server.close();
+    await server.close();
     server = nextServer;
     assert.deepEqual(await (await request()).json(), enabled);
     const files = await readdir(dir);
@@ -248,7 +248,7 @@ test('Layout preference is authenticated, strictly validated and persists indepe
     assert.equal((await request()).status, 500);
     assert.equal(await readFile(file, 'utf8'), '{}');
   } finally {
-    server.close();
+    await server.close();
   }
 });
 

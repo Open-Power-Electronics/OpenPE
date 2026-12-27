@@ -1,5 +1,6 @@
+import { type GeometryBounds as Bounds, pointBounds } from './point-bounds';
 import type { Point } from './circuit';
-import { pcbSegmentDistance } from './pcb-geometry-kernel';
+import { pcbGeometry, pcbSegmentDistance } from './pcb-geometry-kernel';
 import { requireSupportedPCBCopper, type Footprint, type Pad, type PCB } from './pcb';
 import { footprintPoint, padPosition } from './pcb-layout';
 import { isOwnedPCB, isOwnedProjectNode } from './immutable-project';
@@ -24,9 +25,8 @@ import type { resolvePCBPrunedCopper } from './pcb-pruned-copper';
 import {
   squaredDistance as distance,
   makeContourIndex,
-  polygonEdges,
+  bodyEdges,
   type BoundsIndex,
-  type GeometryBounds as Bounds,
 } from './pcb-collision';
 
 export type Airwire = {
@@ -103,12 +103,6 @@ function freezeCopperGeometry(body: Body): CopperGeometry {
     maxY: body.maxY,
   });
 }
-function bodyEdges(points: readonly Point[], polygon?: Polygon): [Point, Point][] {
-  if (polygon) return polygonEdges(polygon);
-  return points.length === 1
-    ? [[points[0], points[0]]]
-    : points.slice(1).map((point, index) => [points[index], point]);
-}
 function retainedContourGeometry(polygon: Polygon): ContourGeometry {
   const saved = contourGeometry.get(polygon);
   if (saved) return saved;
@@ -117,10 +111,7 @@ function retainedContourGeometry(polygon: Polygon): ContourGeometry {
     points,
     edges: bodyEdges(points, polygon),
     polygon,
-    minX: Math.min(...points.map((point) => point.x)),
-    maxX: Math.max(...points.map((point) => point.x)),
-    minY: Math.min(...points.map((point) => point.y)),
-    maxY: Math.max(...points.map((point) => point.y)),
+    ...pointBounds(points),
   };
   contourGeometry.set(polygon, geometry);
   return geometry;
@@ -320,10 +311,7 @@ function routingNetBodies(tracks: PCB['tracks'], anchors: readonly RoutingAnchor
       layers,
       polygon,
       edges: bodyEdges(points, polygon),
-      minX: Math.min(...points.map((point) => point.x)) - radius,
-      maxX: Math.max(...points.map((point) => point.x)) + radius,
-      minY: Math.min(...points.map((point) => point.y)) - radius,
-      maxY: Math.max(...points.map((point) => point.y)) + radius,
+      ...pointBounds(points, radius),
     });
     nets.set(netId, items);
   };
@@ -537,6 +525,7 @@ function analyzeCopper(
       throw new Error(
         'Airwire preview supports at most 15000 copper objects. Check this board in KiCad.',
       );
+    const bounds = geometry ?? sharedContour ?? pointBounds(points, radius);
     const body: Body = {
       points: geometry?.points ?? points,
       edges: geometry?.edges ?? sharedContour?.edges ?? bodyEdges(points, polygon),
@@ -544,10 +533,10 @@ function analyzeCopper(
       layers,
       anchor,
       polygon,
-      minX: geometry?.minX ?? sharedContour?.minX ?? Math.min(...points.map((p) => p.x)) - radius,
-      maxX: geometry?.maxX ?? sharedContour?.maxX ?? Math.max(...points.map((p) => p.x)) + radius,
-      minY: geometry?.minY ?? sharedContour?.minY ?? Math.min(...points.map((p) => p.y)) - radius,
-      maxY: geometry?.maxY ?? sharedContour?.maxY ?? Math.max(...points.map((p) => p.y)) + radius,
+      minX: bounds.minX,
+      maxX: bounds.maxX,
+      minY: bounds.minY,
+      maxY: bounds.maxY,
       sharedContour,
     };
     const list = nets.get(netId) ?? [];
@@ -755,34 +744,42 @@ function analyzeCopper(
 /** Minimum airwire tree between the supplied physical pad groups. */
 export function linkPCBPadGroups(netId: string, components: Anchor[][], spend: Spend) {
   const edges: Airwire[] = [];
-  const used = new Set<number>();
+  const link = (start: Anchor, end: Anchor) =>
+    edges.push({
+      id: `${netId}:${start.id}:${end.id}`,
+      netId,
+      start,
+      end,
+      startPadId: start.id,
+      endPadId: end.id,
+    });
+  if (components.length < 2 || pcbGeometry?.airwires(components, spend, link)) return edges;
+  const used = new Uint8Array(components.length);
   const nearest: { distance: number; start?: Anchor; end?: Anchor }[] = components.map(() => ({
     distance: Infinity,
   }));
-  if (nearest.length) nearest[0].distance = 0;
-  for (let step = 0; step < components.length; step++) {
+  let current = 0;
+  for (let step = 1; step < components.length; step++) {
+    used[current] = 1;
     let next = -1;
-    for (let i = 0; i < components.length; i++)
-      if (!used.has(i) && (next < 0 || nearest[i].distance < nearest[next].distance)) next = i;
-    used.add(next);
-    const { start, end } = nearest[next];
-    if (start && end)
-      edges.push({
-        id: `${netId}:${start.id}:${end.id}`,
-        netId,
-        start,
-        end,
-        startPadId: start.id,
-        endPadId: end.id,
-      });
-    for (let i = 0; i < components.length; i++)
-      if (!used.has(i))
-        for (const start of components[next])
-          for (const end of components[i]) {
-            spend();
-            const d = distance(start, end);
-            if (d < nearest[i].distance) nearest[i] = { distance: d, start, end };
+    for (let i = 0; i < components.length; i++) {
+      if (used[i]) continue;
+      const best = nearest[i];
+      for (const start of components[current])
+        for (const end of components[i]) {
+          spend();
+          const d = distance(start, end);
+          if (d < best.distance) {
+            best.distance = d;
+            best.start = start;
+            best.end = end;
           }
+        }
+      if (next < 0 || best.distance < nearest[next].distance) next = i;
+    }
+    const { start, end } = nearest[next];
+    if (start && end) link(start, end);
+    current = next;
   }
   return edges;
 }

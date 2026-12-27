@@ -1,3 +1,4 @@
+import type { GeometryBounds } from '../../../lib/point-bounds';
 import type { Point } from '../../../lib/circuit';
 import {
   edgeBounds,
@@ -6,7 +7,6 @@ import {
   makeBoundsIndex,
   polygonEdges,
   queryBoundsIndex,
-  type GeometryBounds,
 } from '../../../lib/pcb-collision';
 import {
   intersectPolygons,

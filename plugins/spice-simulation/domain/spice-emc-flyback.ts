@@ -1,6 +1,6 @@
 import { passiveValue } from '../../../lib/passive-value';
 import { libraries, type Circuit, type Part } from '../../../lib/circuit';
-import { displayPartValue, partFields, partFootprint, unitGraphics } from '../../../lib/library';
+import { displayPartValue, partFields, partFootprint, unitPins } from '../../../lib/library';
 import { primitiveInitialCondition } from '../../../lib/simulation-initial-conditions';
 import {
   activePassiveModel,
@@ -10,6 +10,7 @@ import {
 import { child, children, val } from '../../../lib/sexpr';
 import {
   spiceLibrary,
+  spicePinSignature,
   spiceNoConnectPins,
   spiceNets,
   type SpiceCircuit,
@@ -168,19 +169,8 @@ function validate(circuit: SpiceCircuit) {
       throw new Error(
         `${p.ref}: this initial condition is not supported by the EMC Flyback device.`,
       );
-    const pins = unitGraphics(spiceLibrary(d, p), p.unit || 1).flatMap((s) => children(s, 'pin'));
-    const signature = pins
-      .map((pin) =>
-        JSON.stringify([
-          val(child(pin, 'number')),
-          child(pin, 'at')?.slice(1),
-          child(pin, 'length')?.slice(1),
-          pin[1],
-        ]),
-      )
-      .sort()
-      .join('|');
-    if (signature !== expected.pins)
+    const pins = unitPins(spiceLibrary(d, p), p.unit || 1);
+    if (spicePinSignature(pins) !== expected.pins)
       throw new Error(`${p.ref}: modified electrical pin definitions are not supported.`);
     const simulation = Object.fromEntries(
       Object.entries(

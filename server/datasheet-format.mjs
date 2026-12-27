@@ -356,11 +356,10 @@ unit:"A",values:{min:null,typ:3e-4,max:5e-4},conditions:"UC3845B (UC384XB column
 rwise; package power limits apply. VI = 6.5 V for UCX843B/45B.",source:{page:4,section:"Total standby current",row:"Ist, start-up current"}},quiescent_current:{
 category:"electrical_characteristic",unit:"A",values:{min:null,typ:.012,max:.017},conditions:"UC3845B (UC384XB column); ambient 0 to 70 degC, VI = 15 V, RT = 10\
  kohm, CT = 3.3 nF unless stated otherwise; package power limits apply. Pins 2 and 3 = 0 V.",source:{page:4,section:"Total standby current",row:"II, operating s\
-upply current"},notes:"Operating supply current, not shutdown current or board input current."}}}];import{projectSchematicPages}from"./project-format.mjs";var ownedNodes=new WeakMap;function isOwnedProjectNode(value){return ownedNodes.has(value)}import{parseNativeSExpr,syntaxErrors}from"./sexpr-format.mjs";var MAX_NATIVE_PCB_SNAPSHOT_BYTES=48e6;var MAX_PROJECT_REQUEST_BYTES=2*MAX_NATIVE_PCB_SNAPSHOT_BYTES+2*1024*1024;function decodeKiCadString(value){if(/^"[^"\\\x00-\x1f]*"$/.test(value))return value.slice(1,-1);const decoded=JSON.parse(value.includes("	")?value.replace(/\\[\s\S]|\t/g,
-token=>token==="	"?"\\t":token):value);if(typeof decoded!=="string")throw new Error(syntaxErrors.string);return decoded}var atom=v=>typeof v==="string"?v.startsWith(
-'"')?decodeKiCadString(v):v:"";function children(n,name){if(!Array.isArray(n))throw new TypeError("Expected an S-expression list.");const result=[];for(let i=0;i<n.length;i++){const node=n[i];
-if(Array.isArray(node)&&node[0]===name)result.push(node)}return result}function child(n,name){if(!Array.isArray(n))throw new TypeError("Expected an S-expression\
- list.");for(let i=0;i<n.length;i++){const node=n[i];if(Array.isArray(node)&&node[0]===name)return node}}var val=(n,i=1)=>n?atom(n[i]):"";import{createProject,validateProject}from"./project-format.mjs";var models={"Package_TO_SOT_THT.3dshapes/TO-220-5_P3.4x3.7mm_StaggerOdd_Lead3.8mm_Vertical.step":{file:"models/Package_TO_SOT_THT.3dshapes/TO-220-5_P3.4x3.7mm_S\
+upply current"},notes:"Operating supply current, not shutdown current or board input current."}}}];import{projectSchematicPages}from"./project-format.mjs";var ownedNodes=new WeakMap;function isOwnedProjectNode(value){return ownedNodes.has(value)}import{parseNativeSExpr,syntaxErrors}from"./sexpr-format.mjs";function decodeKiCadString(value){if(/^"[^"\\\x00-\x1f]*"$/.test(value))return value.slice(1,-1);let decoded=JSON.parse(value.includes("	")?value.replace(/\\[\s\S]|\t/g,
+token=>token==="	"?"\\t":token):value);if(typeof decoded!="string")throw new Error(syntaxErrors.string);return decoded}var atom=v=>typeof v=="string"?v.startsWith(
+'"')?decodeKiCadString(v):v:"";function child(n,name){if(!Array.isArray(n))throw new TypeError("Expected an S-expression list.");for(let i=0;i<n.length;i++){let node=n[i];if(Array.isArray(node)&&
+node[0]===name)return node}}var val=(n,i=1)=>n?atom(n[i]):"";import{createProject,validateProject}from"./project-format.mjs";var models={"Package_TO_SOT_THT.3dshapes/TO-220-5_P3.4x3.7mm_StaggerOdd_Lead3.8mm_Vertical.step":{file:"models/Package_TO_SOT_THT.3dshapes/TO-220-5_P3.4x3.7mm_S\
 taggerOdd_Lead3.8mm_Vertical.step",sha256:"d7962bdb0828f2d617258183df50c90920ef8e316727b628ecb8671809b4efcf",source:"resources/kicad/10.0.0/models/Package_TO_SO\
 T_THT.3dshapes/TO-220-5_P3.4x3.7mm_StaggerOdd_Lead3.8mm_Vertical.step"},"Capacitor_THT.3dshapes/CP_Axial_L10.0mm_D6.0mm_P15.00mm_Horizontal.step":{file:"models/\
 Capacitor_THT.3dshapes/CP_Axial_L10.0mm_D6.0mm_P15.00mm_Horizontal.step",sha256:"2c2f8975df3c6c7cfdbc653acff956bc3954a56f785ea05f89533bb3fcd6a36a",source:"resou\
@@ -460,24 +459,24 @@ ck-demo/CP_Elec_10x10.step":{file:"design/EMC_Demo.3dshapes/CP_Elec_10x10.step",
 9f4d46ac21",size:77117},"emc-flyback-demo/Jack_4mm_RA_green.step":{file:"design/EMC_Demo.3dshapes/Jack_4mm_RA_green.step",sha256:"aa0c4b5d8dc046543a5f8fa38bc631\
 05cdfacfdeef2fd7eae6f65781882f65b1",size:77189},"emc-flyback-demo/Jack_4mm_RA_red.step":{file:"design/EMC_Demo.3dshapes/Jack_4mm_RA_red.step",sha256:"e4edf50ea7\
 f39bf72bec2bc9ab993e6d1b0df1563533e1eaaa62a8cf038a707f",size:77193},"emc-flyback-demo/L_8040_Shielded.step":{file:"models/L_8040_Shielded.step",sha256:"a79d7f0f\
-5d2a4540d531948e4500618988eaba1aa22d6e556719ffe997626658",size:57013,analytical:true},"emc-flyback-demo/LED_0805_2012Metric.step":{file:"design/EMC_Demo.3dshape\
-s/LED_0805_2012Metric.step",sha256:"0aa8b791804f5d72a2fc7d1bf231dd9959207d83df8ad801176fbc459f575b98",size:78220},"emc-flyback-demo/M3_8mm_StandOff_Assembly.ste\
-p":{file:"models/M3_8mm_StandOff_Assembly.step",sha256:"1c4ec17acea69e30add5f40beea6d1ef4f0e3f3091a25199f3a8592db08be29e",size:42711,analytical:true},"emc-flyba\
-ck-demo/PinHeader_1x02_P2.54mm_Vertical.step":{file:"design/EMC_Demo.3dshapes/PinHeader_1x02_P2.54mm_Vertical.step",sha256:"ea4d0799007ebdd3945072bf255d673d2fe8\
-7eb05fda85fd8d7993ad9397da41",size:75616},"emc-flyback-demo/PinHeader_2x02_P2.54mm_Vertical.step":{file:"design/EMC_Demo.3dshapes/PinHeader_2x02_P2.54mm_Vertica\
-l.step",sha256:"3688725e99073c4698d895fb9d823d00b7ba0782b9840636b210a99adad9efed",size:125561},"emc-flyback-demo/PinHeader_2x03_P2.54mm_Vertical.step":{file:"de\
-sign/EMC_Demo.3dshapes/PinHeader_2x03_P2.54mm_Vertical.step",sha256:"30c87dd7aa515b02055124826d8c4054084971d49d819c644cd6b21295ac52c8",size:185520},"emc-flyback\
--demo/R_0603_1608Metric.step":{file:"design/EMC_Demo.3dshapes/R_0603_1608Metric.step",sha256:"1875571c326d0d9e96f36b4efeb8094068ef7619f0a449c781caf0b49c2e5861",
-size:40618},"emc-flyback-demo/R_0805_2012Metric.step":{file:"design/EMC_Demo.3dshapes/R_0805_2012Metric.step",sha256:"ded342cdb394fb45395227beaaa75cc390613cf258\
-1b29cd6d22c12abd6103b2",size:40592},"emc-flyback-demo/R_1206_3216Metric.step":{file:"design/EMC_Demo.3dshapes/R_1206_3216Metric.step",sha256:"f5d1ea5c4793509129\
-2bd1c6c698e0df88d3d4bbf92bf66b4c97e49df5be9ebc",size:40414},"emc-flyback-demo/R_1812_4532Metric.step":{file:"design/EMC_Demo.3dshapes/R_1812_4532Metric.step",sha256:"\
-1efc89b1825fb585a1cc77954655b8e0db16d3de91237adf42ce79142e58826d",size:40272},"emc-flyback-demo/R_2512_6332Metric.step":{file:"design/EMC_Demo.3dshapes/R_2512_6\
-332Metric.step",sha256:"76b2052a3c120193de7cdc0af99157b6f375e9a4af7721e3e3d012968c877f27",size:40272},"emc-flyback-demo/SMDIP-4_W9.53mm.step":{file:"design/EMC_\
-Demo.3dshapes/SMDIP-4_W9.53mm.step",sha256:"aacbe178b48408d7b509625775cb443b4a676cd9c0f5d27c7b12f03e8b489ec2",size:139051},"emc-flyback-demo/SOIC-8_3.9x4.9mm_P1\
-.27mm.step":{file:"design/EMC_Demo.3dshapes/SOIC-8_3.9x4.9mm_P1.27mm.step",sha256:"d9b46f6dd6cf8c5e2028838eed38e2a6a7f26235856078511e5a71a594ca809e",size:253807},
-"emc-flyback-demo/SOT-23.step":{file:"design/EMC_Demo.3dshapes/SOT-23.step",sha256:"9fe9af3cc6cf3d3bc3bd3da71731af2037c67f690245102a20e1e39a33e9ade4",size:119867},
-"emc-flyback-demo/SOT-89-3.step":{file:"design/EMC_Demo.3dshapes/SOT-89-3.step",sha256:"844c0bb504d0c383535d9845c6376fe7a4053241a2ede8d8ef694df3fcfc37c8",size:58399},
-"emc-flyback-demo/T_EFD25_SMD.step":{file:"models/T_EFD25_SMD.step",sha256:"ee6f921dcec24f2ca957b7bf55ec2213188fbd8e8e7d7c5338e2d3d8ad11b81f",size:187441,analytical:true},
+5d2a4540d531948e4500618988eaba1aa22d6e556719ffe997626658",size:57013,analytical:!0},"emc-flyback-demo/LED_0805_2012Metric.step":{file:"design/EMC_Demo.3dshapes/\
+LED_0805_2012Metric.step",sha256:"0aa8b791804f5d72a2fc7d1bf231dd9959207d83df8ad801176fbc459f575b98",size:78220},"emc-flyback-demo/M3_8mm_StandOff_Assembly.step":{
+file:"models/M3_8mm_StandOff_Assembly.step",sha256:"1c4ec17acea69e30add5f40beea6d1ef4f0e3f3091a25199f3a8592db08be29e",size:42711,analytical:!0},"emc-flyback-dem\
+o/PinHeader_1x02_P2.54mm_Vertical.step":{file:"design/EMC_Demo.3dshapes/PinHeader_1x02_P2.54mm_Vertical.step",sha256:"ea4d0799007ebdd3945072bf255d673d2fe87eb05f\
+da85fd8d7993ad9397da41",size:75616},"emc-flyback-demo/PinHeader_2x02_P2.54mm_Vertical.step":{file:"design/EMC_Demo.3dshapes/PinHeader_2x02_P2.54mm_Vertical.step",
+sha256:"3688725e99073c4698d895fb9d823d00b7ba0782b9840636b210a99adad9efed",size:125561},"emc-flyback-demo/PinHeader_2x03_P2.54mm_Vertical.step":{file:"design/EMC\
+_Demo.3dshapes/PinHeader_2x03_P2.54mm_Vertical.step",sha256:"30c87dd7aa515b02055124826d8c4054084971d49d819c644cd6b21295ac52c8",size:185520},"emc-flyback-demo/R_\
+0603_1608Metric.step":{file:"design/EMC_Demo.3dshapes/R_0603_1608Metric.step",sha256:"1875571c326d0d9e96f36b4efeb8094068ef7619f0a449c781caf0b49c2e5861",size:40618},
+"emc-flyback-demo/R_0805_2012Metric.step":{file:"design/EMC_Demo.3dshapes/R_0805_2012Metric.step",sha256:"ded342cdb394fb45395227beaaa75cc390613cf2581b29cd6d22c1\
+2abd6103b2",size:40592},"emc-flyback-demo/R_1206_3216Metric.step":{file:"design/EMC_Demo.3dshapes/R_1206_3216Metric.step",sha256:"f5d1ea5c47935091292bd1c6c698e0\
+df88d3d4bbf92bf66b4c97e49df5be9ebc",size:40414},"emc-flyback-demo/R_1812_4532Metric.step":{file:"design/EMC_Demo.3dshapes/R_1812_4532Metric.step",sha256:"1efc89\
+b1825fb585a1cc77954655b8e0db16d3de91237adf42ce79142e58826d",size:40272},"emc-flyback-demo/R_2512_6332Metric.step":{file:"design/EMC_Demo.3dshapes/R_2512_6332Met\
+ric.step",sha256:"76b2052a3c120193de7cdc0af99157b6f375e9a4af7721e3e3d012968c877f27",size:40272},"emc-flyback-demo/SMDIP-4_W9.53mm.step":{file:"design/EMC_Demo.3\
+dshapes/SMDIP-4_W9.53mm.step",sha256:"aacbe178b48408d7b509625775cb443b4a676cd9c0f5d27c7b12f03e8b489ec2",size:139051},"emc-flyback-demo/SOIC-8_3.9x4.9mm_P1.27mm.\
+step":{file:"design/EMC_Demo.3dshapes/SOIC-8_3.9x4.9mm_P1.27mm.step",sha256:"d9b46f6dd6cf8c5e2028838eed38e2a6a7f26235856078511e5a71a594ca809e",size:253807},"emc\
+-flyback-demo/SOT-23.step":{file:"design/EMC_Demo.3dshapes/SOT-23.step",sha256:"9fe9af3cc6cf3d3bc3bd3da71731af2037c67f690245102a20e1e39a33e9ade4",size:119867},"\
+emc-flyback-demo/SOT-89-3.step":{file:"design/EMC_Demo.3dshapes/SOT-89-3.step",sha256:"844c0bb504d0c383535d9845c6376fe7a4053241a2ede8d8ef694df3fcfc37c8",size:58399},
+"emc-flyback-demo/T_EFD25_SMD.step":{file:"models/T_EFD25_SMD.step",sha256:"ee6f921dcec24f2ca957b7bf55ec2213188fbd8e8e7d7c5338e2d3d8ad11b81f",size:187441,analytical:!0},
 "emc-flyback-demo/TestPoint_Keystone_5001_black.step":{file:"design/EMC_Demo.3dshapes/TestPoint_Keystone_5001_black.step",sha256:"262a4fdddfa830f63da3840a407e9b\
 3782c20550f727e63cd5ad03c13896921b",size:23769},"emc-flyback-demo/TestPoint_Keystone_5002_white.step":{file:"design/EMC_Demo.3dshapes/TestPoint_Keystone_5002_wh\
 ite.step",sha256:"947b6596e721af06b17e9287c549ff414389d964e122bfc262314fc2ec6f675c",size:23754},"emc-flyback-demo/TO-220-3_BottomMount_CaseHeatsink.step":{file:"\
@@ -486,17 +485,17 @@ back-demo/WE-CMB_744822222.step":{file:"models/WE-CMB_744822222.step",sha256:"89
 https://raw.githubusercontent.com/WurthElektronik/KiCad-Library/df5afb528e92371b558431a7dd41d654e09330ca/3dmodels/Inductor_THT_Wurth.3dshapes/L_Wurth_WE-CMB-S.s\
 tep",approvedHosts:["raw.githubusercontent.com"],license:"WURTH-KICAD-LICENSE.txt",manufacturer:"Wurth Elektronik",partNumber:"744822222",sourceCommit:"df5afb52\
 8e92371b558431a7dd41d654e09330ca",sourceSha256:"ac1239404086261a577773f66d1ae66f05a3c5497ebf23ba3765c1bc8e043a6b",modification:"Rigid root assembly alignment on\
-ly; original shape, topology and colours retained. See scripts/prepare-emc-cmb-model.mjs.",supplemental:true}};var records=[...Object.entries(models),...Object.entries(models2)];var basenames=new Map;for(const[relative,entry]of records){const name=relative.split("/").at(
--1);const hashes=basenames.get(name)??new Set;hashes.add(entry.sha256);basenames.set(name,hashes)}var files=new Map;var portablePaths=new Map;var keys=new Map;for(const[
-relative,entry]of records){const name=relative.split("/").at(-1);const file=basenames.get(name).size>1?name.replace(/\.step$/i,"-"+entry.sha256.slice(0,8)+".ste\
-p"):name;const portable="models/"+file;files.set(relative,portable);portablePaths.set(relative,portable);portablePaths.set(file,portable);keys.set(relative,entry.
-sha256);keys.set(file,entry.sha256)}var ownedPartFields=new WeakMap;function partFields(part){const owned=isOwnedProjectNode(part);const cached=owned?ownedPartFields.get(part):void 0;if(cached)return{
-...cached};const fields={...Object.fromEntries(children(part.raw||[],"property").filter(p=>!["Reference","Value"].includes(val(p))).map(p=>[val(p),val(p,2)])),...part.
-fields};if(owned){ownedPartFields.set(part,fields);return{...fields}}return fields}function partFootprint(part){return(partFields(part).Footprint??"").trim()}var records2=ic_datasheets_default;function datasheetRecord(id){const record=records2.find(record2=>record2.example.id===id);return record?structuredClone(record):
-null}function projectDatasheetContext(project){const identity=part=>part.raw&&val(child(part.raw,"lib_id"))||part.libId;const parts=project?projectSchematicPages(
-project).flatMap(({circuit})=>circuit.parts.map(part=>({part,schematicId:circuit.id}))):[];const matches=(part,record2)=>identity(part)===record2.ic.symbol_library_id&&
-part.value===record2.ic.schematic_value&&partFootprint(part)===record2.ic.footprint;const candidates=records2.filter(item=>parts.some(({part})=>identity(part)===
-item.ic.symbol_library_id));const matching=candidates.filter(item=>parts.some(({part})=>matches(part,item)));const record=matching.length===1?matching[0]:candidates.
-length===1?candidates[0]:null;const bindings=record?parts.filter(({part})=>matches(part,record)).map(({part,schematicId})=>({schematicId,partId:part.id,reference:part.
-ref})):[];return{version:1,projectId:project?.id??null,exampleId:record?.example.id??null,status:!record?"not-example":bindings.length?"available":"controller-m\
-ismatch",basis:"validated-project",bindings,record:record&&bindings.length?structuredClone(record):null}}export{datasheetRecord,projectDatasheetContext};
+ly; original shape, topology and colours retained. See scripts/prepare-emc-cmb-model.mjs.",supplemental:!0}};var records=[...Object.entries(models),...Object.entries(models2)],basenames=new Map;for(let[relative,entry]of records){let name=relative.split("/").at(-1),hashes=basenames.
+get(name)??new Set;hashes.add(entry.sha256),basenames.set(name,hashes)}var files=new Map,portablePaths=new Map,keys=new Map;for(let[relative,entry]of records){let name=relative.
+split("/").at(-1),file=basenames.get(name).size>1?name.replace(/\.step$/i,"-"+entry.sha256.slice(0,8)+".step"):name,portable="models/"+file;files.set(relative,portable),
+portablePaths.set(relative,portable),portablePaths.set(file,portable),keys.set(relative,entry.sha256),keys.set(file,entry.sha256)}var ownedPartFields=new WeakMap;function partFields(part){let owned=isOwnedProjectNode(part),cached=owned?ownedPartFields.get(part):void 0;if(cached)return{...cached};
+let raw=[];for(let item of part.raw??[]){if(!Array.isArray(item)||item[0]!=="property")continue;let name=val(item);name!=="Reference"&&name!=="Value"&&raw.push(
+[name,val(item,2)])}let fields={...Object.fromEntries(raw),...part.fields};return owned?(ownedPartFields.set(part,fields),{...fields}):fields}function partFootprint(part){
+return(partFields(part).Footprint??"").trim()}var records2=ic_datasheets_default;function datasheetRecord(id){let record=records2.find(record2=>record2.example.id===id);return record?structuredClone(record):
+null}function projectDatasheetContext(project){let identity=part=>part.raw&&val(child(part.raw,"lib_id"))||part.libId,parts=project?projectSchematicPages(project).
+flatMap(({circuit})=>circuit.parts.map(part=>({part,schematicId:circuit.id}))):[],matches=(part,record2)=>identity(part)===record2.ic.symbol_library_id&&part.value===
+record2.ic.schematic_value&&partFootprint(part)===record2.ic.footprint,candidates=records2.filter(item=>parts.some(({part})=>identity(part)===item.ic.symbol_library_id)),
+matching=candidates.filter(item=>parts.some(({part})=>matches(part,item))),record=matching.length===1?matching[0]:candidates.length===1?candidates[0]:null,bindings=record?
+parts.filter(({part})=>matches(part,record)).map(({part,schematicId})=>({schematicId,partId:part.id,reference:part.ref})):[];return{version:1,projectId:project?.
+id??null,exampleId:record?.example.id??null,status:record?bindings.length?"available":"controller-mismatch":"not-example",basis:"validated-project",bindings,record:record&&
+bindings.length?structuredClone(record):null}}export{datasheetRecord,projectDatasheetContext};

@@ -9,7 +9,7 @@ struct Camera {
   view: vec4f,
   pixel: vec4f,
   clips: array<vec4f, ${maskRows}>,
-  ink: vec4f,
+  inks: array<vec4f, ${maskRows}>,
 }
 @group(0) @binding(0) var<uniform> camera: Camera;
 @group(0) @binding(1) var labels: texture_2d<f32>;
@@ -31,12 +31,14 @@ fn clipPosition(point: vec2f) -> vec4f {
   return clipPosition(trianglePoint(id,bounds,params.xy));
 }
 @fragment fn solidFragment() -> @location(0) vec4f {
-  return vec4f(camera.ink.rgb,1) * camera.ink.a;
+  let ink = camera.inks[0];
+  return vec4f(ink.rgb,1) * ink.a;
 }
 struct Masked {
   @builtin(position) position: vec4f,
   @location(0) local: vec2f,
   @location(1) @interpolate(flat) slot: f32,
+  @location(2) @interpolate(flat) ink: vec4f,
 }
 @vertex fn maskedVertex(
   @builtin(vertex_index) id: u32,
@@ -44,14 +46,14 @@ struct Masked {
   @location(1) params: vec3f,
 ) -> Masked {
   let point = trianglePoint(id,bounds,params.xy);
-  return Masked(clipPosition(point),point,params.z);
+  return Masked(clipPosition(point),point,params.z,camera.inks[u32(params.z)]);
 }
 @fragment fn maskedFragment(in: Masked) -> @location(0) vec4f {
   var coverage = 1.0;
   if (in.slot>0.0 && in.slot<=camera.clips[0].x) {
     coverage = copperMask(in.local,in.slot,max(camera.pixel.x,camera.pixel.y));
   }
-  return vec4f(camera.ink.rgb,1) * (coverage*camera.ink.a);
+  return vec4f(in.ink.rgb,1) * (coverage*in.ink.a);
 }
 struct Varyings {
   @builtin(position) position: vec4f,

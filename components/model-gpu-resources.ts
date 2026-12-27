@@ -132,17 +132,12 @@ function uploadIndices(device: GPUDevice, data: Uint32Array<ArrayBuffer>, label:
   }
 }
 
-function uploadGeometry(device: GPUDevice, geometry: THREE.BufferGeometry, loop: boolean) {
+function uploadGeometry(device: GPUDevice, geometry: THREE.BufferGeometry) {
   const { position, normal, uv, color } = geometry.attributes;
   const index = geometry.index;
   const count = index?.count ?? position.count;
-  const indexed = !!index || loop;
   const size = position.count * modelVertexSize * 4;
-  if (
-    !size ||
-    size > device.limits.maxBufferSize ||
-    (indexed && (count + Number(loop)) * 4 > device.limits.maxBufferSize)
-  )
+  if (!size || size > device.limits.maxBufferSize)
     throw new Error('Assembly mesh exceeds WebGPU buffer limits.');
   const packet = modelGeometryPacket(geometry);
   const vertex = device.createBuffer({
@@ -151,23 +146,31 @@ function uploadGeometry(device: GPUDevice, geometry: THREE.BufferGeometry, loop:
     usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
   });
   let indices: GPUBuffer | undefined;
+  let closed: GPUBuffer | undefined;
   let wire: GPUBuffer | undefined;
+  function indexBuffer(loop: boolean) {
+    const length = count + Number(loop);
+    if (length * 4 > device.limits.maxBufferSize)
+      throw new Error('Assembly mesh exceeds WebGPU buffer limits.');
+    const ids = new Uint32Array(length);
+    if (index) ids.set(index.array);
+    else for (let i = 0; i < count; i++) ids[i] = i;
+    if (loop) ids[count] = ids[0];
+    return uploadIndices(device, ids, loop ? 'Assembly loop' : 'Assembly indices');
+  }
   try {
     device.queue.writeBuffer(vertex, 0, packet);
-    if (indexed) {
-      const ids = new Uint32Array(count + Number(loop));
-      if (index) ids.set(index.array);
-      else for (let i = 0; i < count; i++) ids[i] = i;
-      if (loop) ids[count] = ids[0];
-      indices = uploadIndices(device, ids, 'Assembly indices');
-    }
     const records = [position, normal, uv, color, index].map(
       (a) => a && ('data' in a ? a.data.version : a.version),
     );
     return {
       vertex,
-      indices,
-      loop,
+      // One pass may bind the same vertices as both an open strip and a
+      // closed loop. Neither may retire the other's buffers before submit.
+      indices(loop: boolean) {
+        if (loop) return (closed ??= indexBuffer(true));
+        if (index) return (indices ??= indexBuffer(false));
+      },
       wireframe() {
         return (wire ??= uploadIndices(
           device,
@@ -196,12 +199,12 @@ function uploadGeometry(device: GPUDevice, geometry: THREE.BufferGeometry, loop:
       destroy() {
         vertex.destroy();
         indices?.destroy();
+        closed?.destroy();
         wire?.destroy();
       },
     };
   } catch (error) {
     vertex.destroy();
-    indices?.destroy();
     throw error;
   }
 }
@@ -310,11 +313,11 @@ export function createModelGPUResources(
   }
   return {
     sampler,
-    mesh(geometry: THREE.BufferGeometry, loop: boolean) {
+    mesh(geometry: THREE.BufferGeometry) {
       const cached = meshes.get(geometry);
-      if (cached && cached.loop === loop && cached.current()) return cached;
+      if (cached?.current()) return cached;
       if (cached) dropMesh({ target: geometry });
-      const uploaded = uploadGeometry(device, geometry, loop);
+      const uploaded = uploadGeometry(device, geometry);
       meshes.set(geometry, uploaded);
       geometry.addEventListener('dispose', dropMesh);
       return uploaded;

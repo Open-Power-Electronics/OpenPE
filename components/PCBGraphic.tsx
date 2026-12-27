@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import type { BoardLine, BoardText } from '@/lib/pcb';
+import { pointBounds } from '@/lib/point-bounds';
 import { pcbCenterMarkStrokes, pcbGraphicPath } from '@/lib/pcb-geometry';
 import { pcbFootprintTextRotation } from '@/lib/pcb-display';
 import {
@@ -112,10 +113,7 @@ export default function PCBGraphic({
       { x: g.start.x, y: g.end.y },
     ];
     const polygon = points.map(({ x, y }) => `${x},${y}`).join(' ');
-    const minX = Math.min(...points.map(({ x }) => x)),
-      maxX = Math.max(...points.map(({ x }) => x));
-    const minY = Math.min(...points.map(({ y }) => y)),
-      maxY = Math.max(...points.map(({ y }) => y));
+    const { minX, minY, maxX, maxY } = pointBounds(points);
     const x = t.justify?.includes('left')
       ? minX + margins[0]
       : t.justify?.includes('right')

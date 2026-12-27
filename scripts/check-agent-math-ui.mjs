@@ -1,6 +1,7 @@
 // Actual local KaTeX styles/fonts and deferred replies; no Electron or provider.
 import assert from 'node:assert/strict';
-import { mkdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { prepareMathPage } from './agent-math-fixture.mjs';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
@@ -33,24 +34,13 @@ try {
   page.on('console', (message) => {
     if (message.type() === 'error') errors.push(message.text());
   });
-  await page.route('http://localhost/**', async (route) => {
-    const pathname = new URL(route.request().url()).pathname;
-    if (/^\/fonts\/[A-Za-z0-9_-]+\.(woff2|woff|ttf)$/.test(pathname))
-      return route.fulfill({ body: await readFile('node_modules/katex/dist' + pathname) });
-    if (pathname === '/')
-      return route.fulfill({
-        contentType: 'text/html',
-        body: '<main class="chat-panel"><div id="root"></div></main>',
-      });
-    throw new Error('Unexpected fixture request: ' + pathname);
+  await prepareMathPage(page);
+  const loaded = await page.evaluate(async () => {
+    const faces = [...document.fonts].filter((face) => face.family.startsWith('KaTeX_'));
+    await Promise.all(faces.map((face) => face.load()));
+    return faces.filter((face) => face.status === 'loaded').length;
   });
-  await page.goto('http://localhost/');
-  for (const file of [
-    'node_modules/katex/dist/katex.min.css',
-    'app/globals.css',
-    'app/workspace.css',
-  ])
-    await page.addStyleTag({ content: await readFile(file, 'utf8') });
+  assert.equal(loaded, 20, 'Every bundled KaTeX face loads from local WOFF2.');
   await page.addStyleTag({
     content:
       'html,body{height:auto;overflow:auto}.chat-panel{width:100%;max-width:640px;padding:16px;margin:auto}',
@@ -100,7 +90,6 @@ try {
   await setReply(block(wide) + '\n\n' + block(tall));
   await regions.nth(1).locator('.katex-display').waitFor();
   await page.evaluate(() => document.fonts.ready);
-  await mkdir('test-results/agent-math', { recursive: true });
   for (const theme of ['light', 'dark']) {
     await page.evaluate((theme) => {
       document.documentElement.dataset.theme = theme;
@@ -137,7 +126,10 @@ try {
         true,
       );
       await page.screenshot({
-        path: `test-results/agent-math/${theme}-${width}.png`,
+        path: join(
+          process.env.OPENPE_SCREENSHOT_DIR || 'test-results/agent-math',
+          `${theme}-${width}.png`,
+        ),
         fullPage: true,
       });
     }

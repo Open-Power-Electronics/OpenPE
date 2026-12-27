@@ -8,11 +8,11 @@ import {
   type Circuit,
   type Part,
 } from '../lib/circuit';
-import { createLibraryPart, partFields, unitGraphics } from '../lib/library';
+import { createLibraryPart, partFields, unitPins } from '../lib/library';
 import { child, children, parseSExpr, quote, val } from '../lib/sexpr';
 import { moveSelection } from '../lib/schematic-edit';
 import { onWire, samePoint } from '../lib/wiring';
-import { spiceNets } from '../plugins/spice-simulation/domain/spice';
+import { spiceNets, spicePinSignature } from '../plugins/spice-simulation/domain/spice';
 import models from '../resources/reference-models-lock.json';
 import { lm2596AdjustableDerivedModel, lm2596SourceModel } from '../lib/reference-models';
 
@@ -350,18 +350,8 @@ export function prepareReferenceSimulation(d: Circuit, id: string, modelId: stri
 
 export function referenceProfile(d: Circuit, id: string, title: string, modelId: string) {
   const parts = d.parts.map((p) => {
-    const pins = unitGraphics(d.libraries[p.libId], p.unit || 1).flatMap((s) => children(s, 'pin'));
-    const signature = pins
-      .map((pin) =>
-        JSON.stringify([
-          val(child(pin, 'number')),
-          child(pin, 'at')?.slice(1),
-          child(pin, 'length')?.slice(1),
-          pin[1],
-        ]),
-      )
-      .sort()
-      .join('|');
+    const pins = unitPins(d.libraries[p.libId], p.unit || 1);
+    const signature = spicePinSignature(pins);
     const sim = Object.fromEntries(
       Object.entries(partFields(p)).filter(([key]) => /^Sim\./.test(key)),
     );

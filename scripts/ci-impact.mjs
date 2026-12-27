@@ -95,10 +95,7 @@ const related = [
     /^\.github\/workflows\/release-build\.yml$/,
     ['ci-preparation', 'release-artifacts', 'solver-release'],
   ],
-  [
-    /^scripts\/build-format\.mjs$/,
-    ['project', 'owned-validation', 'ajv-length-guard', 'prune-validator-schema-source'],
-  ],
+  [/^scripts\/build-format\.mjs$/, ['project', 'owned-validation', 'ajv-length-guard']],
   [
     /^(?:examples\/|resources\/example-catalog\/|scripts\/build-home-previews\.mjs$)/,
     ['home-distribution', 'native-example-portability', 'reference-home', 'prepared-examples'],

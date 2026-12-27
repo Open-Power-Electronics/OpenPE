@@ -1,7 +1,9 @@
 import type { Point } from '../../../lib/circuit';
+import { pointBounds } from '../../../lib/point-bounds';
 import { requireSupportedPCBCopper, type CopperLayer, type PCB } from '../../../lib/pcb';
 import {
   insidePolygon,
+  overlapsBounds,
   pointSegmentDistance,
   polygonEdges,
   segmentDistance,
@@ -83,32 +85,14 @@ function pointsMatch(a: Point, b: Point) {
   return squaredDistance(a, b) <= (coordinateTolerance + rounding) ** 2;
 }
 
-function bounds(points: readonly Point[], radius = 0) {
-  return {
-    left: Math.min(...points.map(({ x }) => x)) - radius,
-    right: Math.max(...points.map(({ x }) => x)) + radius,
-    top: Math.min(...points.map(({ y }) => y)) - radius,
-    bottom: Math.max(...points.map(({ y }) => y)) + radius,
-  };
-}
-
-function mayTouch(a: ReturnType<typeof bounds>, b: ReturnType<typeof bounds>) {
-  return (
-    a.left <= b.right + coordinateTolerance &&
-    b.left <= a.right + coordinateTolerance &&
-    a.top <= b.bottom + coordinateTolerance &&
-    b.top <= a.bottom + coordinateTolerance
-  );
-}
-
 function checkPowerIntegrityContacts(
   tracks: Track[],
   anchors: CenteredPCBTrackAnchor[],
   meshedLayers: Set<CopperLayer>,
   spend: (amount?: number) => void,
 ) {
-  const trackBounds = tracks.map(({ start, end, width }) => bounds([start, end], width / 2));
-  const anchorBounds = anchors.map(({ polygon }) => bounds(polygon.outer));
+  const trackBounds = tracks.map(({ start, end, width }) => pointBounds([start, end], width / 2));
+  const anchorBounds = anchors.map(({ polygon }) => pointBounds(polygon.outer));
   const contours = anchors.map(({ polygon }) => polygonEdges(polygon));
   const holes = anchors.map(({ polygon }) =>
     polygon.holes.map((outer) => ({
@@ -139,7 +123,11 @@ function checkPowerIntegrityContacts(
       if (!anchor.layers.includes(track.layer)) continue;
       const joinsCenter =
         pointsMatch(track.start, anchor.center) || pointsMatch(track.end, anchor.center);
-      if (!joinsCenter && !mayTouch(trackBounds[index], anchorBounds[anchorIndex])) continue;
+      if (
+        !joinsCenter &&
+        !overlapsBounds(trackBounds[index], anchorBounds[anchorIndex], coordinateTolerance)
+      )
+        continue;
       const capRadius = Math.max(0, track.width / 2 - coordinateTolerance);
       const ends = (['start', 'end'] as const).filter(
         (end) =>
@@ -214,7 +202,7 @@ function checkPowerIntegrityContacts(
       if (erased.has(other.id)) continue;
       const a = trackBounds[index];
       const b = trackBounds[next];
-      if (track.layer !== other.layer || !mayTouch(a, b)) continue;
+      if (track.layer !== other.layer || !overlapsBounds(a, b, coordinateTolerance)) continue;
       const distance = segmentDistance(track.start, track.end, other.start, other.end);
       const reach = Math.max(0, (track.width + other.width) / 2 - coordinateTolerance);
       if (distance >= reach ** 2) continue;
@@ -224,10 +212,10 @@ function checkPowerIntegrityContacts(
       if (!sharedStart && !sharedEnd) {
         const first = contacts.get(track.id);
         const second = contacts.get(other.id);
-        const left = Math.max(a.left, b.left) - coordinateTolerance;
-        const right = Math.min(a.right, b.right) + coordinateTolerance;
-        const top = Math.max(a.top, b.top) - coordinateTolerance;
-        const bottom = Math.min(a.bottom, b.bottom) + coordinateTolerance;
+        const left = Math.max(a.minX, b.minX) - coordinateTolerance;
+        const right = Math.min(a.maxX, b.maxX) + coordinateTolerance;
+        const top = Math.max(a.minY, b.minY) - coordinateTolerance;
+        const bottom = Math.min(a.maxY, b.maxY) + coordinateTolerance;
         // The convex land contains the entire overlap bound if it contains its
         // four corners. The accepted contacts already share its ideal node.
         if (
@@ -276,7 +264,11 @@ function checkPowerIntegrityContacts(
       const analytic = anchor.layers.filter(
         (layer) => !meshedLayers.has(layer) && other.layers.includes(layer),
       );
-      if (!analytic.length || !mayTouch(anchorBounds[index], anchorBounds[next])) continue;
+      if (
+        !analytic.length ||
+        !overlapsBounds(anchorBounds[index], anchorBounds[next], coordinateTolerance)
+      )
+        continue;
       spend(contours[index].length * contours[next].length);
       // A coincident center cannot safely name two analytic nodes, even if
       // their drilled lands do not overlap. Mesh contact still needs area.

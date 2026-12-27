@@ -2,7 +2,7 @@ import { observeGraphicsContexts, verifyGraphicsContexts } from './webgpu-test-h
 // Run only with explicit graphical-test approval. No desktop service, provider,
 // user data or external requests. The two real editors share these pixel probes.
 import assert from 'node:assert/strict';
-import { mkdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { difference, drawingPixels } from './drawing-pixel-comparison.mjs';
@@ -271,7 +271,6 @@ const bundle = await build({
 const styles = await Promise.all(
   ['globals', 'workspace', 'layout-editor'].map((name) => readFile('app/' + name + '.css', 'utf8')),
 );
-await mkdir('test-results', { recursive: true });
 const browser = await chromium.launch({
   channel:
     process.env.OPENPE_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined),
@@ -370,6 +369,7 @@ function installProbes(mode) {
     failures: [],
     uploads: 0,
     frames: 0,
+    bufferBytes: 0,
     submits: 0,
     transient: [],
     planes: [],
@@ -447,6 +447,9 @@ function installProbes(mode) {
       return submit.apply(this, args);
     };
     GPUQueue.prototype.writeBuffer = function (buffer, ...args) {
+      const [, data, start = 0, size] = args;
+      const unit = data.BYTES_PER_ELEMENT ?? 1;
+      window.stats.bufferBytes += size === undefined ? data.byteLength - start * unit : size * unit;
       if (buffer.usage & GPUBufferUsage.VERTEX) window.stats.uploads++;
       if (buffer.usage & GPUBufferUsage.UNIFORM) window.stats.frames++;
       return write.call(this, buffer, ...args);
@@ -466,13 +469,8 @@ async function checkTrackMask(page, canvas, mode, dpr) {
   const point = await toClient(20, 6);
   const backing = canvas.locator('[data-vector-plane="fill-F.Cu"] canvas');
   const initial = mode === 'svg' ? null : await backing.elementHandle({ timeout: 3000 });
-  const shot = async (label) =>
-    drawingPixels(
-      await canvas.screenshot({
-        path: 'test-results/drawing-mask-' + mode + '-' + dpr + 'x-' + label + '.png',
-      }),
-    );
-  const resting = await shot('resting');
+  const shot = async () => drawingPixels(await canvas.screenshot());
+  const resting = await shot();
   await canvas.focus();
   await page.mouse.move(point.x, point.y);
   await canvas.press('d');
@@ -498,7 +496,7 @@ async function checkTrackMask(page, canvas, mode, dpr) {
     return Number(middle);
   };
   const row = await move(15);
-  const selected = await shot('selected');
+  const selected = await shot();
   const box = await canvas.boundingBox();
   const sample = async (x, y) => {
     const pt = await toClient(x, y);
@@ -534,7 +532,7 @@ async function checkTrackMask(page, canvas, mode, dpr) {
     assert.equal(await backing.evaluate((n, old) => n === old, initial), true);
     await initial.dispose();
   }
-  assert.equal(difference(resting, await shot('reverted')).changed, 0);
+  assert.equal(difference(resting, await shot()).changed, 0);
   assert.equal(await page.evaluate(() => window.commits), 0);
   return { resting, selected, exported: [] };
 }
@@ -784,13 +782,7 @@ async function checkReverseZoom(page, canvas, steps) {
   assert.equal(result.front, '0');
   assert.equal(result.mirrored, '0');
   assert.ok(result.pixels > 0 && result.pixels <= 24_000_000);
-  const pixels = await drawingPixels(
-    await page.screenshot({
-      clip,
-      scale: 'css',
-      path: `test-results/drawing-layout-reverse-${steps}.png`,
-    }),
-  );
+  const pixels = await drawingPixels(await page.screenshot({ clip, scale: 'css' }));
   assert.equal(await canvas.getAttribute('data-layout-camera-view'), result.view);
   assert.equal(pixels.length, 3 * clip.width * clip.height);
   const missed = result.centres.filter(({ x, y, fill }) => {
@@ -903,7 +895,7 @@ async function checkReverseZoom(page, canvas, steps) {
 // Read the actual pipeline at a corner and across the first strip boundary.
 // The subpixel view spans two whole periods per pixel.
 async function checkVectorInk(page) {
-  const { count, sections, subpixel, square, rounded, clipped } = await page.evaluate(async () => {
+  const result = await page.evaluate(async () => {
     const { openWebGPU, drawingCamera, instanceFloats, artworkPlanes } = window.vectorProbe;
     const gpu = await openWebGPU(() => {
       throw new Error('Vector probe lost its device.');
@@ -929,7 +921,12 @@ async function checkVectorInk(page) {
       const count = data.instances.length / instanceFloats;
       target.upload(data);
       function draw(origin, instances, x, scale, mask) {
-        const view = { x, y: (-height * scale) / 2, width: width * scale, height: height * scale };
+        const view = {
+          x,
+          y: (-height * scale) / 2,
+          width: width * scale,
+          height: height * scale,
+        };
         target.draw(drawingCamera(view, origin, width, height, width), instances, mask);
         gpu.submit();
         pixels.clearRect(0, 0, width, height);
@@ -978,14 +975,28 @@ async function checkVectorInk(page) {
           alpha(6, 4),
         ];
       }
+      const uploads = [];
+      const uniformBytes = [];
       function compareClippedFill(singleColor) {
-        const fill = new gpu.Batch(() => ink);
+        const referenceBatch = new gpu.Batch(() => ink);
+        const runs = [1, 2].map((slot) => ({
+          slot,
+          key: {},
+          contours: [],
+          ink: [singleColor ? 0.25 : slot - 1, 0.5, 1, 0.75],
+        }));
         for (let i = 0; i < 2049; i++) {
           const x = i === 2048 ? 0.2 : (i - 1024) * 0.25;
-          const color = [singleColor ? 0.25 : i % 2, 0.5, 1, 0.75];
-          fill.triangles(new Float64Array([x, -1, x + 0.5, 0, x, 1]), color, 1);
+          const run = runs[i < 1024 ? 0 : 1];
+          const triangle = new Float64Array([x, -1, x + 0.5, 0, x, 1]);
+          run.contours.push(triangle);
+          referenceBatch.triangles(triangle, run.ink, run.slot);
         }
+        const fill = new gpu.Batch(() => ink);
+        fill.fills(runs);
         const layer = fill.finish();
+        if (layer.instances.byteLength !== 2049 * 28 || layer.fill?.uniform !== singleColor)
+          return false;
         const edge = (x, y, u, v) => [
           x - layer.origin.x,
           y - layer.origin.y,
@@ -999,13 +1010,17 @@ async function checkVectorInk(page) {
           ...edge(-r, r, -r, -r),
         ];
         const mask = new Float32Array([
-          1,
           2,
-          6,
+          3,
+          7,
           0,
-          6,
-          10,
-          12,
+          7,
+          11,
+          13,
+          0,
+          7,
+          11,
+          13,
           0,
           ...square(3),
           ...square(1),
@@ -1015,18 +1030,50 @@ async function checkVectorInk(page) {
           0,
           0,
         ]);
-        const sample = (full) => {
-          // Force the full mixed-shape pipeline as the independent reference.
-          target.upload(full ? { ...layer, bounds: undefined, verticesPerInstance: 4 } : layer);
+        const sample = (packet) => {
+          target.upload(packet);
           return [undefined, mask, undefined].map((preview) => {
             draw(layer.origin, 2049, -2, 0.01, preview);
             return pixels.getImageData(0, 0, width, height).data;
           });
         };
-        const reference = sample(true);
-        const visible = sample(false);
+        // Force the full mixed-shape pipeline as the independent reference.
+        const reference = sample({
+          ...referenceBatch.finish(),
+          bounds: undefined,
+          verticesPerInstance: 4,
+        });
+        const visible = sample(layer);
         const same = (a, b) => a.every((n, i) => n === b[i]);
+        const replay = (x, preview) => {
+          const before = window.stats.bufferBytes;
+          draw(layer.origin, 2049, x, 0.01, preview);
+          uniformBytes.push(window.stats.bufferBytes - before);
+          return pixels.getImageData(0, 0, width, height).data;
+        };
+        draw(layer.origin, 2049, -2, 0.01, mask);
+        if (!same(visible[1], replay(-2, mask.slice()))) return false;
+        mask[mask.length - 4] = 0.35;
+        if (same(visible[1], replay(-2, mask))) return false;
+        replay(-1.75, mask);
+        if (!same(visible[0], replay(-2, undefined))) return false;
+        const selected = new gpu.Batch(() => ink, undefined, target.previous);
+        selected.fills([runs[0], { ...runs[1], ink: [0.75, 0.25, 0.5, 1] }]);
+        const recolored = selected.finish();
+        if (recolored.instances !== layer.instances) return false;
+        // Observe the synchronous upload only. Camera and preview writes
+        // during draw are independent of a palette change.
+        const before = window.stats.bufferBytes;
+        const { uploads: vertices, frames } = window.stats;
+        if (!target.upload(recolored)) return false;
+        uploads.push({
+          vertexWrites: window.stats.uploads - vertices,
+          uniformWrites: window.stats.frames - frames,
+          bytes: window.stats.bufferBytes - before,
+        });
+        draw(layer.origin, 2049, -2, 0.01);
         return (
+          !same(visible[0], pixels.getImageData(0, 0, width, height).data) &&
           reference[1].some(Boolean) &&
           !same(reference[0], reference[1]) &&
           same(reference[0], reference[2]) &&
@@ -1040,14 +1087,24 @@ async function checkVectorInk(page) {
         square: frame(),
         rounded: frame(0.4),
         clipped: compareClippedFill(true) && compareClippedFill(false),
+        uploads,
+        uniformBytes,
       };
     } finally {
       target.dispose();
       gpu.dispose();
     }
   });
+  const { count, sections, subpixel, square, rounded, clipped, uploads } = result;
   assert.equal(count, 4);
   assert.ok(clipped, 'Clipped triangles must match the complete reference image byte for byte.');
+  // Replay, one changed blocker radius, horizontal pan and pan back with mask reset.
+  assert.deepEqual(result.uniformBytes, [0, 4, 4, 20, 0, 4, 4, 20]);
+  assert.deepEqual(uploads, [
+    { vertexWrites: 0, uniformWrites: 1, bytes: 16 },
+    { vertexWrites: 0, uniformWrites: 1, bytes: 16 },
+  ]);
+  console.log('Copper highlight uploads for solid and mixed layers', uploads);
   assert.deepEqual(square.slice(0, 6), [1, 0, 255, 255, 255, 255]);
   assert.deepEqual(rounded, [1, 0, 255, 255, 0, 0, 255]);
   for (const [section, start] of [
@@ -1163,17 +1220,8 @@ async function check(editor, mode, dpr, example) {
       : ['schematic'];
     assert.deepEqual(planes.map(([key]) => key).sort(), mode === 'svg' ? [] : expected);
     assert.ok(planes.every(([, count]) => count > 0));
-    const pixels = async (name) =>
-      drawingPixels(
-        await canvas.screenshot(
-          name
-            ? {
-                path: `test-results/drawing-${editor}-${mode}-${dpr}x-${name}.png`,
-              }
-            : {},
-        ),
-      );
-    const resting = await pixels('normal');
+    const pixels = async () => drawingPixels(await canvas.screenshot());
+    const resting = await pixels();
     const hits = layout ? await canvas.evaluate(layoutHits) : undefined;
     if (hits) {
       // Measure both the visible caption and its transparent pick target
@@ -1397,7 +1445,7 @@ async function check(editor, mode, dpr, example) {
     assert.deepEqual(await page.evaluate(() => window.selection()), [
       layout ? 'front' : 'horizontal',
     ]);
-    const selected = await pixels('selected');
+    const selected = await pixels();
     assert.ok(
       difference(resting, selected).changed > 350 * density,
       'Selected line must visibly change.',

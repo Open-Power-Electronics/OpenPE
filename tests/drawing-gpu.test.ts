@@ -11,6 +11,8 @@ import {
   drawingViewport,
   fade,
   instanceFloats,
+  maskRows,
+  triangleFloats,
   panViewport,
   planeViewport,
   retainZoomCanvases,
@@ -592,13 +594,13 @@ test('tessellation preserves cutouts and never edits accepted contours or permit
   const owners = new Map([['z', 'owner']]);
   const highlighted = new Set(['other']);
   const paint = (selected: Set<string>) =>
-    draw(fillPlanes([zone], geometry, owners, new Set(), { selected, highlighted }).get('F.Cu'))
-      .instances;
+    draw(fillPlanes([zone], geometry, owners, new Set(), { selected, highlighted }).get('F.Cu'));
   const dimmed = paint(new Set()),
     selected = paint(new Set(['owner']));
-  assert.equal(selected.length / instanceFloats, mesh.length / 6);
-  assert.ok(selected[11] > dimmed[11]);
-  assert.equal(selected[8], 1);
+  assert.equal(selected.instances.length / triangleFloats, mesh.length / 6);
+  assert.ok(selected.fill!.colors[7] > dimmed.fill!.colors[7]);
+  assert.equal(selected.fill!.colors[4], 1);
+  assert.deepEqual(selected.instances, dimmed.instances);
   const hidden = { leads: new Set<string>(), footprints: new Set(['owner']) };
   const zones = [{ ...zone, id: 'hidden' }, { ...zone, id: 'back', layer: 'B.Cu' as const }, zone];
   const visible = fillPlanes(zones, geometry, new Map([['hidden', 'owner']]), new Set(), {
@@ -1096,6 +1098,7 @@ function withGlobals(t: TestContext, globals: Record<string, unknown>) {
 test('drawing targets grow within device limits, size each strip and rebind the shared atlas', async (t) => {
   const vertices: number[] = [];
   let uploaded: Float32Array | undefined;
+  const writes: { vertex: boolean; bytes: number }[] = [];
   const draws: number[][] = [];
   const textures: number[][] = [];
   const bound: number[][] = [];
@@ -1119,8 +1122,18 @@ test('drawing targets grow within device limits, size each strip and rebind the 
     },
     queue: {
       writeTexture() {},
-      writeBuffer(buffer: GPUBuffer, _offset: number, data: Float32Array) {
-        if (buffer.usage & GPUBufferUsage.VERTEX) uploaded = data;
+      writeBuffer(
+        buffer: GPUBuffer,
+        offset: number,
+        data: Float32Array,
+        start = 0,
+        size = data.length - start,
+      ) {
+        const vertex = !!(buffer.usage & GPUBufferUsage.VERTEX);
+        const bytes = size * data.BYTES_PER_ELEMENT;
+        assert.ok(offset + bytes <= buffer.size && start + size <= data.length);
+        writes.push({ vertex, bytes });
+        if (vertex) uploaded = data;
       },
     },
     addEventListener() {},
@@ -1166,7 +1179,7 @@ test('drawing targets grow within device limits, size each strip and rebind the 
   layer(pass);
   const overlay = backend.target(canvas);
   const triangles = triangulateDrawing(rect(0, 0, 4, 5));
-  overlay.upload(draw((batch) => batch.triangles(triangles, ink, 1)));
+  overlay.upload(draw((batch) => batch.fills([{ contours: [triangles], ink, slot: 1 }])));
   overlay.layer(new Float32Array(8), 2)(pass);
   overlay.upload(
     draw((batch) => {
@@ -1216,17 +1229,21 @@ test('drawing targets grow within device limits, size each strip and rebind the 
   assert.deepEqual(pan(240, tail), []);
   assert.deepEqual(pan(495), [[4, tail + group - 128, 0, 128]]);
   const fill = backend.target(canvas);
-  const packet = (color: Ink, second = color) =>
-    draw((batch) => {
-      for (let i = 0; i < 50; i++) batch.triangles(triangles, i ? color : second, i + 1);
-    });
+  const runs = Array.from({ length: 50 }, (_, i) => ({
+    contours: [triangles],
+    key: {},
+    slot: i + 1,
+    ink,
+  }));
+  const packet = (color: Ink, second = color) => {
+    const batch = new DrawingBatch(palette, undefined, fill.previous);
+    batch.fills(runs.map((run, i) => ({ ...run, ink: i ? color : second })));
+    return batch.finish();
+  };
   const original = packet(ink);
   assert.ok(fill.upload(original));
   assert.equal(vertices.at(-1), 100 * 28);
-  assert.deepEqual(
-    uploaded,
-    original.instances.filter((_, i) => i % instanceFloats < 7),
-  );
+  assert.equal(uploaded, original.instances);
   const retained = uploaded;
   const shaders: string[] = [];
   const previewPass = {
@@ -1237,13 +1254,50 @@ test('drawing targets grow within device limits, size each strip and rebind the 
     fill.layer(new Float32Array(8), 100, mask)(previewPass);
   assert.deepEqual(shaders, ['solidVertex', 'maskedVertex', 'solidVertex']);
   assert.equal(uploaded, retained);
+  const pose = new Float32Array([0, 0, 10, 10, 0.1, 0.1, 0.1, 0]);
+  const mask = new Float32Array([2, 3, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  fill.layer(pose, 100, mask)(previewPass);
+  writes.length = 0;
+  fill.layer(pose.slice(), 100, mask.slice())(previewPass);
+  assert.deepEqual(writes, []);
+  pose[0] += 1;
+  pose[1] -= 2;
+  mask[6] = 4;
+  fill.layer(pose, 100, mask)(previewPass);
+  assert.deepEqual(writes.splice(0), [
+    { vertex: false, bytes: 8 },
+    { vertex: false, bytes: 4 },
+  ]);
+  fill.layer(pose, 100)(previewPass);
+  fill.layer(pose, 100)(previewPass);
+  assert.deepEqual(writes.splice(0), [{ vertex: false, bytes: 16 }]);
+  fill.layer(pose, 100, mask)(previewPass);
+  assert.deepEqual(writes.splice(0), [{ vertex: false, bytes: mask.byteLength }]);
   const red: Ink = [1, 0, 0, 0.5];
+  writes.length = 0;
   assert.ok(fill.upload(packet(red)), 'A color-only change must repaint.');
-  assert.equal(uploaded, retained, 'Uniform color changes must reuse the vertex buffer.');
+  assert.deepEqual(writes.splice(0), [{ vertex: false, bytes: 51 * 16 }]);
   assert.ok(!fill.upload(packet(red)));
+  assert.equal(writes.length, 0);
   const mixed = packet(red, ink);
+  assert.equal(mixed.instances, original.instances);
+  assert.equal(mixed.bounds, original.bounds);
   assert.ok(fill.upload(mixed));
-  assert.deepEqual(uploaded, mixed.instances);
+  assert.deepEqual(writes.splice(0), [{ vertex: false, bytes: 32 }]);
+  const interior = new DrawingBatch(palette, undefined, fill.previous);
+  interior.fills(runs.map((run, i) => ({ ...run, ink: i === 0 || i === 30 ? ink : red })));
+  assert.ok(fill.upload(interior.finish()));
+  assert.deepEqual(writes.splice(0), [{ vertex: false, bytes: 16 }]);
+  assert.ok(fill.upload(mixed));
+  assert.deepEqual(writes.splice(0), [{ vertex: false, bytes: 16 }]);
+  assert.deepEqual([...mixed.fill!.colors.slice(4, 12)], [...ink, ...red]);
+  fill.layer(new Float32Array(8), 100)(previewPass);
+  assert.equal(shaders.at(-1), 'maskedVertex');
+  assert.ok(!fill.upload(packet(red, ink)));
+  const changed = runs[0];
+  runs[0] = { ...changed, key: {}, contours: [triangulateDrawing(rect(3, 0, 4, 5))] };
+  assert.ok(fill.upload(packet(red, ink)));
+  assert.notEqual(uploaded, retained);
   assert.ok(fill.upload(original));
   assert.equal(uploaded?.byteLength, 100 * 28);
   fill.dispose();
@@ -1253,6 +1307,40 @@ test('drawing targets grow within device limits, size each strip and rebind the 
   overlay.dispose();
   target.dispose();
   backend.dispose();
+});
+
+test('compact copper retains ordered slots, rejects invalid data and bounds the color table', () => {
+  const origin = 1e6;
+  const contours = [triangulateDrawing(rect(origin, origin, 2, 1))];
+  const first = { contours, slot: 1, ink, key: {} };
+  const last = { ...first, ink: fade(ink, 0.25), slot: maskRows - 1, key: {} };
+  const compact = draw((batch) => batch.fills([first, last]));
+  assert.equal(compact.fill?.colors.length, maskRows * 4);
+  assert.equal(compact.instances.byteLength, 4 * 28);
+  assert.equal(compact.instances[2 * triangleFloats + 6], maskRows - 1);
+  const ordinary = draw((batch) => {
+    for (const run of [first, last]) batch.triangles(contours[0], run.ink, run.slot);
+  });
+  assert.deepEqual(compact.bounds, ordinary.bounds);
+  assert.deepEqual(
+    compact.instances,
+    ordinary.instances.filter((_, i) => i % instanceFloats < 7),
+  );
+  const fresh = new DrawingBatch(palette, undefined, compact);
+  fresh.fills([{ ...first, slot: 2 }, last]);
+  assert.equal(fresh.finish().instances[6], 2, 'Hidden zones retain their ordinal slots.');
+  const foreign = new DrawingBatch(palette, undefined, compact);
+  foreign.fills([{ ...first, key: undefined }, last]);
+  assert.notEqual(foreign.finish().instances, compact.instances);
+  const oversized = { ...last, slot: maskRows };
+  const general = draw((batch) => batch.fills([first, oversized]));
+  assert.equal(general.fill, undefined);
+  assert.equal(general.instances.length, 4 * instanceFloats);
+  assert.equal(general.instances[2 * instanceFloats + 6], maskRows);
+  assert.equal(draw((batch) => batch.fills([oversized])).fill?.uniform, true);
+  assert.throws(() => draw((batch) => batch.fills([last, first])), /slot/);
+  assert.throws(() => draw((batch) => batch.fills([{ ...first, ink: fade(ink, NaN) }])), /color/);
+  assert.throws(() => fresh.triangles(contours[0], ink), /own drawing plane/);
 });
 
 test('label uploads cover only new cells at every mip level and span wrapped rows', (t) => {

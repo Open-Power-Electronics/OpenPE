@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
-import os from 'node:os';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { temporaryDirectory } from './fixtures/temporary-directory';
 import { createAgentInputBridge } from '../server/agent-input.mjs';
 import { runAgent } from '../server/agents.mjs';
 import { startServer } from '../server/index.mjs';
@@ -92,9 +92,9 @@ test('steering cannot acknowledge late delivery and is bounded to 32 requests pe
   assert.equal(events.filter((e) => e.type === 'input-accepted').length, 32);
 });
 
-test('Codex steers the active native turn without restarting, and rejection does not fail the original response', async () => {
+test('Codex steers the active native turn without restarting, and rejection does not fail the original response', async (t) => {
   for (const mode of ['codex-steer', 'codex-steer-reject', 'codex-steer-close']) {
-    const cwd = await mkdtemp(path.join(os.tmpdir(), 'openpe-steer-'));
+    const cwd = await temporaryDirectory(t, 'steer');
     const { bridge, control, events, request } = inputBridge();
     const result = runAgent(
       'codex',
@@ -145,8 +145,8 @@ test('Codex steers the active native turn without restarting, and rejection does
   }
 });
 
-test('authenticated steering route accepts only its originating live stream and never grants tools', async () => {
-  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'openpe-input-route-'));
+test('authenticated steering route accepts only its originating live stream and never grants tools', async (t) => {
+  const dataDir = await temporaryDirectory(t, 'input-route');
   let finish!: () => void;
   let calls = 0;
   const service = await startServer({
@@ -217,11 +217,11 @@ test('authenticated steering route accepts only its originating live stream and 
     );
   } finally {
     control.abort();
-    service.close();
+    await service.close();
   }
 });
 
-test('Agent behavior settings persist separately from recovery and reject unsupported or damaged data', async () => {
+test('Agent behavior settings persist separately from recovery and reject unsupported or damaged data', async (t) => {
   for (const value of [
     null,
     {},
@@ -234,7 +234,7 @@ test('Agent behavior settings persist separately from recovery and reject unsupp
     { conversationListPinned: true },
   ])
     assert.throws(() => validateAgentSettings(value));
-  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'openpe-agent-settings-'));
+  const dataDir = await temporaryDirectory(t, 'agent-settings');
   const service = await startServer({ dataDir });
   const headers = { 'X-OpenPE-Token': service.token, 'Content-Type': 'application/json' };
   const url = service.base + '/api/agent-settings';
@@ -267,7 +267,7 @@ test('Agent behavior settings persist separately from recovery and reject unsupp
       assert.notEqual(restarted.base, service.base);
       assert.deepEqual(await response.json(), pinned);
     } finally {
-      restarted.close();
+      await restarted.close();
     }
     assert.equal(
       (await fetch(url, { method: 'POST', headers, body: '{"followUpMode":"stop"}' })).status,
@@ -279,6 +279,6 @@ test('Agent behavior settings persist separately from recovery and reject unsupp
     assert.equal(service.agentNotificationsEnabled(), false);
     assert.equal(await readFile(file, 'utf8'), 'damaged');
   } finally {
-    service.close();
+    await service.close();
   }
 });

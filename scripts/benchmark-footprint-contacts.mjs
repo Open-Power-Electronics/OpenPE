@@ -7,6 +7,8 @@ import path from 'node:path';
 import nativeProject from '../electron/native-project.cjs';
 import { projectFromNativeFiles } from '../lib/kicad-project.ts';
 import { trackTouchesPolygon } from '../lib/pcb-collision.ts';
+import { linkPCBPadGroups } from '../lib/pcb-connectivity.ts';
+import { installPCBGeometry, pcbGeometry } from '../lib/pcb-geometry-kernel.ts';
 import { borrowPCBPadCopperContour } from '../lib/pcb-pad-contour.ts';
 import { padPosition } from '../lib/pcb-layout.ts';
 import { boundPCBTrackAnchor, trackTouchesAnchor } from '../lib/pcb-track-anchors.ts';
@@ -19,7 +21,7 @@ async function compile() {
   const bytes = await readFile('public/pcb-geometry.wasm');
   const module = await WebAssembly.compile(bytes);
   assert.deepEqual(WebAssembly.Module.imports(module), []);
-  return (await WebAssembly.instantiate(module)).exports;
+  return module;
 }
 
 function probes(board, footprint, pad) {
@@ -254,6 +256,16 @@ function measure(wasm, groups) {
     wasmPacked: () => inputs.map((input) => compute(wasm, input)),
     wasmWithPacking: () => groups.map((group) => compute(wasm, pack(group))),
   };
+  return {
+    batches: groups.length,
+    comparisons: expected.reduce((sum, values) => sum + values.length, 0),
+    contacts: expected.reduce((sum, values) => sum + values.filter((x) => x > 0).length, 0),
+    work: work.reduce((a, b) => a + b, 0),
+    medianMs: measureTimes(tests, expected),
+  };
+}
+
+function measureTimes(tests, expected) {
   const timings = {};
   // Rotate order, keep memory copies and output materialization in each
   // Wasm timing, and compare every result outside the timed interval.
@@ -268,22 +280,62 @@ function measure(wasm, groups) {
     }
     keys.push(keys.shift());
   }
-  const medianMs = Object.fromEntries(
+  return Object.fromEntries(
     Object.entries(timings).map(([k, a]) => {
       a.sort((a, b) => a - b);
       return [k, +((a[5] + a[6]) / 2).toFixed(4)];
     }),
   );
-  return {
-    batches: groups.length,
-    comparisons: expected.reduce((sum, values) => sum + values.length, 0),
-    contacts: expected.reduce((sum, values) => sum + values.filter((x) => x > 0).length, 0),
-    work: work.reduce((a, b) => a + b, 0),
-    medianMs,
-  };
 }
 
-const wasm = await compile();
+// Measure the same public operation before and after installing the module.
+// Each run includes packing, work accounting and constructing the ordered edges.
+function measureAirwires(module) {
+  assert.equal(pcbGeometry, undefined);
+  const cases = [
+    [256, 1],
+    [1500, 1],
+    [16, 80],
+    [128, 8],
+  ].map(([islands, padsPerIsland]) => {
+    const groups = Array.from({ length: islands }, (_, i) =>
+      Array.from({ length: padsPerIsland }, (_, j) => ({
+        id: `${i}-${j}`,
+        x: ((i * 71 + j * 23) % 241) + j / 317,
+        y: ((i * 2331 + j * 621) % 131) + i / 11,
+      })),
+    );
+    function tree() {
+      let work = 0;
+      const edges = linkPCBPadGroups('gnd', groups, (n = 1) => (work += n));
+      return { work, edges };
+    }
+    const expected = tree();
+    assert.equal(expected.work, (islands * (islands - 1) * padsPerIsland ** 2) / 2);
+    assert.equal(expected.edges.length, islands - 1);
+    const times = measureTimes({ typescript: tree }, expected);
+    return { groups, tree, expected, times };
+  });
+  installPCBGeometry(module);
+  return cases.map(({ groups, tree, expected, times }) => {
+    // The kernel precharges once. A scalar run would call spend per pair.
+    let charges = 0;
+    linkPCBPadGroups('gnd', groups, (n) => {
+      assert.equal(n, expected.work);
+      charges++;
+    });
+    assert.equal(charges, 1);
+    return {
+      islands: groups.length,
+      padsPerIsland: groups[0].length,
+      comparisons: expected.work,
+      medianMs: { ...times, ...measureTimes({ wasmWithPacking: tree }, expected) },
+    };
+  });
+}
+
+const module = await compile();
+const wasm = (await WebAssembly.instantiate(module)).exports;
 checkBoundaries(wasm);
 const boundaries = checkRotations(wasm);
 const catalog = JSON.parse(await readFile('resources/example-catalog/home-manifest.json', 'utf8'));
@@ -296,4 +348,4 @@ for (const { root, directory, file } of [...catalog.examples, ...catalog.referen
   assert.ok(groups.length);
   reports.push({ file, pads: groups.reduce((n, b) => n + b.length, 0), ...measure(wasm, groups) });
 }
-console.log(JSON.stringify({ reports, boundaries }, null, 2));
+console.log(JSON.stringify({ reports, boundaries, airwires: measureAirwires(module) }, null, 2));

@@ -1,22 +1,18 @@
+import { type GeometryBounds, pointBounds } from './point-bounds';
 import type { Point } from './circuit';
 import type { BoardLine, PCB } from './pcb';
-import { assertPCBSelectionUnlocked, type PCBBounds, type PCBSelection } from './pcb-layout';
+import { assertPCBSelectionUnlocked, type PCBSelection } from './pcb-layout';
 
-export type PCBRectangle = { ids: string[]; bounds: PCBBounds; zoneId?: string };
+export type PCBRectangle = { ids: string[]; bounds: GeometryBounds; zoneId?: string };
 export type PCBRectangleHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 const epsilon = 0.000001;
 const equal = (a: Point, b: Point) =>
   Math.abs(a.x - b.x) <= epsilon && Math.abs(a.y - b.y) <= epsilon;
 const key = (p: Point) => `${p.x.toFixed(6)},${p.y.toFixed(6)}`;
-function rectangleBounds(points: Point[]): PCBBounds | null {
+function rectangleBounds(points: Point[]): GeometryBounds | null {
   if (points.length > 1 && equal(points[0], points.at(-1)!)) points = points.slice(0, -1);
   if (points.length !== 4) return null;
-  const bounds = {
-    minX: Math.min(...points.map((p) => p.x)),
-    minY: Math.min(...points.map((p) => p.y)),
-    maxX: Math.max(...points.map((p) => p.x)),
-    maxY: Math.max(...points.map((p) => p.y)),
-  };
+  const bounds = pointBounds(points);
   if (
     bounds.maxX - bounds.minX < 0.001 ||
     bounds.maxY - bounds.minY < 0.001 ||
@@ -43,12 +39,7 @@ export function findPCBRectangle(
   if (selection.length === 1 && selection[0].kind === 'zone') {
     const zone = board.zones.find((z) => z.id === selection[0].id);
     if (!zone || zone.outline.length < 3) return null;
-    const bounds = {
-      minX: Math.min(...zone.outline.map((p) => p.x)),
-      minY: Math.min(...zone.outline.map((p) => p.y)),
-      maxX: Math.max(...zone.outline.map((p) => p.x)),
-      maxY: Math.max(...zone.outline.map((p) => p.y)),
-    };
+    const bounds = pointBounds(zone.outline);
     return Object.values(bounds).every(Number.isFinite) &&
       bounds.maxX - bounds.minX >= 0.001 &&
       bounds.maxY - bounds.minY >= 0.001
@@ -106,7 +97,7 @@ function checkPCBRectangle(board: PCB, rectangle: PCBRectangle): void {
     current.zoneId !== rectangle.zoneId ||
     current.ids.length !== rectangle.ids.length ||
     current.ids.some((id) => !rectangle.ids.includes(id)) ||
-    (Object.keys(current.bounds) as (keyof PCBBounds)[]).some(
+    (Object.keys(current.bounds) as (keyof GeometryBounds)[]).some(
       (k) => current.bounds[k] !== rectangle.bounds[k],
     )
   )
@@ -129,7 +120,11 @@ export function setPCBRectangleWidth(board: PCB, rectangle: PCBRectangle, width:
   };
 }
 
-export function resizePCBRectangle(board: PCB, rectangle: PCBRectangle, bounds: PCBBounds): PCB {
+export function resizePCBRectangle(
+  board: PCB,
+  rectangle: PCBRectangle,
+  bounds: GeometryBounds,
+): PCB {
   checkPCBRectangle(board, rectangle);
   if (
     Object.values(bounds).some((n) => !Number.isFinite(n) || Math.abs(n) > 100000) ||
@@ -137,7 +132,11 @@ export function resizePCBRectangle(board: PCB, rectangle: PCBRectangle, bounds: 
     bounds.maxY - bounds.minY < 0.001
   )
     throw new Error('Boundary dimensions must be at least 0.001 mm within ±100000 mm.');
-  if ((Object.keys(bounds) as (keyof PCBBounds)[]).every((k) => bounds[k] === rectangle.bounds[k]))
+  if (
+    (Object.keys(bounds) as (keyof GeometryBounds)[]).every(
+      (k) => bounds[k] === rectangle.bounds[k],
+    )
+  )
     return board;
   if (rectangle.zoneId) {
     const old = rectangle.bounds;
@@ -210,7 +209,7 @@ export function pcbRectangleDragBounds(
   handle: PCBRectangleHandle,
   delta: Point,
   step: number,
-): PCBBounds {
+): GeometryBounds {
   const bounds = { ...rectangle.bounds };
   if (!delta.x && !delta.y) return bounds;
   const snap = (n: number) => Number((step ? Math.round(n / step) * step : n).toFixed(6));

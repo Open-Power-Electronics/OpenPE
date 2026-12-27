@@ -4,6 +4,7 @@ import CanvasModeSwitch, { type CanvasModes } from './CanvasModeSwitch';
 import PropertyDeleteButton from './PropertyDeleteButton';
 import usePanelFindCanvas, { panelFindCanvasView } from './usePanelFindCanvas';
 import { layoutWheelScale, resizeDrawingView } from '@/lib/drawing-viewport';
+import { pointBounds } from '@/lib/point-bounds';
 import { loadLibraryFootprint } from '@/lib/library-package';
 import { componentPinCount, onlineFootprintLibrary } from '@/lib/library';
 import type { FootprintSource } from '@/lib/pcb-sync';
@@ -2731,10 +2732,7 @@ function LayoutEditor({
         ].map((point) => footprintPoint(footprint, point));
       } else return false;
       if (!pcbSelectionEligible(pcb, target, filters)) return false;
-      const minX = Math.min(...points.map((point) => point.x));
-      const maxX = Math.max(...points.map((point) => point.x));
-      const minY = Math.min(...points.map((point) => point.y));
-      const maxY = Math.max(...points.map((point) => point.y));
+      const { minX, minY, maxX, maxY } = pointBounds(points);
       // Retained hidden Properties keep their draft markers. Locating changes
       // only the existing selection and camera after those drafts are clear.
       activate('select');

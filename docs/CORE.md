@@ -40,6 +40,7 @@ separate. Ordinary imports return independently editable data.
 Caches are private derivations, never alternate document stores:
 
 - Reuse canonical fingerprints, parsed/materialized trees, native chunks, pin transforms and validated file packets only for exact owned immutable inputs and their current context.
+- An owned symbol library retains at most three unit selections. Its read-only pin lists keep shared bodies, duplicates and native order. Pin transforms return independent points. Caller-owned libraries are rescanned even if their outer array is frozen.
 - Connected schematic motion pairs the original endpoint keys, pin positions and incident wires with the source net identities only after a successful pose. A new sheet object rebuilds the index. Moving targets and adjusted markers use their current coordinates. Unchanged wires remain obstacles throughout routing.
 - Preserve unchanged schematic/PCB records and fills. Each owned board can retain one validated merge for the same native packet and exact generated PCB text, including linked captions, schematic title and identity. A board-only packet also requires the same receiving project. Destination names and complete file sets still validate.
 - Different lengths or differing embedded native text can rule out equal snapshots. Equality still requires the complete canonical Source, including private fields. Comparisons never materialize another destination.

@@ -33,14 +33,14 @@ Connect voltage and current sources to a supported schematic. Combine sampled AD
 ching waveforms, control outputs and load changes. Switches are idealized. MCU firmware execution is unavailable.",version:"1.0.0",author:"OpenPE",category:"Sim\
 ulation",capabilities:["Switching transients","Sampled PI control","PWM and ADC","Complementary gates","Load steps","Local Pulsim"],apiVersion:1,runtime:"builti\
 n",permissions:[],contributes:{capabilities:["powerSimulation.status","powerSimulation.configure","powerSimulation.run","powerSimulation.measure","powerSimulati\
-on.cancel","powerSimulation.presentation"]},projectDirectory:"power-simulation"};var record=value=>value!==null&&typeof value==="object"&&!Array.isArray(value);var text=(value,max=200)=>typeof value==="string"&&value.length>0&&value.length<=
-max&&!value.includes("\0");var keys=(value,allowed)=>record(value)&&Object.keys(value).every(key2=>allowed.includes(key2));var idPattern=/^[a-z][a-z0-9-]{0,63}@[a-z][a-z0-9-]{0,63}$/;
-var capabilityPattern=/^[a-zA-Z][a-zA-Z0-9]*(?:\.[a-zA-Z][a-zA-Z0-9]*)+$/;function validateExternalSchema(schema){let nodes=0;function visit(value,depth){if(++nodes>
-4096||depth>16)throw new Error("Plugin input schema is too complex.");if(value&&typeof value==="object"){if(Object.hasOwn(value,"pattern"))throw new Error("Plug\
-in input schemas do not support regular expressions.");for(const child2 of Object.values(value))visit(child2,depth+1)}}if(JSON.stringify(schema).length>65536)throw new Error(
-"Plugin input schema is too large.");visit(schema,0)}function validatePluginManifest(value,{builtin=false}={}){if(!keys(value,["apiVersion","id","name","version",
-"description","detail","author","category","capabilities","runtime","permissions","entry","contributes","projectDirectory"])||value.apiVersion!==1||!text(value.
-id,129)||!idPattern.test(value.id)||!text(value.name)||!text(value.description,2e3)||!text(value.author)||!text(value.version,50)||!/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.
+on.cancel","powerSimulation.presentation"]},projectDirectory:"power-simulation"};var record=value=>value!==null&&typeof value=="object"&&!Array.isArray(value),text=(value,max=200)=>typeof value=="string"&&value.length>0&&value.length<=max&&!value.
+includes("\0"),keys=(value,allowed)=>record(value)&&Object.keys(value).every(key=>allowed.includes(key)),idPattern=/^[a-z][a-z0-9-]{0,63}@[a-z][a-z0-9-]{0,63}$/,
+capabilityPattern=/^[a-zA-Z][a-zA-Z0-9]*(?:\.[a-zA-Z][a-zA-Z0-9]*)+$/;function validateExternalSchema(schema){let nodes=0;function visit(value,depth){if(++nodes>
+4096||depth>16)throw new Error("Plugin input schema is too complex.");if(value&&typeof value=="object"){if(Object.hasOwn(value,"pattern"))throw new Error("Plugi\
+n input schemas do not support regular expressions.");for(let child2 of Object.values(value))visit(child2,depth+1)}}if(JSON.stringify(schema).length>65536)throw new Error(
+"Plugin input schema is too large.");visit(schema,0)}function validatePluginManifest(value,{builtin=!1}={}){if(!keys(value,["apiVersion","id","name","version","\
+description","detail","author","category","capabilities","runtime","permissions","entry","contributes","projectDirectory"])||value.apiVersion!==1||!text(value.id,
+129)||!idPattern.test(value.id)||!text(value.name)||!text(value.description,2e3)||!text(value.author)||!text(value.version,50)||!/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.
 test(value.version)||value.detail!==void 0&&!text(value.detail,1e4)||value.category!==void 0&&!text(value.category)||value.capabilities!==void 0&&(!Array.isArray(
 value.capabilities)||value.capabilities.length>32||value.capabilities.some(item=>!text(item)))||value.runtime!==(builtin?"builtin":"javascript")||!Array.isArray(
 value.permissions)||value.permissions.length>1||value.permissions.some(permission=>permission!=="project.read")||!keys(value.contributes,builtin?["capabilities"]:
@@ -48,23 +48,23 @@ value.permissions)||value.permissions.length>1||value.permissions.some(permissio
 test(value.projectDirectory)||["models","footprints","symbols"].includes(value.projectDirectory)||value.entry!==void 0||!Array.isArray(value.contributes.capabilities)||
 value.contributes.capabilities.some(id=>!capabilityPattern.test(id))||new Set(value.contributes.capabilities).size!==value.contributes.capabilities.length)throw new Error(
 "Invalid built-in plugin directory or capability declarations.")}else{if(value.projectDirectory!==void 0)throw new Error("Local plugin project directories are b\
-ound to their qualified IDs.");const commands=value.contributes.commands;const[name,publisher]=value.id.split("@");const prefix=`extension.${publisher.replaceAll(
-"-","_")}.${name.replaceAll("-","_")}.`;if(value.entry!=="main.js"||!Array.isArray(commands)||commands.length<1||commands.length>32||new Set(commands.map(command=>command?.
-id)).size!==commands.length||commands.some(command=>!keys(command,["id","name","description","inputSchema","handler"])||!text(command.id)||!command.id.startsWith(
-prefix)||!/^extension\.[a-z0-9_]+\.[a-z0-9_]+\.[a-z][a-zA-Z0-9]*$/.test(command.id)||!text(command.name)||!text(command.description,2e3)||!record(command.inputSchema)||
-!text(command.handler,64)||!/^[a-z][a-zA-Z0-9]*$/.test(command.handler)))throw new Error("Invalid sandbox plugin commands or capability namespace.");for(const command of commands)
-validateExternalSchema(command.inputSchema)}return structuredClone(value)}function createPluginCatalog(manifests){const catalog=manifests.map(value=>validatePluginManifest(
-value,{builtin:true}));if(new Set(catalog.map(manifest=>manifest.id)).size!==catalog.length)throw new Error("Duplicate OpenPE plugin ID.");if(new Set(catalog.map(
-manifest=>manifest.projectDirectory)).size!==catalog.length)throw new Error("Duplicate OpenPE plugin project directory.");const capabilities=catalog.flatMap(manifest=>manifest.
-contributes.capabilities);if(new Set(capabilities).size!==capabilities.length)throw new Error("Duplicate OpenPE plugin capability.");const freeze=value=>{if(value&&
-typeof value==="object"){for(const child2 of Object.values(value))freeze(child2);Object.freeze(value)}return value};return freeze(catalog)}var bundledPluginSettings=[{filename:"workbench-plugins-v1.json",plugins:[manifest_default,manifest_default2,manifest_default3,manifest_default4,manifest_default5]},
-{filename:"workbench-power-integrity-v1.json",plugins:[manifest_default6]},{filename:"workbench-power-simulation-v1.json",plugins:[manifest_default7]}];var bundledPlugins=createPluginCatalog(
-bundledPluginSettings.flatMap(({plugins})=>plugins));var SPICE_PLUGIN_ID=manifest_default.id;var THERMAL_PLUGIN_ID=manifest_default2.id;var PCB_DESIGN_PLUGIN_ID=manifest_default3.
-id;var LAYOUT_PARASITICS_PLUGIN_ID=manifest_default4.id;var EMC_PLUGIN_ID=manifest_default5.id;var POWER_INTEGRITY_PLUGIN_ID=manifest_default6.id;var POWER_SIMULATION_PLUGIN_ID=manifest_default7.
-id;function pluginProjectDirectory(id){const builtin=bundledPlugins.find(plugin=>plugin.id===id);if(builtin){if(typeof builtin.projectDirectory!=="string")throw new Error(
-"Invalid built-in plugin project directory.");return builtin.projectDirectory}if(typeof id!=="string"||!/^[a-z][a-z0-9-]{0,63}@[a-z][a-z0-9-]{0,63}$/.test(id))throw new Error(
-"Invalid plugin identity for project data.");return id}var spiceProjectDirectory=pluginProjectDirectory(SPICE_PLUGIN_ID);var directories=new Set(bundledPlugins.
-map(plugin=>plugin.projectDirectory));var MAX_NATIVE_PCB_SNAPSHOT_BYTES=48e6;var MAX_PROJECT_REQUEST_BYTES=2*MAX_NATIVE_PCB_SNAPSHOT_BYTES+2*1024*1024;var MAX_BOARD_FOOTPRINTS=2e3;var isAgentWorkspaceDesignFile=name=>/\.kicad_(sch|pcb|pro)$/i.test(name);var ic_datasheets_default=[{$schema:"./ic-datasheet.schema.json",schema_version:"1.0.0",example:{id:"reference-lm2596-to220-5-buck",file:"lm2596-to220-5-buck",title:"\
+ound to their qualified IDs.");let commands=value.contributes.commands,[name,publisher]=value.id.split("@"),prefix=`extension.${publisher.replaceAll("-","_")}.${name.
+replaceAll("-","_")}.`;if(value.entry!=="main.js"||!Array.isArray(commands)||commands.length<1||commands.length>32||new Set(commands.map(command=>command?.id)).
+size!==commands.length||commands.some(command=>!keys(command,["id","name","description","inputSchema","handler"])||!text(command.id)||!command.id.startsWith(prefix)||
+!/^extension\.[a-z0-9_]+\.[a-z0-9_]+\.[a-z][a-zA-Z0-9]*$/.test(command.id)||!text(command.name)||!text(command.description,2e3)||!record(command.inputSchema)||!text(
+command.handler,64)||!/^[a-z][a-zA-Z0-9]*$/.test(command.handler)))throw new Error("Invalid sandbox plugin commands or capability namespace.");for(let command of commands)
+validateExternalSchema(command.inputSchema)}return structuredClone(value)}function createPluginCatalog(manifests){let catalog=manifests.map(value=>validatePluginManifest(
+value,{builtin:!0}));if(new Set(catalog.map(manifest=>manifest.id)).size!==catalog.length)throw new Error("Duplicate OpenPE plugin ID.");if(new Set(catalog.map(
+manifest=>manifest.projectDirectory)).size!==catalog.length)throw new Error("Duplicate OpenPE plugin project directory.");let capabilities=catalog.flatMap(manifest=>manifest.
+contributes.capabilities);if(new Set(capabilities).size!==capabilities.length)throw new Error("Duplicate OpenPE plugin capability.");let freeze=value=>{if(value&&
+typeof value=="object"){for(let child2 of Object.values(value))freeze(child2);Object.freeze(value)}return value};return freeze(catalog)}var bundledPluginSettings=[{filename:"workbench-plugins-v1.json",plugins:[manifest_default,manifest_default2,manifest_default3,manifest_default4,manifest_default5]},
+{filename:"workbench-power-integrity-v1.json",plugins:[manifest_default6]},{filename:"workbench-power-simulation-v1.json",plugins:[manifest_default7]}],bundledPlugins=createPluginCatalog(
+bundledPluginSettings.flatMap(({plugins})=>plugins)),SPICE_PLUGIN_ID=manifest_default.id,THERMAL_PLUGIN_ID=manifest_default2.id,PCB_DESIGN_PLUGIN_ID=manifest_default3.
+id,LAYOUT_PARASITICS_PLUGIN_ID=manifest_default4.id,EMC_PLUGIN_ID=manifest_default5.id,POWER_INTEGRITY_PLUGIN_ID=manifest_default6.id,POWER_SIMULATION_PLUGIN_ID=manifest_default7.
+id;function pluginProjectDirectory(id){let builtin=bundledPlugins.find(plugin=>plugin.id===id);if(builtin){if(typeof builtin.projectDirectory!="string")throw new Error(
+"Invalid built-in plugin project directory.");return builtin.projectDirectory}if(typeof id!="string"||!/^[a-z][a-z0-9-]{0,63}@[a-z][a-z0-9-]{0,63}$/.test(id))throw new Error(
+"Invalid plugin identity for project data.");return id}var spiceProjectDirectory=pluginProjectDirectory(SPICE_PLUGIN_ID),directories=new Set(bundledPlugins.map(
+plugin=>plugin.projectDirectory));var isAgentWorkspaceDesignFile=name=>/\.kicad_(sch|pcb|pro)$/i.test(name);var ic_datasheets_default=[{$schema:"./ic-datasheet.schema.json",schema_version:"1.0.0",example:{id:"reference-lm2596-to220-5-buck",file:"lm2596-to220-5-buck",title:"\
 LM2596 Buck",topology:"Buck"},ic:{manufacturer:"Texas Instruments",family:"LM2596",reference:"U1",schematic_value:"LM2596T-ADJ",symbol_library_id:"Reference:Ref\
 erence_lm2596_to220_5_buck",footprint:"Package_TO_SOT_THT:TO-220-5_P3.4x3.7mm_StaggerOdd_Lead3.8mm_Vertical",package:"TO-220-5",datasheet_variant:"Adjustable ou\
 tput, TO-220-5"},datasheet:{title:"LM2596 SIMPLE SWITCHER\xAE Power Converter 150-kHz 3-A Step-Down Voltage Regulator",document_number:"SNVS124G",revision:"G",published_month:"\
@@ -421,37 +421,37 @@ unit:"A",values:{min:null,typ:3e-4,max:5e-4},conditions:"UC3845B (UC384XB column
 rwise; package power limits apply. VI = 6.5 V for UCX843B/45B.",source:{page:4,section:"Total standby current",row:"Ist, start-up current"}},quiescent_current:{
 category:"electrical_characteristic",unit:"A",values:{min:null,typ:.012,max:.017},conditions:"UC3845B (UC384XB column); ambient 0 to 70 degC, VI = 15 V, RT = 10\
  kohm, CT = 3.3 nF unless stated otherwise; package power limits apply. Pins 2 and 3 = 0 V.",source:{page:4,section:"Total standby current",row:"II, operating s\
-upply current"},notes:"Operating supply current, not shutdown current or board input current."}}}];import{projectSchematicPages}from"./project-format.mjs";var ownedNodes=new WeakMap;function isOwnedProjectNode(value){return ownedNodes.has(value)}import{parseNativeSExpr,syntaxErrors}from"./sexpr-format.mjs";function decodeKiCadString(value){if(/^"[^"\\\x00-\x1f]*"$/.test(value))return value.slice(1,-1);const decoded=JSON.parse(value.includes("	")?value.replace(/\\[\s\S]|\t/g,
-token=>token==="	"?"\\t":token):value);if(typeof decoded!=="string")throw new Error(syntaxErrors.string);return decoded}var atom=v=>typeof v==="string"?v.startsWith(
-'"')?decodeKiCadString(v):v:"";function children(n,name){if(!Array.isArray(n))throw new TypeError("Expected an S-expression list.");const result=[];for(let i=0;i<n.length;i++){const node=n[i];
-if(Array.isArray(node)&&node[0]===name)result.push(node)}return result}function child(n,name){if(!Array.isArray(n))throw new TypeError("Expected an S-expression\
- list.");for(let i=0;i<n.length;i++){const node=n[i];if(Array.isArray(node)&&node[0]===name)return node}}var val=(n,i=1)=>n?atom(n[i]):"";var num=(n,i=1)=>Number(
-val(n,i)||0);function isOwnedCircuit(circuit){return isOwnedProjectNode(circuit)}var sheetPinShapes=["input","output","bidirectional","tri_state","passive"];var maxSheetPins=256;var maxSheetPorts=1024;var sheetIdPattern=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;var angles=[0,90,180,270];var invalid=message=>{throw new Error("Invalid schematic hierarchy\
-: "+message)};var uuid=node=>{const id=val(child(node,"uuid"));if(!sheetIdPattern.test(id))invalid("every sheet block, pin and port requires a UUID.");return id};
-var geometry=(node,fields)=>{if(!node||node.length!==fields+1)return invalid("invalid sheet geometry.");const coordinates=node.slice(1).map((_,index)=>{const value=val(
-node,index+1);if(!value||!Number.isFinite(Number(value))||Math.abs(Number(value))>1e6)return invalid("sheet coordinates must be finite.");return Number(value)});
-return coordinates};var shapeOf=value=>{const shape=sheetPinShapes.find(item=>item===value);return shape??invalid("unsupported sheet pin or port shape.")};var labelName=name=>{
-if(!name.trim()||name.length>128||/[\u0000-\u001f]/u.test(name))invalid("sheet and pin names require 1\u2013128 printable characters.");return name};var ownedBlocks=new WeakMap;
-var ownedPorts=new WeakMap;function schematicSheetBlocks(circuit){const cached=ownedBlocks.get(circuit);if(cached)return cached;const blocks=children(circuit.original??
-[],"sheet").map(node=>{const id=uuid(node);const[x,y]=geometry(child(node,"at"),2);const[width,height]=geometry(child(node,"size"),2);if(width<=0||height<=0)invalid(
-"sheet blocks require positive dimensions.");const properties=children(node,"property");const names=properties.filter(property=>val(property).toLowerCase()==="s\
-heetname");const files2=properties.filter(property=>val(property).toLowerCase()==="sheetfile");if(names.length!==1||files2.length!==1)invalid("sheet blocks requ\
-ire one Sheetname and one Sheetfile.");const nameAt=child(names[0],"at");const nameCoordinates=nameAt&&geometry(nameAt,3);const nameEffects=child(names[0],"effe\
-cts");const nameJustify=nameEffects&&child(nameEffects,"justify");const nameAlignment=nameJustify?.find(item=>item==="left"||item==="right");const nodes=children(
-node,"pin");if(nodes.length>maxSheetPins)invalid(`a sheet block supports up to ${maxSheetPins} pins.`);const pins=nodes.map(pin=>{const[px,py,angle]=geometry(child(
-pin,"at"),3);if(!angles.includes(angle))invalid("sheet pins must use orthogonal directions.");const withinX=px>=x-1e-5&&px<=x+width+1e-5;const withinY=py>=y-1e-5&&
-py<=y+height+1e-5;if(!withinX||!withinY||![px-x,px-x-width,py-y,py-y-height].some(d=>Math.abs(d)<=1e-5))invalid("sheet pins must meet a block edge.");return{id:uuid(
-pin),name:labelName(val(pin)),shape:shapeOf(val(pin,2)),x:px,y:py,angle}});if(new Set(pins.map(({name})=>name)).size!==pins.length)invalid("sheet pin names must\
- be distinct.");return{id,name:labelName(val(names[0],2)),...nameCoordinates&&{namePosition:{x:nameCoordinates[0],y:nameCoordinates[1]}},...nameAlignment&&{nameAlignment},
-file:val(files2[0],2),x,y,width,height,pins}});if(isOwnedCircuit(circuit)){for(const block of blocks){for(const pin of block.pins)Object.freeze(pin);Object.freeze(
-block.pins);if(block.namePosition)Object.freeze(block.namePosition);Object.freeze(block)}ownedBlocks.set(circuit,Object.freeze(blocks))}return blocks}function schematicSheetPorts(circuit){const cached=ownedPorts.get(circuit);if(cached)return cached;const ports=children(circuit.original??[],"hierarchical_label").
-map(node=>{const[x,y,angle]=geometry(child(node,"at"),3);if(!angles.includes(angle))invalid("hierarchical ports must use orthogonal directions.");return{id:uuid(
-node),x,y,angle,name:labelName(val(node)),shape:shapeOf(val(child(node,"shape")))}});if(ports.length>maxSheetPorts)invalid(`a schematic supports up to ${maxSheetPorts}\
- hierarchical labels.`);if(isOwnedCircuit(circuit)){for(const port of ports)Object.freeze(port);ownedPorts.set(circuit,Object.freeze(ports))}return ports}function schematicInterfaceAnchors(circuit){return[...schematicSheetBlocks(circuit).flatMap(({pins})=>pins),...schematicSheetPorts(circuit)]}var ownedPartPins=new WeakMap;function pinPositions(part,library){const owned=isOwnedProjectNode(part)&&isOwnedProjectNode(library);const cached=owned?ownedPartPins.
-get(part):void 0;if(cached&&cached.library===library)return cached.points.map(point=>({...point}));const a=-part.rotation*Math.PI/180;const cosine=Math.cos(a),sine=Math.
-sin(a);const points=unitGraphics(library,part.unit||1).flatMap(s=>children(s,"pin")).map(p=>{const at=child(p,"at");const x=num(at),y=-num(at,2);return{x:Number(
-(part.x+(part.mirror==="y"?-1:1)*(x*cosine-y*sine)).toFixed(4)),y:Number((part.y+(part.mirror==="x"?-1:1)*(x*sine+y*cosine)).toFixed(4))}});if(owned&&points.every(
-point=>Number.isFinite(point.x)&&Number.isFinite(point.y)))ownedPartPins.set(part,{library,points:points.map(point=>({...point}))});return points}import{createProject,validateProject}from"./project-format.mjs";var models={"Package_TO_SOT_THT.3dshapes/TO-220-5_P3.4x3.7mm_StaggerOdd_Lead3.8mm_Vertical.step":{file:"models/Package_TO_SOT_THT.3dshapes/TO-220-5_P3.4x3.7mm_S\
+upply current"},notes:"Operating supply current, not shutdown current or board input current."}}}];import{projectSchematicPages}from"./project-format.mjs";var ownedNodes=new WeakMap;function isOwnedProjectNode(value){return ownedNodes.has(value)}import{parseNativeSExpr,syntaxErrors}from"./sexpr-format.mjs";function decodeKiCadString(value){if(/^"[^"\\\x00-\x1f]*"$/.test(value))return value.slice(1,-1);let decoded=JSON.parse(value.includes("	")?value.replace(/\\[\s\S]|\t/g,
+token=>token==="	"?"\\t":token):value);if(typeof decoded!="string")throw new Error(syntaxErrors.string);return decoded}var atom=v=>typeof v=="string"?v.startsWith(
+'"')?decodeKiCadString(v):v:"";function children(n,name){if(!Array.isArray(n))throw new TypeError("Expected an S-expression list.");let result=[];for(let i=0;i<n.length;i++){let node=n[i];Array.
+isArray(node)&&node[0]===name&&result.push(node)}return result}function child(n,name){if(!Array.isArray(n))throw new TypeError("Expected an S-expression list.");
+for(let i=0;i<n.length;i++){let node=n[i];if(Array.isArray(node)&&node[0]===name)return node}}var val=(n,i=1)=>n?atom(n[i]):"",num=(n,i=1)=>Number(val(n,i)||0);function isOwnedCircuit(circuit){return isOwnedProjectNode(circuit)}var sheetPinShapes=["input","output","bidirectional","tri_state","passive"];var maxSheetPins=256,maxSheetPorts=1024;var sheetIdPattern=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i,angles=[0,90,180,270],invalid=message=>{throw new Error("Invalid schematic hierarchy: "+message)},
+uuid=node=>{let id=val(child(node,"uuid"));return sheetIdPattern.test(id)||invalid("every sheet block, pin and port requires a UUID."),id},geometry=(node,fields)=>!node||
+node.length!==fields+1?invalid("invalid sheet geometry."):node.slice(1).map((_,index)=>{let value=val(node,index+1);return!value||!Number.isFinite(Number(value))||
+Math.abs(Number(value))>1e6?invalid("sheet coordinates must be finite."):Number(value)}),shapeOf=value=>sheetPinShapes.find(item=>item===value)??invalid("unsupp\
+orted sheet pin or port shape."),labelName=name=>((!name.trim()||name.length>128||/[\u0000-\u001f]/u.test(name))&&invalid("sheet and pin names require 1\u2013128 pri\
+ntable characters."),name),ownedBlocks=new WeakMap,ownedPorts=new WeakMap;function schematicSheetBlocks(circuit){let cached=ownedBlocks.get(circuit);if(cached)return cached;
+let blocks=children(circuit.original??[],"sheet").map(node=>{let id=uuid(node),[x,y]=geometry(child(node,"at"),2),[width,height]=geometry(child(node,"size"),2);
+(width<=0||height<=0)&&invalid("sheet blocks require positive dimensions.");let properties=children(node,"property"),names=properties.filter(property=>val(property).
+toLowerCase()==="sheetname"),files2=properties.filter(property=>val(property).toLowerCase()==="sheetfile");(names.length!==1||files2.length!==1)&&invalid("sheet\
+ blocks require one Sheetname and one Sheetfile.");let nameAt=child(names[0],"at"),nameCoordinates=nameAt&&geometry(nameAt,3),nameEffects=child(names[0],"effect\
+s"),nameAlignment=(nameEffects&&child(nameEffects,"justify"))?.find(item=>item==="left"||item==="right"),nodes=children(node,"pin");nodes.length>maxSheetPins&&invalid(
+`a sheet block supports up to ${maxSheetPins} pins.`);let pins=nodes.map(pin=>{let[px,py,angle]=geometry(child(pin,"at"),3);angles.includes(angle)||invalid("she\
+et pins must use orthogonal directions.");let withinX=px>=x-1e-5&&px<=x+width+1e-5,withinY=py>=y-1e-5&&py<=y+height+1e-5;return(!withinX||!withinY||![px-x,px-x-
+width,py-y,py-y-height].some(d=>Math.abs(d)<=1e-5))&&invalid("sheet pins must meet a block edge."),{id:uuid(pin),name:labelName(val(pin)),shape:shapeOf(val(pin,
+2)),x:px,y:py,angle}});return new Set(pins.map(({name})=>name)).size!==pins.length&&invalid("sheet pin names must be distinct."),{id,name:labelName(val(names[0],
+2)),...nameCoordinates&&{namePosition:{x:nameCoordinates[0],y:nameCoordinates[1]}},...nameAlignment&&{nameAlignment},file:val(files2[0],2),x,y,width,height,pins}});
+if(isOwnedCircuit(circuit)){for(let block of blocks){for(let pin of block.pins)Object.freeze(pin);Object.freeze(block.pins),block.namePosition&&Object.freeze(block.
+namePosition),Object.freeze(block)}ownedBlocks.set(circuit,Object.freeze(blocks))}return blocks}function schematicSheetPorts(circuit){let cached=ownedPorts.get(circuit);if(cached)return cached;let ports=children(circuit.original??[],"hierarchical_label").map(
+node=>{let[x,y,angle]=geometry(child(node,"at"),3);return angles.includes(angle)||invalid("hierarchical ports must use orthogonal directions."),{id:uuid(node),x,
+y,angle,name:labelName(val(node)),shape:shapeOf(val(child(node,"shape")))}});if(ports.length>maxSheetPorts&&invalid(`a schematic supports up to ${maxSheetPorts}\
+ hierarchical labels.`),isOwnedCircuit(circuit)){for(let port of ports)Object.freeze(port);ownedPorts.set(circuit,Object.freeze(ports))}return ports}function schematicInterfaceAnchors(circuit){return[...schematicSheetBlocks(circuit).flatMap(({pins})=>pins),...schematicSheetPorts(circuit)]}var ownedPartPins=new WeakMap;function pinPositions(part,library){return transformPins(part,library)}function partPinGeometry(part,library){let definitions=unitPins(
+library,part.unit||1);return{definitions,positions:transformPins(part,library,definitions)}}function transformPins(part,library,definitions){let owned=isOwnedProjectNode(
+part)&&isOwnedProjectNode(library),cached=owned?ownedPartPins.get(part):void 0;if(cached&&cached.library===library)return cached.points.map(point=>({...point}));
+let a=-part.rotation*Math.PI/180,cosine=Math.cos(a),sine=Math.sin(a),points=(definitions??unitPins(library,part.unit||1)).map(p=>{let at=child(p,"at"),x=num(at),
+y=-num(at,2);return{x:Number((part.x+(part.mirror==="y"?-1:1)*(x*cosine-y*sine)).toFixed(4)),y:Number((part.y+(part.mirror==="x"?-1:1)*(x*sine+y*cosine)).toFixed(
+4))}});return owned&&points.every(point=>Number.isFinite(point.x)&&Number.isFinite(point.y))&&ownedPartPins.set(part,{library,points:points.map(point=>({...point}))}),
+points}import{createProject,validateProject}from"./project-format.mjs";var models={"Package_TO_SOT_THT.3dshapes/TO-220-5_P3.4x3.7mm_StaggerOdd_Lead3.8mm_Vertical.step":{file:"models/Package_TO_SOT_THT.3dshapes/TO-220-5_P3.4x3.7mm_S\
 taggerOdd_Lead3.8mm_Vertical.step",sha256:"d7962bdb0828f2d617258183df50c90920ef8e316727b628ecb8671809b4efcf",source:"resources/kicad/10.0.0/models/Package_TO_SO\
 T_THT.3dshapes/TO-220-5_P3.4x3.7mm_StaggerOdd_Lead3.8mm_Vertical.step"},"Capacitor_THT.3dshapes/CP_Axial_L10.0mm_D6.0mm_P15.00mm_Horizontal.step":{file:"models/\
 Capacitor_THT.3dshapes/CP_Axial_L10.0mm_D6.0mm_P15.00mm_Horizontal.step",sha256:"2c2f8975df3c6c7cfdbc653acff956bc3954a56f785ea05f89533bb3fcd6a36a",source:"resou\
@@ -551,24 +551,24 @@ ck-demo/CP_Elec_10x10.step":{file:"design/EMC_Demo.3dshapes/CP_Elec_10x10.step",
 9f4d46ac21",size:77117},"emc-flyback-demo/Jack_4mm_RA_green.step":{file:"design/EMC_Demo.3dshapes/Jack_4mm_RA_green.step",sha256:"aa0c4b5d8dc046543a5f8fa38bc631\
 05cdfacfdeef2fd7eae6f65781882f65b1",size:77189},"emc-flyback-demo/Jack_4mm_RA_red.step":{file:"design/EMC_Demo.3dshapes/Jack_4mm_RA_red.step",sha256:"e4edf50ea7\
 f39bf72bec2bc9ab993e6d1b0df1563533e1eaaa62a8cf038a707f",size:77193},"emc-flyback-demo/L_8040_Shielded.step":{file:"models/L_8040_Shielded.step",sha256:"a79d7f0f\
-5d2a4540d531948e4500618988eaba1aa22d6e556719ffe997626658",size:57013,analytical:true},"emc-flyback-demo/LED_0805_2012Metric.step":{file:"design/EMC_Demo.3dshape\
-s/LED_0805_2012Metric.step",sha256:"0aa8b791804f5d72a2fc7d1bf231dd9959207d83df8ad801176fbc459f575b98",size:78220},"emc-flyback-demo/M3_8mm_StandOff_Assembly.ste\
-p":{file:"models/M3_8mm_StandOff_Assembly.step",sha256:"1c4ec17acea69e30add5f40beea6d1ef4f0e3f3091a25199f3a8592db08be29e",size:42711,analytical:true},"emc-flyba\
-ck-demo/PinHeader_1x02_P2.54mm_Vertical.step":{file:"design/EMC_Demo.3dshapes/PinHeader_1x02_P2.54mm_Vertical.step",sha256:"ea4d0799007ebdd3945072bf255d673d2fe8\
-7eb05fda85fd8d7993ad9397da41",size:75616},"emc-flyback-demo/PinHeader_2x02_P2.54mm_Vertical.step":{file:"design/EMC_Demo.3dshapes/PinHeader_2x02_P2.54mm_Vertica\
-l.step",sha256:"3688725e99073c4698d895fb9d823d00b7ba0782b9840636b210a99adad9efed",size:125561},"emc-flyback-demo/PinHeader_2x03_P2.54mm_Vertical.step":{file:"de\
-sign/EMC_Demo.3dshapes/PinHeader_2x03_P2.54mm_Vertical.step",sha256:"30c87dd7aa515b02055124826d8c4054084971d49d819c644cd6b21295ac52c8",size:185520},"emc-flyback\
--demo/R_0603_1608Metric.step":{file:"design/EMC_Demo.3dshapes/R_0603_1608Metric.step",sha256:"1875571c326d0d9e96f36b4efeb8094068ef7619f0a449c781caf0b49c2e5861",
-size:40618},"emc-flyback-demo/R_0805_2012Metric.step":{file:"design/EMC_Demo.3dshapes/R_0805_2012Metric.step",sha256:"ded342cdb394fb45395227beaaa75cc390613cf258\
-1b29cd6d22c12abd6103b2",size:40592},"emc-flyback-demo/R_1206_3216Metric.step":{file:"design/EMC_Demo.3dshapes/R_1206_3216Metric.step",sha256:"f5d1ea5c4793509129\
-2bd1c6c698e0df88d3d4bbf92bf66b4c97e49df5be9ebc",size:40414},"emc-flyback-demo/R_1812_4532Metric.step":{file:"design/EMC_Demo.3dshapes/R_1812_4532Metric.step",sha256:"\
-1efc89b1825fb585a1cc77954655b8e0db16d3de91237adf42ce79142e58826d",size:40272},"emc-flyback-demo/R_2512_6332Metric.step":{file:"design/EMC_Demo.3dshapes/R_2512_6\
-332Metric.step",sha256:"76b2052a3c120193de7cdc0af99157b6f375e9a4af7721e3e3d012968c877f27",size:40272},"emc-flyback-demo/SMDIP-4_W9.53mm.step":{file:"design/EMC_\
-Demo.3dshapes/SMDIP-4_W9.53mm.step",sha256:"aacbe178b48408d7b509625775cb443b4a676cd9c0f5d27c7b12f03e8b489ec2",size:139051},"emc-flyback-demo/SOIC-8_3.9x4.9mm_P1\
-.27mm.step":{file:"design/EMC_Demo.3dshapes/SOIC-8_3.9x4.9mm_P1.27mm.step",sha256:"d9b46f6dd6cf8c5e2028838eed38e2a6a7f26235856078511e5a71a594ca809e",size:253807},
-"emc-flyback-demo/SOT-23.step":{file:"design/EMC_Demo.3dshapes/SOT-23.step",sha256:"9fe9af3cc6cf3d3bc3bd3da71731af2037c67f690245102a20e1e39a33e9ade4",size:119867},
-"emc-flyback-demo/SOT-89-3.step":{file:"design/EMC_Demo.3dshapes/SOT-89-3.step",sha256:"844c0bb504d0c383535d9845c6376fe7a4053241a2ede8d8ef694df3fcfc37c8",size:58399},
-"emc-flyback-demo/T_EFD25_SMD.step":{file:"models/T_EFD25_SMD.step",sha256:"ee6f921dcec24f2ca957b7bf55ec2213188fbd8e8e7d7c5338e2d3d8ad11b81f",size:187441,analytical:true},
+5d2a4540d531948e4500618988eaba1aa22d6e556719ffe997626658",size:57013,analytical:!0},"emc-flyback-demo/LED_0805_2012Metric.step":{file:"design/EMC_Demo.3dshapes/\
+LED_0805_2012Metric.step",sha256:"0aa8b791804f5d72a2fc7d1bf231dd9959207d83df8ad801176fbc459f575b98",size:78220},"emc-flyback-demo/M3_8mm_StandOff_Assembly.step":{
+file:"models/M3_8mm_StandOff_Assembly.step",sha256:"1c4ec17acea69e30add5f40beea6d1ef4f0e3f3091a25199f3a8592db08be29e",size:42711,analytical:!0},"emc-flyback-dem\
+o/PinHeader_1x02_P2.54mm_Vertical.step":{file:"design/EMC_Demo.3dshapes/PinHeader_1x02_P2.54mm_Vertical.step",sha256:"ea4d0799007ebdd3945072bf255d673d2fe87eb05f\
+da85fd8d7993ad9397da41",size:75616},"emc-flyback-demo/PinHeader_2x02_P2.54mm_Vertical.step":{file:"design/EMC_Demo.3dshapes/PinHeader_2x02_P2.54mm_Vertical.step",
+sha256:"3688725e99073c4698d895fb9d823d00b7ba0782b9840636b210a99adad9efed",size:125561},"emc-flyback-demo/PinHeader_2x03_P2.54mm_Vertical.step":{file:"design/EMC\
+_Demo.3dshapes/PinHeader_2x03_P2.54mm_Vertical.step",sha256:"30c87dd7aa515b02055124826d8c4054084971d49d819c644cd6b21295ac52c8",size:185520},"emc-flyback-demo/R_\
+0603_1608Metric.step":{file:"design/EMC_Demo.3dshapes/R_0603_1608Metric.step",sha256:"1875571c326d0d9e96f36b4efeb8094068ef7619f0a449c781caf0b49c2e5861",size:40618},
+"emc-flyback-demo/R_0805_2012Metric.step":{file:"design/EMC_Demo.3dshapes/R_0805_2012Metric.step",sha256:"ded342cdb394fb45395227beaaa75cc390613cf2581b29cd6d22c1\
+2abd6103b2",size:40592},"emc-flyback-demo/R_1206_3216Metric.step":{file:"design/EMC_Demo.3dshapes/R_1206_3216Metric.step",sha256:"f5d1ea5c47935091292bd1c6c698e0\
+df88d3d4bbf92bf66b4c97e49df5be9ebc",size:40414},"emc-flyback-demo/R_1812_4532Metric.step":{file:"design/EMC_Demo.3dshapes/R_1812_4532Metric.step",sha256:"1efc89\
+b1825fb585a1cc77954655b8e0db16d3de91237adf42ce79142e58826d",size:40272},"emc-flyback-demo/R_2512_6332Metric.step":{file:"design/EMC_Demo.3dshapes/R_2512_6332Met\
+ric.step",sha256:"76b2052a3c120193de7cdc0af99157b6f375e9a4af7721e3e3d012968c877f27",size:40272},"emc-flyback-demo/SMDIP-4_W9.53mm.step":{file:"design/EMC_Demo.3\
+dshapes/SMDIP-4_W9.53mm.step",sha256:"aacbe178b48408d7b509625775cb443b4a676cd9c0f5d27c7b12f03e8b489ec2",size:139051},"emc-flyback-demo/SOIC-8_3.9x4.9mm_P1.27mm.\
+step":{file:"design/EMC_Demo.3dshapes/SOIC-8_3.9x4.9mm_P1.27mm.step",sha256:"d9b46f6dd6cf8c5e2028838eed38e2a6a7f26235856078511e5a71a594ca809e",size:253807},"emc\
+-flyback-demo/SOT-23.step":{file:"design/EMC_Demo.3dshapes/SOT-23.step",sha256:"9fe9af3cc6cf3d3bc3bd3da71731af2037c67f690245102a20e1e39a33e9ade4",size:119867},"\
+emc-flyback-demo/SOT-89-3.step":{file:"design/EMC_Demo.3dshapes/SOT-89-3.step",sha256:"844c0bb504d0c383535d9845c6376fe7a4053241a2ede8d8ef694df3fcfc37c8",size:58399},
+"emc-flyback-demo/T_EFD25_SMD.step":{file:"models/T_EFD25_SMD.step",sha256:"ee6f921dcec24f2ca957b7bf55ec2213188fbd8e8e7d7c5338e2d3d8ad11b81f",size:187441,analytical:!0},
 "emc-flyback-demo/TestPoint_Keystone_5001_black.step":{file:"design/EMC_Demo.3dshapes/TestPoint_Keystone_5001_black.step",sha256:"262a4fdddfa830f63da3840a407e9b\
 3782c20550f727e63cd5ad03c13896921b",size:23769},"emc-flyback-demo/TestPoint_Keystone_5002_white.step":{file:"design/EMC_Demo.3dshapes/TestPoint_Keystone_5002_wh\
 ite.step",sha256:"947b6596e721af06b17e9287c549ff414389d964e122bfc262314fc2ec6f675c",size:23754},"emc-flyback-demo/TO-220-3_BottomMount_CaseHeatsink.step":{file:"\
@@ -577,631 +577,380 @@ back-demo/WE-CMB_744822222.step":{file:"models/WE-CMB_744822222.step",sha256:"89
 https://raw.githubusercontent.com/WurthElektronik/KiCad-Library/df5afb528e92371b558431a7dd41d654e09330ca/3dmodels/Inductor_THT_Wurth.3dshapes/L_Wurth_WE-CMB-S.s\
 tep",approvedHosts:["raw.githubusercontent.com"],license:"WURTH-KICAD-LICENSE.txt",manufacturer:"Wurth Elektronik",partNumber:"744822222",sourceCommit:"df5afb52\
 8e92371b558431a7dd41d654e09330ca",sourceSha256:"ac1239404086261a577773f66d1ae66f05a3c5497ebf23ba3765c1bc8e043a6b",modification:"Rigid root assembly alignment on\
-ly; original shape, topology and colours retained. See scripts/prepare-emc-cmb-model.mjs.",supplemental:true}};var records=[...Object.entries(models),...Object.entries(models2)];var basenames=new Map;for(const[relative,entry]of records){const name=relative.split("/").at(
--1);const hashes=basenames.get(name)??new Set;hashes.add(entry.sha256);basenames.set(name,hashes)}var files=new Map;var portablePaths=new Map;var keys2=new Map;
-for(const[relative,entry]of records){const name=relative.split("/").at(-1);const file=basenames.get(name).size>1?name.replace(/\.step$/i,"-"+entry.sha256.slice(
-0,8)+".step"):name;const portable="models/"+file;files.set(relative,portable);portablePaths.set(relative,portable);portablePaths.set(file,portable);keys2.set(relative,
-entry.sha256);keys2.set(file,entry.sha256)}function symbolUnits(library){return Math.max(1,...children(library,"symbol").map(s=>Number(val(s).match(/_(\d+)_\d+$/)?.[1]||0)))}var ownedUnitGraphics=new WeakMap;
-function unitGraphics(library,unit=1){const owned=isOwnedProjectNode(library);const variants=owned?ownedUnitGraphics.get(library):void 0;const cached=variants?.
-get(unit);if(cached)return[...cached];const graphics=children(library,"symbol").filter(s=>{const match=val(s).match(/_(\d+)_(\d+)$/);return!match||(Number(match[1])===
-0||Number(match[1])===unit)&&Number(match[2])<=1});if(owned){const next=variants??new Map;next.set(unit,graphics);while(next.size>3)next.delete(next.keys().next().
-value);ownedUnitGraphics.set(library,next);return[...graphics]}return graphics}var ownedPartFields=new WeakMap;function partFields(part){const owned=isOwnedProjectNode(part);const cached=owned?ownedPartFields.get(part):void 0;if(cached)return{
-...cached};const fields={...Object.fromEntries(children(part.raw||[],"property").filter(p=>!["Reference","Value"].includes(val(p))).map(p=>[val(p),val(p,2)])),...part.
-fields};if(owned){ownedPartFields.set(part,fields);return{...fields}}return fields}function partFootprint(part){return(partFields(part).Footprint??"").trim()}function displayPartReference(part,library){return part.ref+(symbolUnits(library)>1?String.fromCharCode(64+(part.unit||1)):"")}var records2=ic_datasheets_default;function projectDatasheetContext(project){const identity2=part=>part.raw&&val(child(part.raw,"lib_id"))||part.libId;const parts=project?projectSchematicPages(project).
-flatMap(({circuit})=>circuit.parts.map(part=>({part,schematicId:circuit.id}))):[];const matches=(part,record3)=>identity2(part)===record3.ic.symbol_library_id&&
-part.value===record3.ic.schematic_value&&partFootprint(part)===record3.ic.footprint;const candidates=records2.filter(item=>parts.some(({part})=>identity2(part)===
-item.ic.symbol_library_id));const matching=candidates.filter(item=>parts.some(({part})=>matches(part,item)));const record2=matching.length===1?matching[0]:candidates.
-length===1?candidates[0]:null;const bindings=record2?parts.filter(({part})=>matches(part,record2)).map(({part,schematicId})=>({schematicId,partId:part.id,reference:part.
-ref})):[];return{version:1,projectId:project?.id??null,exampleId:record2?.example.id??null,status:!record2?"not-example":bindings.length?"available":"controller\
--mismatch",basis:"validated-project",bindings,record:record2&&bindings.length?structuredClone(record2):null}}var keywords=new Set(["type","properties","required","additionalProperties","items","minItems","maxItems","uniqueItems","minProperties","maxProperties","minLeng\
-th","maxLength","pattern","minimum","maximum","exclusiveMinimum","exclusiveMaximum","multipleOf","enum","const","anyOf","oneOf","allOf","not","description","tit\
-le","default","examples"]);function plain(value){if(!value||typeof value!=="object"||Array.isArray(value))return false;const prototype=Object.getPrototypeOf(value);
-return prototype===null||prototype===Object.prototype}var types={null:value=>value===null,boolean:value=>typeof value==="boolean",string:value=>typeof value==="\
-string",number:Number.isFinite,integer:Number.isSafeInteger,array:Array.isArray,object:plain};var canonical=value=>value&&typeof value==="object"?JSON.stringify(
-value,(_key,item)=>plain(item)?Object.fromEntries(Object.keys(item).sort().map(key2=>[key2,item[key2]])):item):JSON.stringify(value);function validLength(value,min,max){
-if(value.length<min||value.length>2*max)return false;if(value.length>=2*min-1&&value.length<=max)return true;let length=0;for(const _character of value)if(++length>
-max)return false;return length>=min}function compileCapabilitySchema(schema){function compile(raw,depth=0){if(depth>64)throw new Error("Capability schema nestin\
-g exceeds the supported depth.");if(raw===true)return()=>"";if(raw===false)return(_value,path)=>`${path} is not accepted`;if(!plain(raw))throw new Error("Capabi\
-lity schemas must be JSON objects or booleans.");const s=raw;for(const key2 of Object.keys(s))if(!keywords.has(key2))throw new Error(`Unsupported capability sch\
-ema keyword: ${key2}.`);const accepted=s.type===void 0?[]:Array.isArray(s.type)?s.type:[s.type];const typeChecks=Array.from(accepted,type=>{if(typeof type!=="st\
-ring"||!Object.hasOwn(types,type))throw new Error("Invalid capability schema type.");return types[type]});const isType=typeChecks.length>1?value=>typeChecks.some(
-check3=>check3(value)):typeChecks[0];for(const key2 of["minItems","maxItems","minProperties","maxProperties","minLength","maxLength"]){if(s[key2]!==void 0&&(!Number.
-isSafeInteger(s[key2])||s[key2]<0))throw new Error(`Invalid schema ${key2}.`)}for(const key2 of["minimum","maximum","exclusiveMinimum","exclusiveMaximum"]){if(s[key2]!==
-void 0&&(typeof s[key2]!=="number"||!Number.isFinite(s[key2])))throw new Error(`Invalid schema ${key2}.`)}if(s.multipleOf!==void 0&&(typeof s.multipleOf!=="numb\
-er"||!Number.isFinite(s.multipleOf)||s.multipleOf<=0))throw new Error("Invalid schema multipleOf.");if(s.required!==void 0&&(!Array.isArray(s.required)||s.required.
-some(key2=>typeof key2!=="string")))throw new Error("Invalid schema required fields.");if(s.properties!==void 0&&!plain(s.properties))throw new Error("Invalid s\
-chema properties.");if(s.enum!==void 0&&(!Array.isArray(s.enum)||!s.enum.length))throw new Error("Invalid schema enum.");if(s.uniqueItems!==void 0&&typeof s.uniqueItems!==
-"boolean")throw new Error("Invalid schema uniqueItems.");const properties=new Map(Object.entries(s.properties??{}).map(([key2,value])=>[key2,compile(value,depth+
-1)]));const additional=s.additionalProperties===void 0?null:compile(s.additionalProperties,depth+1);const items=s.items===void 0?null:compile(s.items,depth+1);const alternatives=key2=>{
-if(s[key2]===void 0)return[];if(!Array.isArray(s[key2])||!s[key2].length)throw new Error(`Invalid schema ${key2}.`);return s[key2].map(value=>compile(value,depth+
-1))};const any=alternatives("anyOf"),one=alternatives("oneOf"),all=alternatives("allOf");const not=s.not===void 0?null:compile(s.not,depth+1);if(s.pattern!==void 0&&
-(typeof s.pattern!=="string"||s.pattern.length>512))throw new Error("Invalid schema pattern.");const pattern=s.pattern===void 0?null:new RegExp(s.pattern,"u");const minLength=s.
-minLength??0;const maxLength=s.maxLength??Infinity;const required=s.required??[];const enumeration=s.enum?.map(canonical);const constant=Object.hasOwn(s,"const")?
-canonical(s.const):void 0;return(value,path,budget)=>{if(++budget.nodes>2e6||++budget.depth>128)throw new Error("Capability input exceeds the supported complexi\
-ty.");try{if(isType&&!isType(value))return`${path} must be ${accepted.join(" or ")}`;if(enumeration&&!enumeration.includes(canonical(value)))return`${path} must\
- match an allowed value`;if(constant!==void 0&&constant!==canonical(value))return`${path} must match its fixed value`;if(all.length)for(const check3 of all){const result=check3(
-value,path,budget);if(result)return result}if(any.length&&!any.some(check3=>!check3(value,path,budget)))return`${path} does not match any supported shape`;if(one.
-length){let matches=0;for(const check3 of one)if(!check3(value,path,budget))matches++;if(matches!==1)return`${path} must match exactly one supported shape`}if(not&&
-!not(value,path,budget))return`${path} matches a forbidden shape`;if(typeof value==="number"){if(!Number.isFinite(value))return`${path} must be finite`;if(s.multipleOf!==
-void 0){const quotient=value/s.multipleOf;if(!Number.isFinite(quotient)||Math.abs(Math.round(quotient)-quotient)>1e-4)return`${path} has unsupported precision`}
-if(s.minimum!==void 0&&value<s.minimum||s.maximum!==void 0&&value>s.maximum||s.exclusiveMinimum!==void 0&&value<=s.exclusiveMinimum||s.exclusiveMaximum!==void 0&&
-value>=s.exclusiveMaximum)return`${path} is outside the supported bounds`}else if(typeof value==="string"){if(!validLength(value,minLength,maxLength))return`${path}\
- has an unsupported length`;if(pattern&&!pattern.test(value))return`${path} does not match the supported pattern`}else if(Array.isArray(value)){if(s.minItems!==
-void 0&&value.length<s.minItems||s.maxItems!==void 0&&value.length>s.maxItems)return`${path} has an unsupported item count`;const unique=s.uniqueItems?new Set:void 0;
-for(let index=0;index<value.length;index++){if(!(index in value))return`${path} must not contain sparse items`;if(unique){const key2=canonical(value[index]);if(unique.
-has(key2))return`${path} must contain unique items`;unique.add(key2)}if(items){const result=items(value[index],`${path}/${index}`,budget);if(result)return result}}}else if(plain(
-value)){const keys3=Object.keys(value);if(s.minProperties!==void 0&&keys3.length<s.minProperties||s.maxProperties!==void 0&&keys3.length>s.maxProperties)return`${path}\
- has an unsupported property count`;for(const key2 of required)if(!Object.hasOwn(value,key2))return`${path} requires ${key2}`;for(const key2 of keys3){if(key2===
-"__proto__"||key2==="prototype"||key2==="constructor")return`${path} contains a reserved field`;const property=properties.get(key2);if(!property&&s.additionalProperties===
-false)return`${path} must not contain additional properties`;const check3=property??additional;if(check3){const result=check3(value[key2],`${path}/${key2.slice(
-0,160)}`,budget);if(result)return result}}}return""}finally{budget.depth--}}}const check2=compile(schema);return value=>{try{const error=check2(value,"/",{nodes:0,
-depth:0});return{valid:!error,error}}catch(error){return{valid:false,error:error.message}}}}var innerLayerIndices=[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30];var pcbCopperLayers=["F.Cu",...innerLayerIndices.map(index=>`\
-In${index}.Cu`),"B.Cu"];var userLayerIndices=[...innerLayerIndices,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45];var pcbUserLayers=userLayerIndices.map(index=>`\
-User.${index}`);var pcbBoardLayers=[...pcbCopperLayers,"F.SilkS","B.SilkS","F.Fab","B.Fab","F.CrtYd","B.CrtYd","Edge.Cuts","F.Mask","B.Mask","F.Paste","B.Paste",
-"F.Adhes","B.Adhes","Dwgs.User","Cmts.User","Eco1.User","Eco2.User","Margin",...pcbUserLayers];var pcbCopperStacks=Array.from({length:pcbCopperLayers.length/2},
-(_,index)=>["F.Cu",...pcbCopperLayers.slice(1,index*2+1),"B.Cu"]);var maxPCBTextCachePolygonVertices=4096;var pcbTextCacheCoordinatePattern="-?(?:[0-9]{1,5}(?:\\.[0-9]{1,6})?|100000)";var pcbTextCachePointPattern=`${pcbTextCacheCoordinatePattern},${pcbTextCacheCoordinatePattern}`;
-var pcbTextCachePolygonPattern=`^${pcbTextCachePointPattern}(?: ${pcbTextCachePointPattern}){2,${maxPCBTextCachePolygonVertices-1}}$`;var cacheCoordinate=new RegExp(`^${pcbTextCacheCoordinatePattern}$`);function pcbTextLineAdvance(text4){return text4.size.y*1.25*(text4.lineSpacing??1)}function pcbTextDisplayValue(text4){return text4.nativeExpansion?.source===text4.value?text4.nativeExpansion.value:text4.value}var pcbPadCorners=[{x:-1,y:-1,name:"top_left"},{x:1,y:-1,name:"top_right"},{x:1,y:1,name:"bottom_right"},{x:-1,y:1,name:"bottom_left"}];var pcbFootprintZoneOverrideFields=[["clearance","copperClearance"],["zone_connect","zoneConnect"]];var pcbPadZoneOverrideFields=[...pcbFootprintZoneOverrideFields,
-["thermal_gap","thermalGap"],["thermal_bridge_width","thermalBridge"]];function cachedSome(matches){const results=new WeakMap;return items=>{const cached=results.get(items);if(cached!==void 0)return cached;const present=items.some(
-matches);if(isOwnedProjectNode(items))results.set(items,present);return present}}function copperGraphicTest(matches){const onGraphics=cachedSome(matches);const onFootprints=cachedSome(
-footprint=>onGraphics(footprint.graphics));return board=>onGraphics(board.graphics)||onFootprints(board.footprints)}function footprintPadTest(matches){const onPads=cachedSome(
-matches);return cachedSome(footprint=>onPads(footprint.pads))}function copperZoneTest(matches){const onZones=cachedSome(matches);const onFootprints=cachedSome(footprint=>footprint.
-zones&&onZones(footprint.zones));return board=>onZones(board.zones)||onFootprints(board.footprints)}var hasAssignedGraphic=cachedSome(graphic=>graphic.netId!==void 0);function isUnassignedSavedCopperZone(zone){return zone.nativeUnassignedFill===true}var hasUnassignedSavedCopperZones=copperZoneTest(isUnassignedSavedCopperZone);var hasEnabledZoneSmoothing=copperZoneTest(zone=>zone.fillEnabled!==false&&(zone.cornerSmoothing?.
-radius??0)>0);var hasNativePCBCurvedCopper=copperGraphicTest(graphic=>(graphic.polygonArcs||graphic.kind==="curve")&&(graphic.layer==="Edge.Cuts"||graphic.layer.endsWith(".Cu")));
-var hasNativePCBCurvedRuleAreas=copperZoneTest(zone=>zone.nativeCircularOutline||zone.nativeOutlineArcs);var hasPadstacks=footprintPadTest(pad=>pad.padstack);var hasMachining=footprintPadTest(pad=>pad.postMachining||pad.fabricationProperty==="pad_prop_pressfit");var hasCustomPads=footprintPadTest(
-pad=>pad.nativeCustomPad);var hasPadPruning=footprintPadTest(pad=>pad.removeUnusedLayers);var hasPadTeardrops=footprintPadTest(pad=>pad.teardrops?.enabled===true);var hasPCBGraphicMask=copperGraphicTest(graphic=>graphic.maskLayer);var hasNetTies=cachedSome(footprint=>footprint.netTiePadGroups?.length);var hasJumpers=cachedSome(
-footprint=>footprint.jumperPadGroups?.length);var hasNativeCopperText=copperGraphicTest(graphic=>{const text4=graphic.text??graphic.dimension?.caption;return graphic.layer.endsWith(".Cu")&&!text4?.hidden&&Boolean(
-graphic.textBox||text4?.fontFace||text4?.knockout)});var layerBits=new Map(pcbCopperLayers.map((layer,i)=>[layer,2**i]));import Clipper from"./clipper-format.mjs";var{TopX}=Clipper.Clipper;var pcbDesignRuleLimits={clearance:[.15,0,"min_clearance","Minimum copper clearance (board-wide)","pcb.clearance"],minTrackWidth:[.2,.2,"min_track_width","Minim\
+ly; original shape, topology and colours retained. See scripts/prepare-emc-cmb-model.mjs.",supplemental:!0}};var records=[...Object.entries(models),...Object.entries(models2)],basenames=new Map;for(let[relative,entry]of records){let name=relative.split("/").at(-1),hashes=basenames.
+get(name)??new Set;hashes.add(entry.sha256),basenames.set(name,hashes)}var files=new Map,portablePaths=new Map,keys2=new Map;for(let[relative,entry]of records){
+let name=relative.split("/").at(-1),file=basenames.get(name).size>1?name.replace(/\.step$/i,"-"+entry.sha256.slice(0,8)+".step"):name,portable="models/"+file;files.
+set(relative,portable),portablePaths.set(relative,portable),portablePaths.set(file,portable),keys2.set(relative,entry.sha256),keys2.set(file,entry.sha256)}function symbolUnits(library){return Math.max(1,...children(library,"symbol").map(s=>Number(val(s).match(/_(\d+)_\d+$/)?.[1]||0)))}var ownedUnits=new WeakMap;function symbolUnit(library,unit){
+let owned=isOwnedProjectNode(library),variants=owned?ownedUnits.get(library):void 0,cached=variants?.get(unit);if(cached)return cached;let result={graphics:children(
+library,"symbol").filter(s=>{let match=val(s).match(/_(\d+)_(\d+)$/);return!match||(Number(match[1])===0||Number(match[1])===unit)&&Number(match[2])<=1})};if(owned){
+let next=variants??new Map;for(next.set(unit,result);next.size>3;)next.delete(next.keys().next().value);ownedUnits.set(library,next)}return result}function unitGraphics(library,unit=1){
+return[...symbolUnit(library,unit).graphics]}function unitPins(library,unit=1){let selected=symbolUnit(library,unit);if(selected.pins)return selected.pins;let pins=[];
+for(let body of selected.graphics)for(let item of body)Array.isArray(item)&&item[0]==="pin"&&pins.push(item);return isOwnedProjectNode(library)&&(selected.pins=
+Object.freeze(pins)),pins}var ownedPartFields=new WeakMap;function partFields(part){let owned=isOwnedProjectNode(part),cached=owned?ownedPartFields.get(part):void 0;if(cached)return{...cached};
+let raw=[];for(let item of part.raw??[]){if(!Array.isArray(item)||item[0]!=="property")continue;let name=val(item);name!=="Reference"&&name!=="Value"&&raw.push(
+[name,val(item,2)])}let fields={...Object.fromEntries(raw),...part.fields};return owned?(ownedPartFields.set(part,fields),{...fields}):fields}function partFootprint(part){
+return(partFields(part).Footprint??"").trim()}function displayPartReference(part,library){return part.ref+(symbolUnits(library)>1?String.fromCharCode(64+(part.unit||1)):"")}var records2=ic_datasheets_default;function projectDatasheetContext(project){let identity2=part=>part.raw&&val(child(part.raw,"lib_id"))||part.libId,parts=project?projectSchematicPages(project).flatMap(
+({circuit})=>circuit.parts.map(part=>({part,schematicId:circuit.id}))):[],matches=(part,record3)=>identity2(part)===record3.ic.symbol_library_id&&part.value===record3.
+ic.schematic_value&&partFootprint(part)===record3.ic.footprint,candidates=records2.filter(item=>parts.some(({part})=>identity2(part)===item.ic.symbol_library_id)),
+matching=candidates.filter(item=>parts.some(({part})=>matches(part,item))),record2=matching.length===1?matching[0]:candidates.length===1?candidates[0]:null,bindings=record2?
+parts.filter(({part})=>matches(part,record2)).map(({part,schematicId})=>({schematicId,partId:part.id,reference:part.ref})):[];return{version:1,projectId:project?.
+id??null,exampleId:record2?.example.id??null,status:record2?bindings.length?"available":"controller-mismatch":"not-example",basis:"validated-project",bindings,record:record2&&
+bindings.length?structuredClone(record2):null}}import{compileCapabilitySchema as compileCapabilitySchema2}from"./capability-schema-format.mjs";import{compileCapabilitySchema}from"./capability-schema-format.mjs";var innerLayerIndices=[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30],pcbCopperLayers=["F.Cu",...innerLayerIndices.map(index=>`\
+In${index}.Cu`),"B.Cu"],userLayerIndices=[...innerLayerIndices,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45],pcbUserLayers=userLayerIndices.map(index=>`User.${index}`),
+pcbBoardLayers=[...pcbCopperLayers,"F.SilkS","B.SilkS","F.Fab","B.Fab","F.CrtYd","B.CrtYd","Edge.Cuts","F.Mask","B.Mask","F.Paste","B.Paste","F.Adhes","B.Adhes",
+"Dwgs.User","Cmts.User","Eco1.User","Eco2.User","Margin",...pcbUserLayers],pcbCopperStacks=Array.from({length:pcbCopperLayers.length/2},(_,index)=>["F.Cu",...pcbCopperLayers.
+slice(1,index*2+1),"B.Cu"]);var pcbTextCacheCoordinatePattern="-?(?:[0-9]{1,5}(?:\\.[0-9]{1,6})?|100000)",pcbTextCachePointPattern=`${pcbTextCacheCoordinatePattern},${pcbTextCacheCoordinatePattern}`,
+pcbTextCachePolygonPattern=`^${pcbTextCachePointPattern}(?: ${pcbTextCachePointPattern}){2,4095}$`;var cacheCoordinate=new RegExp(`^${pcbTextCacheCoordinatePattern}$`);var pcbPadCorners=[{x:-1,y:-1,name:"top_left"},{x:1,y:-1,name:"top_right"},{x:1,y:1,name:"bottom_right"},{x:-1,y:1,name:"bottom_left"}];var pcbFootprintZoneOverrideFields=[["clearance","copperClearance"],["zone_connect","zoneConnect"]],pcbPadZoneOverrideFields=[...pcbFootprintZoneOverrideFields,
+["thermal_gap","thermalGap"],["thermal_bridge_width","thermalBridge"]];function cachedSome(matches){let results=new WeakMap;return items=>{let cached=results.get(items);if(cached!==void 0)return cached;let present=items.some(matches);
+return isOwnedProjectNode(items)&&results.set(items,present),present}}function copperGraphicTest(matches){let onGraphics=cachedSome(matches),onFootprints=cachedSome(
+footprint=>onGraphics(footprint.graphics));return board=>onGraphics(board.graphics)||onFootprints(board.footprints)}function footprintPadTest(matches){let onPads=cachedSome(
+matches);return cachedSome(footprint=>onPads(footprint.pads))}function copperZoneTest(matches){let onZones=cachedSome(matches),onFootprints=cachedSome(footprint=>footprint.
+zones&&onZones(footprint.zones));return board=>onZones(board.zones)||onFootprints(board.footprints)}var hasAssignedGraphic=cachedSome(graphic=>graphic.netId!==void 0);function isUnassignedSavedCopperZone(zone){return zone.nativeUnassignedFill===!0}var hasUnassignedSavedCopperZones=copperZoneTest(isUnassignedSavedCopperZone),hasEnabledZoneSmoothing=copperZoneTest(zone=>zone.fillEnabled!==!1&&(zone.cornerSmoothing?.
+radius??0)>0);var hasNativePCBCurvedCopper=copperGraphicTest(graphic=>(graphic.polygonArcs||graphic.kind==="curve")&&(graphic.layer==="Edge.Cuts"||graphic.layer.endsWith(".Cu"))),
+hasNativePCBCurvedRuleAreas=copperZoneTest(zone=>zone.nativeCircularOutline||zone.nativeOutlineArcs);var hasPadstacks=footprintPadTest(pad=>pad.padstack),hasMachining=footprintPadTest(pad=>pad.postMachining||pad.fabricationProperty==="pad_prop_pressfit"),hasCustomPads=footprintPadTest(
+pad=>pad.nativeCustomPad),hasPadPruning=footprintPadTest(pad=>pad.removeUnusedLayers),hasPadTeardrops=footprintPadTest(pad=>pad.teardrops?.enabled===!0);var hasPCBGraphicMask=copperGraphicTest(graphic=>graphic.maskLayer),hasNetTies=cachedSome(footprint=>footprint.netTiePadGroups?.length),hasJumpers=cachedSome(footprint=>footprint.
+jumperPadGroups?.length);var hasNativeCopperText=copperGraphicTest(graphic=>{let text4=graphic.text??graphic.dimension?.caption;return graphic.layer.endsWith(".Cu")&&!text4?.hidden&&!!(graphic.
+textBox||text4?.fontFace||text4?.knockout)});var layerBits=new Map(pcbCopperLayers.map((layer,i)=>[layer,2**i]));import Clipper from"./clipper-format.mjs";var{TopX}=Clipper.Clipper;var pcbDesignRuleLimits={clearance:[.15,0,"min_clearance","Minimum copper clearance (board-wide)","pcb.clearance"],minTrackWidth:[.2,.2,"min_track_width","Minim\
 um track width","pcb.track-width"],minThroughHole:[.1,.3,"min_through_hole_diameter","Minimum through-hole diameter","pcb.via-drill"],minViaDiameter:[.2,.5,"min\
 _via_diameter","Minimum via diameter","pcb.via-diameter"],minAnnularRing:[.05,.1,"min_via_annular_width","Minimum annular ring","pcb.annular-ring"],copperToEdge:[
 .25,.5,"min_copper_edge_clearance","Copper to board edge","pcb.copper-edge"],copperToHole:[.25,.25,"min_hole_clearance","Copper to hole","pcb.copper-hole"],holeToHole:[
 0,.25,"min_hole_to_hole","Hole to hole","pcb.hole-spacing"],minSilkClearance:[0,0,"min_silk_clearance","Minimum silkscreen clearance","pcb.silk-clearance"],minTextHeight:[
 0,.8,"min_text_height","Minimum silkscreen text height","pcb.silk-text-height"],minTextThickness:[0,.08,"min_text_thickness","Minimum silkscreen text thickness",
-"pcb.silk-text-thickness"]};var pcbDesignRuleScopes={dimensions:["pcb.track-width","pcb.via-drill","pcb.pad-drill","pcb.via-diameter","pcb.annular-ring"],clearance:[
+"pcb.silk-text-thickness"]},pcbDesignRuleScopes={dimensions:["pcb.track-width","pcb.via-drill","pcb.pad-drill","pcb.via-diameter","pcb.annular-ring"],clearance:[
 "pcb.short","pcb.clearance"],edge:["pcb.outline","pcb.copper-edge"],holes:["pcb.copper-hole","pcb.hole-spacing","pcb.holes-co-located"],silkscreen:["pcb.silk-cl\
 earance","pcb.silk-edge","pcb.silk-text-height","pcb.silk-text-thickness"],courtyards:["pcb.courtyard-malformed","pcb.courtyard-overlap"],placement:["pcb.compon\
-ent-clearance","pcb.component-distance","pcb.pad-distance"],keepouts:["pcb.keepout"],connectivity:["pcb.unrouted"]};var pcbDesignRuleIds=Object.values(pcbDesignRuleScopes).
+ent-clearance","pcb.component-distance","pcb.pad-distance"],keepouts:["pcb.keepout"],connectivity:["pcb.unrouted"]},pcbDesignRuleIds=Object.values(pcbDesignRuleScopes).
 flat();var schematicRuleDefinitions={"erc.reference-conflict":["Reference conflict","error"],"erc.sheet-interface":["Sheet pin and port mismatch","error"],"erc.pin-typ\
 e-unsupported":["Unsupported pin type","warning"],"erc.pin-type-inconsistent":["Inconsistent pin type","warning"],"erc.pin-unconnected":["Unconnected pin","erro\
 r"],"erc.input-undriven":["Undriven input","error"],"erc.power-undriven":["Undriven power input","error"],"erc.output-conflict":["Output conflict","error"],"erc\
 .pin-conflict":["Pin conflict","warning"],"erc.net-name-conflict":["Net name conflict","error"],"erc.wire-dangling":["Dangling wire","warning"],"erc.wire-zero-l\
 ength":["Zero-length wire","warning"],"erc.label-dangling":["Dangling label","error"],"erc.no-connect-misplaced":["Misplaced no-connect marker","warning"],"erc.\
-no-connect-connected":["Connected no-connect marker","error"]};var schematicRuleIds=Object.keys(schematicRuleDefinitions);var assemblyRuleDefinitions={"model-un\
-assigned":["No model assigned","warning"]};var assemblyRuleIds=Object.keys(assemblyRuleDefinitions);var pcbDesignRuleLimitKeys=Object.keys(pcbDesignRuleLimits);var pcbDesignRuleScopeKeys=Object.keys(pcbDesignRuleScopes);var defaultPCBDesignRules={...Object.fromEntries(pcbDesignRuleLimitKeys.map(key2=>[key2,pcbDesignRuleLimits[key2][0]])),scopes:pcbDesignRuleScopeKeys,useZoneClearance:false,
-useKiCadClearance:false,clearanceOverrides:[],severities:{}};var workbenchPCBDesignRules={...defaultPCBDesignRules,useKiCadClearance:true,holeToHole:pcbDesignRuleLimits.
-holeToHole[1],minTextHeight:pcbDesignRuleLimits.minTextHeight[1],minTextThickness:pcbDesignRuleLimits.minTextThickness[1]};var polygonResolution=1e-4;var scale=1/polygonResolution;var padCornerSegments=8;var padCornerStep=Math.PI/2/padCornerSegments;var padCornerDirections=pcbPadCorners.map((_,i)=>{const start=Math.PI+i*Math.PI/2;return Array.
-from({length:padCornerSegments+1},(_2,j)=>({x:Math.cos(start+j*padCornerStep),y:Math.sin(start+j*padCornerStep)}))});var nativePadChordTolerance=5e-4;var nativeCustomPadCopperTolerance=2*(nativePadChordTolerance+polygonResolution);var clearanceArcTolerance=.001;var clearanceArcGuard=3*clearanceArcTolerance+4*polygonResolution;var sweepMargin=8*polygonResolution;var THERMAL_LIMITS={points:2e5,triangles:25e4,sources:MAX_BOARD_FOOTPRINTS,vertices:12e4};var thermalNodeIndexSchema={type:"integer",minimum:0,maximum:THERMAL_LIMITS.
-points-1};var object=properties=>({type:"object",properties,required:Object.keys(properties),additionalProperties:false});var bounded=(minimum,maximum)=>({type:"\
-number",minimum,maximum});var positive=maximum=>({type:"number",exclusiveMinimum:0,maximum});var text2={type:"string",minLength:1,maxLength:256};var temperature=bounded(
--273.15,1e5);var strings={type:"array",maxItems:128,items:{type:"string",maxLength:4096}};var spiceWindowProperties={startS:bounded(0,1e6),endS:positive(1e6)};var spiceSourceSchema=object(
-{...spiceWindowProperties,resultBasis:{type:"string",pattern:"^[a-f0-9]{64}$"},config:object({...Object.fromEntries(["inputId","pwmId","outputId","switchId","cu\
-rrentId"].map(key2=>[key2,{type:"string",maxLength:256}])),voltage:{type:"number"},frequency:{type:"number"},duty:{type:"number"},stop:positive(1e6),step:positive(
-1e6)})});var thermalConfigProperties={ambientC:{type:"number",exclusiveMinimum:-273.15,maximum:1e3},convection:object({top:bounded(0,1e5),bottom:bounded(0,1e5),
-edge:bounded(0,1e5)}),copperThicknessMm:{type:"array",minItems:2,maxItems:4,items:positive(10)},dielectricConductivity:positive(1e5),copperConductivity:positive(
-1e5),viaPlatingMm:positive(1),meshSizeMm:positive(1e3),heatSources:{type:"array",maxItems:THERMAL_LIMITS.sources,items:object({footprintId:text2,powerW:bounded(
-0,1e6)})},spiceSource:spiceSourceSchema};var thermalConfigSchema={...object(thermalConfigProperties),required:Object.keys(thermalConfigProperties).filter(key2=>key2!==
-"spiceSource")};var checkSpiceImport=compileCapabilitySchema(object({heatSources:thermalConfigProperties.heatSources,spiceSource:spiceSourceSchema,losses:{type:"\
-array",maxItems:THERMAL_LIMITS.sources,items:object({footprintId:text2,reference:text2,powerW:bounded(0,1e6),method:text2})},assumptions:strings}));var thermalResultSchema=object(
-{version:{const:1},status:{const:"completed"},basis:text2,solver:object({gmsh:text2,elmer:text2}),points:{type:"array",minItems:3,maxItems:THERMAL_LIMITS.points,
-items:object({x:bounded(-1e5,1e5),y:bounded(-1e5,1e5),z:bounded(-1e3,1e3),temperatureC:temperature})},triangles:{type:"array",minItems:1,maxItems:THERMAL_LIMITS.
-triangles,items:{type:"array",minItems:3,maxItems:3,items:thermalNodeIndexSchema}},statistics:object({minC:temperature,maxC:temperature,meanC:temperature,inputPowerW:positive(
-THERMAL_LIMITS.sources*1e6),outputPowerW:bounded(0,THERMAL_LIMITS.sources*2e6),energyImbalanceRelative:bounded(0,1e6),nodeCount:{type:"integer",minimum:3,maximum:THERMAL_LIMITS.
-points},elementCount:{type:"integer",minimum:1,maximum:4e6}}),assumptions:strings,diagnostics:strings});var checkConfig=compileCapabilitySchema(thermalConfigSchema);
-var checkResult=compileCapabilitySchema(thermalResultSchema);var object2=properties=>({type:"object",required:Object.keys(properties),properties,additionalProperties:false});var nullable=schema=>({anyOf:[schema,{type:"nul\
-l"}]});var text3={type:"string",maxLength:4096};var label={type:"string",minLength:1,maxLength:256};var strings2={type:"array",maxItems:128,items:text3};var probe=object2(
-{node:thermalNodeIndexSchema,x:{type:"number"},y:{type:"number"},z:{type:"number"},temperatureC:{type:"number"}});var check=compileCapabilitySchema(object2({boardId:nullable(
-label),visible:{type:"boolean"},sourcePending:{type:"boolean"},status:{enum:["idle","detecting","unavailable","running","completed","stopped","failed"]},settings:nullable(
-thermalConfigSchema),resultSettings:nullable(thermalConfigSchema),surface:{enum:["front","back"]},probe:nullable(probe),error:text3,solver:nullable({type:"objec\
-t",required:["available"],properties:{available:{type:"boolean"},gmsh:label,elmer:label,error:text3},additionalProperties:false}),result:nullable(object2({status:{
-const:"completed"},basis:label,temperature:{const:"board"},temperatureUnit:{const:"\xB0C"},coordinateUnit:{const:"mm"},solver:object2({gmsh:label,elmer:label}),
-statistics:thermalResultSchema.properties.statistics,hottest:probe,coolest:probe,assumptions:strings2,diagnostics:strings2}))}));function validateAgentThermalContext(value,boardId,sourcePending){
-const fail3=()=>{throw new Error("Invalid Agent thermal context.")};if(!value||typeof value!=="object"||Array.isArray(value))return fail3();const short=value;if(short.
-status==="disabled"||short.status==="not-opened"){if(Object.keys(value).length!==1)fail3();return}if(!check(value).valid)return fail3();const context=value;if(boardId!==
-void 0&&context.boardId!==boardId||sourcePending!==void 0&&context.sourcePending!==sourcePending)fail3();if(context.sourcePending&&(context.result||context.probe))
-fail3();if(context.result){const{statistics,hottest,coolest}=context.result;if(!context.boardId||!context.resultSettings||!["completed","detecting","unavailable"].
-includes(context.status)||statistics.minC>statistics.maxC||statistics.meanC<statistics.minC||statistics.meanC>statistics.maxC||hottest.temperatureC!==statistics.
-maxC||coolest.temperatureC!==statistics.minC||hottest.node>=statistics.nodeCount||coolest.node>=statistics.nodeCount||context.probe&&context.probe.node>=statistics.
-nodeCount)fail3()}else if(context.probe)fail3()}var placementDistanceDirections=[["minimumMm","minimumRoutedMm"],["maximumMm","maximumRoutedMm"]];var placementDistanceKeys=placementDistanceDirections.flat();function hasConflictingPlacementDistances(rule){
-return placementDistanceDirections.some(keys3=>keys3.every(key2=>Object.hasOwn(rule,key2)))}function placementFootprintReference(footprint,part){return part?.ref||footprint.reference||footprint.libraryId}function placementPadReference(pad,footprintReference2){
-return`${footprintReference2} ${pad.number?`pad ${pad.number}`:"unnumbered pad"}`}import{projectSchematicPages as projectSchematicPages2,projectSchematicSymbols}from"./project-format.mjs";var pcbPinKey=(ref,number2)=>JSON.stringify([ref,number2]);var fail=message=>{throw new Error(message)};var key=p=>`${p.x.toFixed(4)},${p.y.toFixed(4)}`;function conflictingSchematicReferences(pages){
-const references=new Map;for(const part of pages.flatMap(({circuit})=>circuit.parts)){const ref=part.ref.toUpperCase();const units=references.get(ref)??[];units.
-push(part);references.set(ref,units)}const conflicting=new Map;for(const[ref,parts]of references){if(parts.length===1)continue;if(new Set(parts.map(part=>part.ref)).
-size>1||new Set(parts.map(part=>part.libId)).size>1||new Set(parts.map(part=>JSON.stringify([part.value,Object.entries(part.fields??{}).sort(([a],[b])=>a.localeCompare(
-b))]))).size>1||new Set(parts.map(part=>part.unit||1)).size!==parts.length){conflicting.set(ref,parts)}}return conflicting}function joinPageGeometry(circuit,points,firstPoint,wires,join,spend,trace){
-const cell=10;const bucketKey=(x,y)=>`${x},${y}`;const buckets=new Map;const long=[];const segments=circuit.wires.map((wire,index)=>{const{a,b}=wire;const dx=b.
-x-a.x,dy=b.y-a.y;const segment={a,dx,dy,length:Math.hypot(dx,dy),minX:Math.min(a.x,b.x)-5e-5,maxX:Math.max(a.x,b.x)+5e-5,minY:Math.min(a.y,b.y)-5e-5,maxY:Math.max(
-a.y,b.y)+5e-5};const minX=Math.floor(segment.minX/cell),maxX=Math.floor(segment.maxX/cell),minY=Math.floor(segment.minY/cell),maxY=Math.floor(segment.maxY/cell);
-const count=(maxX-minX+1)*(maxY-minY+1);if(!Number.isFinite(count)||count>256)long.push(index);else for(let x=minX;x<=maxX;x++)for(let y=minY;y<=maxY;y++){const key2=bucketKey(
-x,y),candidates=buckets.get(key2)??[];candidates.push(index);buckets.set(key2,candidates)}return segment});const coordinates=new Map;for(let i=firstPoint;i<points.
-length;i++){const p=points[i];const previous=coordinates.get(key(p));if(previous!==void 0){join(i,previous);trace?.coincident(i,previous)}coordinates.set(key(p),
-i);const nearby=buckets.get(bucketKey(Math.floor(p.x/cell),Math.floor(p.y/cell)))??[];spend(nearby.length+long.length);let local=0,distant=0;while(local<nearby.
-length||distant<long.length){const j=distant===long.length||local<nearby.length&&nearby[local]<long[distant]?nearby[local++]:long[distant++];const s=segments[j];
-if(s.length>0&&Math.abs((p.x-s.a.x)*s.dy-(p.y-s.a.y)*s.dx)/s.length<5e-5&&p.x>=s.minX&&p.x<=s.maxX&&p.y>=s.minY&&p.y<=s.maxY){join(i,wires[j]);trace?.contact(circuit.
-wires[j],i)}}}}function preferredNetNames(names,root){const groups=new Map;for(const name of names){const id=root(name.index);const previous=groups.get(id);if(!previous||
-name.priority<previous[0].priority)groups.set(id,[name]);else if(name.priority===previous[0].priority)previous.push(name)}return groups}function schematicNetName(labels,pins){
-const name=labels.map(({name:name2})=>name2).sort()[0];if(name||!pins.length)return name;const first=[...pins].sort((a,b)=>a.key.localeCompare(b.key))[0];return`\
-Net-(${first.part.ref}-Pad${first.number})`}function schematicConnectivity(pages,conflictingReferences,trace){const hierarchical=pages.length>1;let partCount=0;
-let wireCount=0;let comparisons=0;const points=[];const parents=[];const add=point=>{if(points.length>=3e4)fail("This schematic exceeds the connectivity update \
-limit.");points.push(point);parents.push(parents.length);return parents.length-1};const root=n=>{while(parents[n]!==n){parents[n]=parents[parents[n]];n=parents[n]}
-return n};const join=(a,b)=>{parents[root(a)]=root(b)};const link=(a,b,signal)=>{join(a,b);trace?.link(a,b,signal)};const names=[];const signals=new Map;const named=(signal,name)=>{
-const previous=signals.get(signal);if(previous!==void 0)link(name.index,previous,signal);signals.set(signal,name.index);names.push(name)};const pins=[];const physical=new Map;
-const references=new Map;const anchors=new Map;const wireAnchors=[];const paths=new Map;const interfaces=new Map;const addAnchor=anchor=>{const index=add(anchor);
-if(anchors.has(anchor.id))fail("Duplicate schematic anchor UUID "+anchor.id+".");anchors.set(anchor.id,index);return index};for(const{circuit,name,parentId,blockId}of pages){
-partCount+=circuit.parts.length;wireCount+=circuit.wires.length;if(partCount>2e3||wireCount>1e4)fail("Schematic connectivity supports at most 2,000 symbols and \
-10,000 wires.");const parent=parentId?paths.get(parentId):void 0;const path=parent?parent.name+name+"/":"/";const depth=parent?parent.depth+1:0;paths.set(circuit.
-id,{name:path,depth});const firstPoint=points.length;const wires=circuit.wires.map(wire=>{const a=addAnchor({...wire.a,id:wire.id});join(a,add(wire.b));return a});
-wireAnchors.push(...wires);const noConnects=new Set((circuit.noConnects??[]).map(key));const sheetSignals=new Map;const label2=(name2,index,global)=>{const previous=sheetSignals.
-get(name2);if(previous!==void 0)link(index,previous,trace&&JSON.stringify(["sheet",circuit.id,name2,"local"]));sheetSignals.set(name2,index);const local=hierarchical&&
-!global;const scope=local?circuit.id:"";named(JSON.stringify([scope,name2]),{name:local&&parent?path+name2:name2,index,priority:local?depth*2+1:0,scope})};for(const part of circuit.
-parts){const conflicted=conflictingReferences?.has(part.ref.toUpperCase());if(hierarchical&&!conflicted){const key2=part.ref.toUpperCase();const unit=part.unit||
-1;const known=references.get(key2);if(known&&(known.libId!==part.libId||known.ref!==part.ref||known.units.has(unit)))fail(part.ref+": duplicate references must \
-identify distinct units of the same symbol.");if(known)known.units.add(unit);else references.set(key2,{ref:part.ref,libId:part.libId,units:new Set([unit])})}const library=circuit.
-libraries[part.libId];const definitions=unitGraphics(library,part.unit||1).flatMap(s=>children(s,"pin"));const positions=pinPositions(part,library);const power=child(
-library,"power");definitions.forEach((pin,i)=>{const index=add(positions[i]);const number2=val(child(pin,"number"));const pinKey=pcbPinKey(conflicted?JSON.stringify(
-[part.ref,part.id]):part.ref,number2);const previous=physical.get(pinKey);if(previous!==void 0)link(index,previous,trace&&"pin"+pinKey);physical.set(pinKey,index);
-const powerLabel=power&&definitions.length===1&&val(pin)==="power_in";pins.push({key:pinKey,part,number:number2,index,noConnect:noConnects.has(key(positions[i])),
-position:positions[i],electricalType:val(pin),...powerLabel&&{powerLabel:true}});if(powerLabel)label2(part.value,index,val(power)!=="local");else if(!power&&val(
-pin)==="power_in"&&(pin.includes("hide")||val(child(pin,"hide"))==="yes"))label2(val(child(pin,"name")),index,true)})}circuit.labels.forEach(item=>label2(item.text,
-addAnchor(item),item.scope==="global"));circuit.junctions.forEach(addAnchor);for(const block of schematicSheetBlocks(circuit))for(const pin of block.pins)interfaces.
-set(JSON.stringify([circuit.id,block.id,pin.name]),addAnchor(pin));for(const port of schematicSheetPorts(circuit)){const index=addAnchor(port);const parentPin=interfaces.
-get(JSON.stringify([parentId,blockId,port.name]));if(parentPin!==void 0)link(index,parentPin);named(JSON.stringify([circuit.id,"port",port.name]),{name:path+port.
-name,index,priority:depth*2+2})}joinPageGeometry(circuit,points,firstPoint,wires,join,count=>{comparisons+=count;if(comparisons>5e6)fail("This schematic exceeds\
- the connectivity update limit. Reduce its size before updating.")},trace)}return{pins,anchors,wireAnchors,names,root,join,points}}var grid=1.27;var lead=2*grid;var portClearance=4*grid;var pinSpacing=2*grid;var ownedGroups=new WeakMap;var copyGroups=groups=>groups.map(group=>({wires:[...group.wires],junctions:[...group.junctions],labels:[...group.labels],pins:[...group.
-pins]}));var documentPinKey=(component,pin)=>JSON.stringify([component,pin]);var documentPhysicalPinKey=(reference,pin)=>`physical:${JSON.stringify([reference,pin])}`;
-function projectNetGroups(circuit,includeInterfaces=false){if(includeInterfaces)return groupCircuit(circuit,true,true);const owned=isOwnedCircuit(circuit);const cached=owned?
-ownedGroups.get(circuit):void 0;if(cached)return copyGroups(cached);const groups=groupCircuit(circuit);if(owned){ownedGroups.set(circuit,groups);return copyGroups(
-groups)}return groups}function groupCircuit(circuit,joinNames=true,includeInterfaces=false){const points=[],parent=[];const add=p=>{if(points.length>=3e4)throw new Error("Invalid Ope\
-nPE project: schematic grouping supports at most 30,000 physical anchors. Reduce the schematic size.");points.push(p);parent.push(parent.length);return parent.length-
-1};const root=i=>{while(parent[i]!==i){parent[i]=parent[parent[i]];i=parent[i]}return i};const join=(a,b)=>{parent[root(a)]=root(b)};const wires=circuit.wires.map(
-w=>{const a=add(w.a),b=add(w.b);join(a,b);return a});const pins=[];const names=[];const physical=new Map;for(const part of circuit.parts){const library=circuit.
-libraries[part.libId];const definitions=unitGraphics(library,part.unit||1).flatMap(s=>children(s,"pin"));const positions=pinPositions(part,library);definitions.
-forEach((pin,i)=>{const index=add(positions[i]),number2=val(child(pin,"number"));const key2=JSON.stringify([part.ref,number2]);const previous=physical.get(key2);
-if(previous!==void 0)join(index,previous);physical.set(key2,index);pins.push({key:documentPinKey(part.id,number2),index},{key:documentPhysicalPinKey(part.ref,number2),
-index});if(child(library,"power")&&definitions.length===1&&val(pin)==="power_in")names.push({name:part.value,index});else if(val(pin)==="power_in"&&(pin.includes(
-"hide")||val(child(pin,"hide"))==="yes"))names.push({name:val(child(pin,"name")),index})})}if(includeInterfaces)for(const pin of schematicInterfaceAnchors(circuit))
-pins.push({key:pin.id,index:add(pin)});const labels=circuit.labels.map(label2=>{const index=add(label2);names.push({name:label2.text,index});return index});const junctions=circuit.
-junctions.map(add);const cell=10;const bucketKey=(x,y)=>`${x},${y}`;const buckets=new Map;const long=[];circuit.wires.forEach((w,i)=>{const minX=Math.floor((Math.
-min(w.a.x,w.b.x)-5e-5)/cell);const maxX=Math.floor((Math.max(w.a.x,w.b.x)+5e-5)/cell);const minY=Math.floor((Math.min(w.a.y,w.b.y)-5e-5)/cell);const maxY=Math.floor(
-(Math.max(w.a.y,w.b.y)+5e-5)/cell);if((maxX-minX+1)*(maxY-minY+1)>256){long.push(i);return}for(let x=minX;x<=maxX;x++)for(let y=minY;y<=maxY;y++){const key2=bucketKey(
-x,y),list=buckets.get(key2)??[];list.push(i);buckets.set(key2,list)}});const coordinates=new Map;let comparisons=0;points.forEach((p,i)=>{const key2=`${p.x.toFixed(
-4)},${p.y.toFixed(4)}`;const previous=coordinates.get(key2);if(previous!==void 0){join(i,previous);return}coordinates.set(key2,i);const candidates=[...buckets.get(
-bucketKey(Math.floor(p.x/cell),Math.floor(p.y/cell)))??[],...long];comparisons+=candidates.length;if(comparisons>1e7)throw new Error("Invalid OpenPE project: sc\
-hematic grouping exceeds the geometry work limit. Reduce long or overlapping wires.");for(const index of candidates){const w=circuit.wires[index],length=Math.hypot(
-w.b.x-w.a.x,w.b.y-w.a.y);if(length&&Math.abs((p.x-w.a.x)*(w.b.y-w.a.y)-(p.y-w.a.y)*(w.b.x-w.a.x))/length<5e-5&&p.x>=Math.min(w.a.x,w.b.x)-5e-5&&p.x<=Math.max(w.
-a.x,w.b.x)+5e-5&&p.y>=Math.min(w.a.y,w.b.y)-5e-5&&p.y<=Math.max(w.a.y,w.b.y)+5e-5)join(i,wires[index])}});if(joinNames){const named=new Map;for(const item of names){
-const previous=named.get(item.name);if(previous!==void 0)join(item.index,previous);named.set(item.name,item.index)}}const groups=new Map;const group=index=>{const key2=root(
-index);if(!groups.has(key2))groups.set(key2,{wires:[],junctions:[],labels:[],pins:[]});return groups.get(key2)};wires.forEach((index,i)=>group(index).wires.push(
-i));junctions.forEach((index,i)=>group(index).junctions.push(i));labels.forEach((index,i)=>group(index).labels.push(i));pins.forEach(pin=>group(pin.index).pins.
-push(pin.key));return[...groups.values()]}var simulationFieldNames={device:"Sim.Device",type:"Sim.Type",name:"Sim.Name",library:"Sim.Library",pins:"Sim.Pins",parameters:"Sim.Params",seriesResistance:"Op\
+no-connect-connected":["Connected no-connect marker","error"]},schematicRuleIds=Object.keys(schematicRuleDefinitions),assemblyRuleDefinitions={"model-unassigned":[
+"No model assigned","warning"]},assemblyRuleIds=Object.keys(assemblyRuleDefinitions);var pcbDesignRuleLimitKeys=Object.keys(pcbDesignRuleLimits),pcbDesignRuleScopeKeys=Object.keys(pcbDesignRuleScopes);var defaultPCBDesignRules={...Object.fromEntries(pcbDesignRuleLimitKeys.map(key=>[key,pcbDesignRuleLimits[key][0]])),scopes:pcbDesignRuleScopeKeys,useZoneClearance:!1,
+useKiCadClearance:!1,clearanceOverrides:[],severities:{}},workbenchPCBDesignRules={...defaultPCBDesignRules,useKiCadClearance:!0,holeToHole:pcbDesignRuleLimits.
+holeToHole[1],minTextHeight:pcbDesignRuleLimits.minTextHeight[1],minTextThickness:pcbDesignRuleLimits.minTextThickness[1]};var polygonResolution=1e-4,scale=1/polygonResolution;var padCornerSegments=8,padCornerStep=Math.PI/2/padCornerSegments,padCornerDirections=pcbPadCorners.map((_,i)=>{let start=Math.PI+i*Math.PI/2;return Array.from(
+{length:padCornerSegments+1},(_2,j)=>({x:Math.cos(start+j*padCornerStep),y:Math.sin(start+j*padCornerStep)}))});var nativePadChordTolerance=5e-4,nativeCustomPadCopperTolerance=2*(nativePadChordTolerance+polygonResolution);var clearanceArcTolerance=.001,clearanceArcGuard=3*clearanceArcTolerance+4*polygonResolution;var sweepMargin=8*polygonResolution;var THERMAL_LIMITS={points:2e5,triangles:25e4,sources:2e3,vertices:12e4},thermalNodeIndexSchema={type:"integer",minimum:0,maximum:THERMAL_LIMITS.points-1},object=properties=>({
+type:"object",properties,required:Object.keys(properties),additionalProperties:!1}),bounded=(minimum,maximum)=>({type:"number",minimum,maximum}),positive=maximum=>({
+type:"number",exclusiveMinimum:0,maximum}),text2={type:"string",minLength:1,maxLength:256},temperature=bounded(-273.15,1e5),strings={type:"array",maxItems:128,items:{
+type:"string",maxLength:4096}},spiceWindowProperties={startS:bounded(0,1e6),endS:positive(1e6)},spiceSourceSchema=object({...spiceWindowProperties,resultBasis:{
+type:"string",pattern:"^[a-f0-9]{64}$"},config:object({...Object.fromEntries(["inputId","pwmId","outputId","switchId","currentId"].map(key=>[key,{type:"string",
+maxLength:256}])),voltage:{type:"number"},frequency:{type:"number"},duty:{type:"number"},stop:positive(1e6),step:positive(1e6)})}),thermalConfigProperties={ambientC:{
+type:"number",exclusiveMinimum:-273.15,maximum:1e3},convection:object({top:bounded(0,1e5),bottom:bounded(0,1e5),edge:bounded(0,1e5)}),copperThicknessMm:{type:"a\
+rray",minItems:2,maxItems:4,items:positive(10)},dielectricConductivity:positive(1e5),copperConductivity:positive(1e5),viaPlatingMm:positive(1),meshSizeMm:positive(
+1e3),heatSources:{type:"array",maxItems:THERMAL_LIMITS.sources,items:object({footprintId:text2,powerW:bounded(0,1e6)})},spiceSource:spiceSourceSchema},thermalConfigSchema={
+...object(thermalConfigProperties),required:Object.keys(thermalConfigProperties).filter(key=>key!=="spiceSource")},checkSpiceImport=compileCapabilitySchema(object(
+{heatSources:thermalConfigProperties.heatSources,spiceSource:spiceSourceSchema,losses:{type:"array",maxItems:THERMAL_LIMITS.sources,items:object({footprintId:text2,
+reference:text2,powerW:bounded(0,1e6),method:text2})},assumptions:strings})),thermalResultSchema=object({version:{const:1},status:{const:"completed"},basis:text2,
+solver:object({gmsh:text2,elmer:text2}),points:{type:"array",minItems:3,maxItems:THERMAL_LIMITS.points,items:object({x:bounded(-1e5,1e5),y:bounded(-1e5,1e5),z:bounded(
+-1e3,1e3),temperatureC:temperature})},triangles:{type:"array",minItems:1,maxItems:THERMAL_LIMITS.triangles,items:{type:"array",minItems:3,maxItems:3,items:thermalNodeIndexSchema}},
+statistics:object({minC:temperature,maxC:temperature,meanC:temperature,inputPowerW:positive(THERMAL_LIMITS.sources*1e6),outputPowerW:bounded(0,THERMAL_LIMITS.sources*
+2e6),energyImbalanceRelative:bounded(0,1e6),nodeCount:{type:"integer",minimum:3,maximum:THERMAL_LIMITS.points},elementCount:{type:"integer",minimum:1,maximum:4e6}}),
+assumptions:strings,diagnostics:strings}),checkConfig=compileCapabilitySchema(thermalConfigSchema),checkResult=compileCapabilitySchema(thermalResultSchema);var object2=properties=>({type:"object",required:Object.keys(properties),properties,additionalProperties:!1}),nullable=schema=>({anyOf:[schema,{type:"null"}]}),
+text3={type:"string",maxLength:4096},label={type:"string",minLength:1,maxLength:256},strings2={type:"array",maxItems:128,items:text3},probe=object2({node:thermalNodeIndexSchema,
+x:{type:"number"},y:{type:"number"},z:{type:"number"},temperatureC:{type:"number"}}),check=compileCapabilitySchema2(object2({boardId:nullable(label),visible:{type:"\
+boolean"},sourcePending:{type:"boolean"},status:{enum:["idle","detecting","unavailable","running","completed","stopped","failed"]},settings:nullable(thermalConfigSchema),
+resultSettings:nullable(thermalConfigSchema),surface:{enum:["front","back"]},probe:nullable(probe),error:text3,solver:nullable({type:"object",required:["availab\
+le"],properties:{available:{type:"boolean"},gmsh:label,elmer:label,error:text3},additionalProperties:!1}),result:nullable(object2({status:{const:"completed"},basis:label,
+temperature:{const:"board"},temperatureUnit:{const:"\xB0C"},coordinateUnit:{const:"mm"},solver:object2({gmsh:label,elmer:label}),statistics:thermalResultSchema.
+properties.statistics,hottest:probe,coolest:probe,assumptions:strings2,diagnostics:strings2}))}));function validateAgentThermalContext(value,boardId,sourcePending){
+let fail3=()=>{throw new Error("Invalid Agent thermal context.")};if(!value||typeof value!="object"||Array.isArray(value))return fail3();let short=value;if(short.
+status==="disabled"||short.status==="not-opened"){Object.keys(value).length!==1&&fail3();return}if(!check(value).valid)return fail3();let context=value;if((boardId!==
+void 0&&context.boardId!==boardId||sourcePending!==void 0&&context.sourcePending!==sourcePending)&&fail3(),context.sourcePending&&(context.result||context.probe)&&
+fail3(),context.result){let{statistics,hottest,coolest}=context.result;(!context.boardId||!context.resultSettings||!["completed","detecting","unavailable"].includes(
+context.status)||statistics.minC>statistics.maxC||statistics.meanC<statistics.minC||statistics.meanC>statistics.maxC||hottest.temperatureC!==statistics.maxC||coolest.
+temperatureC!==statistics.minC||hottest.node>=statistics.nodeCount||coolest.node>=statistics.nodeCount||context.probe&&context.probe.node>=statistics.nodeCount)&&
+fail3()}else context.probe&&fail3()}var placementDistanceDirections=[["minimumMm","minimumRoutedMm"],["maximumMm","maximumRoutedMm"]],placementDistanceKeys=placementDistanceDirections.flat();function hasConflictingPlacementDistances(rule){
+return placementDistanceDirections.some(keys3=>keys3.every(key=>Object.hasOwn(rule,key)))}function placementFootprintReference(footprint,part){return part?.ref||footprint.reference||footprint.libraryId}function placementPadReference(pad,footprintReference2){
+return`${footprintReference2} ${pad.number?`pad ${pad.number}`:"unnumbered pad"}`}import{projectSchematicPages as projectSchematicPages2,projectSchematicSymbols}from"./project-format.mjs";var schematicCoordinate=p=>`${p.x.toFixed(4)},${p.y.toFixed(4)}`;var empty=[];function schematicAnchors(limitError){let points=[],parents=[],add=point=>{if(limitError!==null&&points.length>=3e4)throw new Error(limitError);let index=points.
+length;return points.push(point),parents.push(index),index},root=i=>{for(;parents[i]!==i;)parents[i]=parents[parents[i]],i=parents[i];return i};return{points,add,
+root,join:(a,b)=>{parents[root(a)]=root(b)}}}function indexSchematicWires(wires,margin=5e-5,spend,checkPoint){let columns=new Map,long=[],segments=wires.map(({a,
+b},index)=>{checkPoint?.(a),checkPoint?.(b);let dx=b.x-a.x,dy=b.y-a.y,lowX=Math.min(a.x,b.x),highX=Math.max(a.x,b.x),lowY=Math.min(a.y,b.y),highY=Math.max(a.y,b.
+y),minX=Math.floor((lowX-margin)/10),maxX=Math.floor((highX+margin)/10),minY=Math.floor((lowY-margin)/10),maxY=Math.floor((highY+margin)/10);if((maxX-minX+1)*(maxY-
+minY+1)>256||!Number.isSafeInteger(minX)||!Number.isSafeInteger(maxX)||!Number.isSafeInteger(minY)||!Number.isSafeInteger(maxY))long.push(index);else for(let x=minX;x<=
+maxX;x++){let rows=columns.get(x);rows||columns.set(x,rows=new Map);for(let y=minY;y<=maxY;y++){spend?.();let bucket=rows.get(y);bucket?bucket.push(index):rows.
+set(y,[index])}}return{ax:a.x,ay:a.y,dx,dy,length:Math.hypot(dx,dy),minX:lowX-5e-5,maxX:highX+5e-5,minY:lowY-5e-5,maxY:highY+5e-5}});return{nearby:p=>columns.get(
+Math.floor(p.x/10))?.get(Math.floor(p.y/10))??empty,long,segments}}function touchesSegment(x,y,s){return x>=s.minX&&x<=s.maxX&&y>=s.minY&&y<=s.maxY&&s.length>0&&
+Math.abs((x-s.ax)*s.dy-(y-s.ay)*s.dx)/s.length<5e-5}function joinSchematicContacts(wires,points,wireAnchors,join,spend,scan){let{nearby,long,segments}=indexSchematicWires(
+wires),coordinates=new Map,trace=scan==="unique"?void 0:scan.trace;for(let i=scan==="unique"?0:scan.firstPoint;i<points.length;i++){let p=points[i],key=schematicCoordinate(
+p),previous=coordinates.get(key);if(previous!==void 0){if(join(i,previous),scan==="unique")continue;trace?.coincident(i,previous)}coordinates.set(key,i);let local=nearby(
+p),{x,y}=p;spend(local.length+long.length);let a=0,b=0;for(;a<local.length||b<long.length;){let j=b===long.length||a<local.length&&local[a]<long[b]?local[a++]:long[b++];
+touchesSegment(x,y,segments[j])&&(join(i,wireAnchors[j]),trace?.contact(wires[j],i))}}}var pcbPinKey=(ref,number2)=>JSON.stringify([ref,number2]),fail=message=>{throw new Error(message)};function conflictingSchematicReferences(pages){let references=new Map;
+for(let part of pages.flatMap(({circuit})=>circuit.parts)){let ref=part.ref.toUpperCase(),units=references.get(ref)??[];units.push(part),references.set(ref,units)}
+let conflicting=new Map;for(let[ref,parts]of references)parts.length!==1&&(new Set(parts.map(part=>part.ref)).size>1||new Set(parts.map(part=>part.libId)).size>
+1||new Set(parts.map(part=>JSON.stringify([part.value,Object.entries(part.fields??{}).sort(([a],[b])=>a.localeCompare(b))]))).size>1||new Set(parts.map(part=>part.
+unit||1)).size!==parts.length)&&conflicting.set(ref,parts);return conflicting}function preferredNetNames(names,root){let groups=new Map;for(let name of names){let id=root(
+name.index),previous=groups.get(id);!previous||name.priority<previous[0].priority?groups.set(id,[name]):name.priority===previous[0].priority&&previous.push(name)}
+return groups}function schematicNetName(labels,pins){let name=labels.map(({name:name2})=>name2).sort()[0];if(name||!pins.length)return name;let first=[...pins].
+sort((a,b)=>a.key.localeCompare(b.key))[0];return`Net-(${first.part.ref}-Pad${first.number})`}function schematicConnectivity(pages,conflictingReferences,trace){
+let hierarchical=pages.length>1,partCount=0,wireCount=0,comparisons=0,{points,add,root,join}=schematicAnchors("This schematic exceeds the connectivity update li\
+mit."),link=(a,b,signal)=>{join(a,b),trace?.link(a,b,signal)},names=[],signals=new Map,named=(signal,name)=>{let previous=signals.get(signal);previous!==void 0&&
+link(name.index,previous,signal),signals.set(signal,name.index),names.push(name)},pins=[],physical=new Map,references=new Map,anchors=new Map,wireAnchors=[],paths=new Map,
+interfaces=new Map,addAnchor=anchor=>{let index=add(anchor);return anchors.has(anchor.id)&&fail("Duplicate schematic anchor UUID "+anchor.id+"."),anchors.set(anchor.
+id,index),index};for(let{circuit,name,parentId,blockId}of pages){partCount+=circuit.parts.length,wireCount+=circuit.wires.length,(partCount>2e3||wireCount>1e4)&&
+fail("Schematic connectivity supports at most 2,000 symbols and 10,000 wires.");let parent=parentId?paths.get(parentId):void 0,path=parent?parent.name+name+"/":
+"/",depth=parent?parent.depth+1:0;paths.set(circuit.id,{name:path,depth});let firstPoint=points.length,wires=circuit.wires.map(wire=>{let a=addAnchor({...wire.a,
+id:wire.id});return join(a,add(wire.b)),a});wireAnchors.push(...wires);let noConnects=new Set((circuit.noConnects??[]).map(schematicCoordinate)),sheetSignals=new Map,
+label2=(name2,index,global)=>{let previous=sheetSignals.get(name2);previous!==void 0&&link(index,previous,trace&&JSON.stringify(["sheet",circuit.id,name2,"local"])),
+sheetSignals.set(name2,index);let local=hierarchical&&!global,scope=local?circuit.id:"";named(JSON.stringify([scope,name2]),{name:local&&parent?path+name2:name2,
+index,priority:local?depth*2+1:0,scope})};for(let part of circuit.parts){let conflicted=conflictingReferences?.has(part.ref.toUpperCase());if(hierarchical&&!conflicted){
+let key=part.ref.toUpperCase(),unit=part.unit||1,known=references.get(key);known&&(known.libId!==part.libId||known.ref!==part.ref||known.units.has(unit))&&fail(
+part.ref+": duplicate references must identify distinct units of the same symbol."),known?known.units.add(unit):references.set(key,{ref:part.ref,libId:part.libId,
+units:new Set([unit])})}let library=circuit.libraries[part.libId],{definitions,positions}=partPinGeometry(part,library),power=child(library,"power");definitions.
+forEach((pin,i)=>{let index=add(positions[i]),number2=val(child(pin,"number")),pinKey=pcbPinKey(conflicted?JSON.stringify([part.ref,part.id]):part.ref,number2),
+previous=physical.get(pinKey);previous!==void 0&&link(index,previous,trace&&"pin"+pinKey),physical.set(pinKey,index);let electricalType=val(pin),powerLabel=power&&
+definitions.length===1&&electricalType==="power_in";pins.push({key:pinKey,part,number:number2,index,noConnect:noConnects.size>0&&noConnects.has(schematicCoordinate(
+positions[i])),position:positions[i],electricalType,...powerLabel&&{powerLabel:!0}}),powerLabel?label2(part.value,index,val(power)!=="local"):!power&&electricalType===
+"power_in"&&(pin.includes("hide")||val(child(pin,"hide"))==="yes")&&label2(val(child(pin,"name")),index,!0)})}circuit.labels.forEach(item=>label2(item.text,addAnchor(
+item),item.scope==="global")),circuit.junctions.forEach(addAnchor);for(let block of schematicSheetBlocks(circuit))for(let pin of block.pins)interfaces.set(JSON.
+stringify([circuit.id,block.id,pin.name]),addAnchor(pin));for(let port of schematicSheetPorts(circuit)){let index=addAnchor(port),parentPin=interfaces.get(JSON.
+stringify([parentId,blockId,port.name]));parentPin!==void 0&&link(index,parentPin),named(JSON.stringify([circuit.id,"port",port.name]),{name:path+port.name,index,
+priority:depth*2+2})}joinSchematicContacts(circuit.wires,points,wires,join,count=>{comparisons+=count,comparisons>5e6&&fail("This schematic exceeds the connecti\
+vity update limit. Reduce its size before updating.")},{firstPoint,trace})}return{pins,anchors,wireAnchors,names,root,join,points}}var grid=1.27;var lead=2*grid,portClearance=4*grid,pinSpacing=2*grid;var ownedGroups=new WeakMap,copyGroups=groups=>groups.map(group=>({wires:[...group.wires],junctions:[...group.junctions],labels:[...group.labels],pins:[...group.
+pins]})),documentPinKey=(component,pin)=>JSON.stringify([component,pin]),documentPhysicalPinKey=(reference,pin)=>`physical:${JSON.stringify([reference,pin])}`;function projectNetGroups(circuit,includeInterfaces=!1){
+if(includeInterfaces)return groupCircuit(circuit,!0,!0);let owned=isOwnedCircuit(circuit),cached=owned?ownedGroups.get(circuit):void 0;if(cached)return copyGroups(
+cached);let groups=groupCircuit(circuit);return owned?(ownedGroups.set(circuit,groups),copyGroups(groups)):groups}function groupCircuit(circuit,joinNames=!0,includeInterfaces=!1){let{points,add,root,join}=schematicAnchors("Invalid OpenPE project: schematic grouping supports\
+ at most 30,000 physical anchors. Reduce the schematic size."),wires=circuit.wires.map(w=>{let a=add(w.a),b=add(w.b);return join(a,b),a}),pins=[],names=[],physical=new Map;
+for(let part of circuit.parts){let library=circuit.libraries[part.libId],{definitions,positions}=partPinGeometry(part,library);definitions.forEach((pin,i)=>{let index=add(
+positions[i]),number2=val(child(pin,"number")),key=documentPhysicalPinKey(part.ref,number2),previous=physical.get(key);previous!==void 0&&join(index,previous),physical.
+set(key,index),pins.push({key:documentPinKey(part.id,number2),index},{key,index}),!(!joinNames||val(pin)!=="power_in")&&(definitions.length===1&&child(library,"\
+power")?names.push({name:part.value,index}):(pin.includes("hide")||val(child(pin,"hide"))==="yes")&&names.push({name:val(child(pin,"name")),index}))})}if(includeInterfaces)
+for(let pin of schematicInterfaceAnchors(circuit))pins.push({key:pin.id,index:add(pin)});let labels=circuit.labels.map(label2=>{let index=add(label2);return joinNames&&
+names.push({name:label2.text,index}),index}),junctions=circuit.junctions.map(add),comparisons=0;if(joinSchematicContacts(circuit.wires,points,wires,join,count=>{
+if(comparisons+=count,comparisons>1e7)throw new Error("Invalid OpenPE project: schematic grouping exceeds the geometry work limit. Reduce long or overlapping wi\
+res.")},"unique"),joinNames){let named=new Map;for(let item of names){let previous=named.get(item.name);previous!==void 0&&join(item.index,previous),named.set(item.
+name,item.index)}}let groups=new Map,group=index=>{let key=root(index);return groups.has(key)||groups.set(key,{wires:[],junctions:[],labels:[],pins:[]}),groups.
+get(key)};return wires.forEach((index,i)=>group(index).wires.push(i)),junctions.forEach((index,i)=>group(index).junctions.push(i)),labels.forEach((index,i)=>group(
+index).labels.push(i)),pins.forEach(pin=>group(pin.index).pins.push(pin.key)),[...groups.values()]}var simulationFieldNames={device:"Sim.Device",type:"Sim.Type",name:"Sim.Name",library:"Sim.Library",pins:"Sim.Pins",parameters:"Sim.Params",seriesResistance:"Op\
 enPE.SeriesResistance",initialVoltage:"OpenPE.InitialVoltage",initialCurrent:"OpenPE.InitialCurrent",coupling:"OpenPE.Coupling",modelSource:"OpenPE.ModelSource",
-passiveModel:"OpenPE.PassiveModel",sourceType:"OpenPE.SourceType"};var nativeSimulationFields=new Set(Object.values(simulationFieldNames));var nativeNames=new Map(Object.entries(simulationFieldNames).map(([key2,name])=>[name,key2]));var nativeDefaults=nodes=>new Map(nodes.map(node=>[String(node[0]),JSON.stringify(node)]));var componentDefaults=nativeDefaults([["body_style","1"],["exclude_fr\
-om_sim","no"],["in_bom","yes"],["on_board","yes"],["in_pos_files","yes"],["dnp","no"]]);var fieldDefaults=nativeDefaults([["show_name","no"],["do_not_autoplace",
-"no"]]);var wireDefaults=nativeDefaults([["stroke",["width","0"],["type","default"]]]);var junctionDefaults=nativeDefaults([["diameter","0"],["color","0","0","0",
-"0"]]);var MAX_COMPONENT_DISTANCE_MM=1e3;function isComponentDistance(value){return typeof value==="number"&&Number.isFinite(value)&&value>=0&&value<=MAX_COMPONENT_DISTANCE_MM}import{projectSchematicSymbols as projectSchematicSymbols2}from"./project-format.mjs";var MAX_PAD_PLACEMENT_RULES=1e3;function effectivePadPlacementPairs(document,routed){const pairs=new Map;for(const rule of document.rules){const{targetKind}=rule;const minimumMm=routed?rule.minimumRoutedMm:
-rule.minimumMm;const maximumMm=routed?rule.maximumRoutedMm:rule.maximumMm;if(typeof minimumMm!=="number"&&typeof maximumMm!=="number")continue;const reciprocal=targetKind===
-"pad"&&rule.padId>rule.targetId;const padId=reciprocal?rule.targetId:rule.padId;const targetId=reciprocal?rule.padId:rule.targetId;const key2=JSON.stringify([padId,
-targetKind,targetId]);const pair=pairs.get(key2)??{padId,targetId,targetKind};if(typeof minimumMm==="number")pair.minimumMm=Math.max(pair.minimumMm??0,minimumMm);
-if(typeof maximumMm==="number")pair.maximumMm=Math.min(pair.maximumMm??Infinity,maximumMm);pairs.set(key2,pair)}return[...pairs.values()]}function effectivePadPlacementRulePairs(document){
-return effectivePadPlacementPairs(document,false)}function effectivePadRoutedPlacementRulePairs(document){return effectivePadPlacementPairs(document,true)}function ruleObject(value,keys3){
-if(!value||typeof value!=="object"||Array.isArray(value)||Object.keys(value).some(key2=>!keys3.includes(key2)))throw new Error("Invalid pad placement rule setti\
-ngs.");return value}function ruleId(value){if(typeof value!=="string"||!value.length||value.length>200)throw new Error("Choose a valid PCB pad or footprint for \
-the distance rule.");return value}function validatePadPlacementRuleDocument(input){const doc=ruleObject(input,["version","rules"]);if(doc.version!==1||!Array.isArray(
-doc.rules)||doc.rules.length>MAX_PAD_PLACEMENT_RULES)throw new Error(`Use version 1 and at most ${MAX_PAD_PLACEMENT_RULES} pad placement rules.`);const directed=new Set;
-const rules=doc.rules.map(input2=>{const row=ruleObject(input2,["padId","targetId","targetKind",...placementDistanceKeys]);if(row.targetKind!=="pad"&&row.targetKind!==
-"footprint")throw new Error("Choose a pad or a footprint as the rule target.");const rule={padId:ruleId(row.padId),targetId:ruleId(row.targetId),targetKind:row.
-targetKind};if(rule.padId===rule.targetId)throw new Error("Choose a different object from the rule\u2019s pad.");const key2=JSON.stringify([rule.padId,rule.targetKind,
-rule.targetId]);if(directed.has(key2))throw new Error("Choose each pad placement rule target once.");directed.add(key2);if(!placementDistanceKeys.some(field=>Object.
-hasOwn(row,field)))throw new Error("Choose a minimum or maximum pad distance.");if(hasConflictingPlacementDistances(row))throw new Error("Choose one distance ty\
-pe for each pad rule direction.");for(const field of placementDistanceKeys){if(!Object.hasOwn(row,field))continue;const value=row[field];if(value!==null&&!isComponentDistance(
-value))throw new Error(`Enter a pad distance from 0 to ${MAX_COMPONENT_DISTANCE_MM} mm or leave it blank.`);rule[field]=value}return rule});const result={version:1,
-rules};for(const pair of[...effectivePadPlacementRulePairs(result),...effectivePadRoutedPlacementRulePairs(result)])if((pair.minimumMm??0)>(pair.maximumMm??Infinity))
-throw new Error("The minimum and maximum distances for a pad placement pair conflict.");return result}function boardObjects(board){const footprints=new Map;const pads=new Map;
-for(const footprint of board?.footprints??[]){footprints.set(footprint.id,footprint);for(const pad of footprint.pads)pads.set(pad.id,{pad,footprint})}return{pad:pads,
-footprint:footprints}}function partForFootprint(footprint,parts){return footprint.symbolId?parts.get(footprint.symbolId):void 0}function footprintReference(footprint,parts){
-return placementFootprintReference(footprint,partForFootprint(footprint,parts))}var schematicParts=schematic=>new Map(schematic?.parts.map(part=>[part.id,part]));
-function describePadPlacementRules(board,rules,schematic){if(!rules.length)return[];const objects=boardObjects(board);const parts=schematicParts(schematic);const labelPad=id=>{
-const found=objects.pad.get(id);return found?placementPadReference(found.pad,footprintReference(found.footprint,parts)):null};return rules.map(rule=>{const footprint=rule.
-targetKind==="footprint"?objects.footprint.get(rule.targetId):void 0;return{...rule,padReference:labelPad(rule.padId),targetReference:rule.targetKind==="pad"?labelPad(
-rule.targetId):footprint?footprintReference(footprint,parts):null}})}var previewLimit=32;function validateAgentPadPlacementContext(value,boardId){const context=value;if(!context||!boardId||context.boardId!==boardId||Object.keys(context).some(key2=>![
-"boardId","total","items"].includes(key2))||!Number.isSafeInteger(context.total)||context.total<=0||context.total>MAX_PAD_PLACEMENT_RULES||!Array.isArray(context.
-items)||context.items.length!==Math.min(context.total,previewLimit))throw new Error("Invalid Agent pad placement context.");validatePadPlacementRuleDocument({version:1,
-rules:context.items})}var maxAgentReferences=8;function bounded2(value,limit){return typeof value==="string"&&!!value&&value.length<=limit&&value.trim()===value&&!/[\x00-\x1f\x7f]/.test(
-value)}function validReference(ref){return ref&&["component","net","sheet"].includes(ref.kind)&&bounded2(ref.sheetId,128)&&bounded2(ref.id,128)&&bounded2(ref.label,
-256)&&(ref.kind!=="sheet"||ref.id===ref.sheetId)}function schematicNetIndex(pages){const aliases=new Map;const vertex=i=>aliases.get(i)??i;const contacts=new Map;const links=[];const hubs=new Map;let count=0;const conflicting=new Set(
-conflictingSchematicReferences(pages).keys());const{pins,anchors,points,names,root}=schematicConnectivity(pages,conflicting,{coincident:(i,previous)=>aliases.set(
-i,vertex(previous)),contact(wire,i){if(++count>15e4)throw new Error("Too many wire contacts for schematic highlighting.");const ids=contacts.get(wire.id)??[];ids.
-push(vertex(i));contacts.set(wire.id,ids)},link(a,b,signal){if(signal===void 0)links.push([a,b]);else{let hub=hubs.get(signal);if(hub===void 0){hub=-hubs.size-1;
-hubs.set(signal,hub);links.push([hub,b])}links.push([hub,a])}}});const groups=new Map;function group(i){const id=root(i);const net=groups.get(id)??{pins:[],wires:[],
-markers:[]};groups.set(id,net);return net}const power=new Set;for(const{circuit}of pages){for(const part of circuit.parts)if(child(circuit.libraries[part.libId],
-"power"))power.add(part.id);for(const wire of circuit.wires)group(anchors.get(wire.id)).wires.push(wire);for(const marker of[...circuit.labels,...circuit.junctions])
-group(anchors.get(marker.id)).markers.push(marker.id)}for(const pin of pins)group(pin.index).pins.push(pin);const preferred=preferredNetNames(names,root);const nets=[];
-const unnamed=new Set;for(const[id,net]of groups){const labels=preferred.get(id)??[];if(!net.wires.length&&!labels.length&&new Set(net.pins.map(p=>p.key)).size<
-2)continue;const name=schematicNetName(labels,net.pins);if(!name)unnamed.add(String(id));nets.push({id:String(id),name:name||"Wire "+unnamed.size})}const order=new Intl.
-Collator(void 0,{numeric:true});nets.sort((a,b)=>order.compare(a.name,b.name));function whole(id){const net=groups.get(Number(id));return{net:id,symbols:new Set(
-net.pins.map(pin=>pin.part.id)),markers:new Set(net.markers),wires:new Set(net.wires.map(wire=>wire.id))}}function tagged(members,owners,color){const result={color,
-symbols:new Map(members),markers:new Set,wires:new Map};const graph=new Map;const positions=new Map;function connect(a,b,wire){if(a===b)return;const left=graph.
-get(a)??[],right=graph.get(b)??[];left.push({to:b,wire});right.push({to:a,wire});graph.set(a,left);graph.set(b,right)}for(const[a,b]of links)connect(vertex(a),vertex(
-b));for(const net of groups.values()){const terminals=net.pins.filter(p=>members.has(p.part.id)&&!p.noConnect);if(new Set(terminals.map(pin=>owners.get(pin.part.
-id).id)).size<2)continue;for(const{id,a,b}of net.wires){const ids=contacts.get(id)?.slice();if(!ids)continue;const axis=Math.abs(b.x-a.x)>Math.abs(b.y-a.y)?"x":
-"y";ids.sort((i,j)=>points[i][axis]-points[j][axis]);positions.set(id,v=>Math.min(1,Math.max(0,(points[v][axis]-a[axis])/(b[axis]-a[axis]))));for(let i=1;i<ids.
-length;i++)connect(ids[i-1],ids[i],id)}const start=vertex(terminals[0].index);const parent=new Map;const queue=[start];const remote=[];const visit=(from,to,wire)=>{
-if(to===start||parent.has(to))return;parent.set(to,{to:from,wire});queue.push(to)};for(let i=0,j=0;i<queue.length||j<remote.length;){if(i===queue.length){const{
-from:from2,to}=remote[j++];visit(from2,to);continue}const from=queue[i++];for(const{wire,to}of graph.get(from)??[]){if(wire)visit(from,to,wire);else remote.push(
-{from,to})}}const used=new Set([start]);for(const pin of terminals){let v=vertex(pin.index);while(!used.has(v)){const edge=parent.get(v);if(!edge)throw new Error(
-"Could not trace the schematic connection at "+pin.part.ref+".");used.add(v);if(edge.wire){const segments=result.wires.get(edge.wire)??[];const at=positions.get(
-edge.wire);segments.push([at(v),at(edge.to)]);result.wires.set(edge.wire,segments)}v=edge.to}}for(const id of net.markers)if(used.has(vertex(anchors.get(id))))result.
-markers.add(id);for(const pin of net.pins)if(power.has(pin.part.id)&&used.has(vertex(pin.index)))result.symbols.set(pin.part.id,color)}return result}function hiddenConnections(hidden){
-const ids=new Set;for(const id of hidden){const net=groups.get(Number(id));if(!net)continue;for(const wire of net.wires)ids.add(wire.id);for(const marker of net.
-markers)ids.add(marker)}return ids}function pinNets(){return nets.flatMap(({id})=>groups.get(Number(id)).pins.map(({key:key2,part})=>({id,key:key2,partId:part.id})))}
-function powerLabels(id){return new Set(groups.get(Number(id)).pins.filter(p=>p.powerLabel).map(p=>p.part.id))}return{nets,whole,tagged,hiddenConnections,pinNets,
-powerLabels,unnamed,conflicting}}function designTargets(pages,includeNets=true){const targets=[];let index;let netError;if(includeNets){try{index=schematicNetIndex(pages)}catch(error){netError=
-"Net references unavailable. "+error.message}}const owners=new Map;for(const page of pages){const{circuit,name}=page;const sheetId=circuit.id;const sheetName=name.
-slice(0,256);for(const part of circuit.parts){targets.push({reference:{kind:"component",sheetId,sheetName,id:part.id,label:displayPartReference(part,circuit.libraries[part.
-libId]),value:part.value.slice(0,256)},objectIds:[part.id]})}targets.push({reference:{kind:"sheet",sheetId,sheetName,id:sheetId,label:name,componentCount:circuit.
-parts.length},objectIds:[]});if(index)for(const item of[...circuit.labels,...circuit.wires,...circuit.junctions,...circuit.parts])owners.set(item.id,page)}if(index){
-for(const net of index.nets){const{markers,wires,symbols}=index.whole(net.id);const members=new Map;for(const id of[...markers,...wires,...symbols]){const page=owners.
-get(id);const ids=members.get(page)??[];ids.push(id);members.set(page,ids)}for(const[{circuit,name},ids]of members){const geometry2=ids.filter(id=>!symbols.has(
-id));targets.push({reference:{kind:"net",id:ids[0],label:net.name,sheetId:circuit.id,sheetName:name.slice(0,256),wireCount:ids.filter(id=>wires.has(id)).length},
-objectIds:geometry2.length?geometry2:ids,memberIds:ids})}}}return{targets:targets.filter(target=>validReference(target.reference)),netError}}function matchesDesignReference(ref,current,memberIds){
-return ref.kind===current.kind&&ref.sheetId===current.sheetId&&ref.label===current.label&&(memberIds?memberIds.includes(ref.id):ref.id===current.id)}function resolveDesignTargets(pages,refs){
-if(!Array.isArray(refs)||refs.length>maxAgentReferences||!refs.every(validReference))throw new Error("Invalid design references in the message.");const{targets,
-netError}=designTargets(pages,refs.some(ref=>ref.kind==="net"));if(netError)throw new Error(netError);return refs.map(ref=>{const matches=targets.filter(({reference,
-memberIds})=>matchesDesignReference(ref,reference,memberIds));if(matches.length!==1)throw new Error(`@${ref.label} is no longer available on this sheet. Remove \
-or reselect the reference.`);const[target]=matches;return{...target,reference:{...target.reference,id:ref.id}}})}function validateReferenceContext(pages,refs){const targets=resolveDesignTargets(
-pages,refs);for(const[i,{reference}]of targets.entries()){const item=refs[i];if(Object.keys(item).length!==Object.keys(reference).length||Object.entries(reference).
-some(([key2,value])=>item[key2]!==value))throw new Error("Invalid design reference context.")}}import{parseProject,projectSchematicPages as projectSchematicPages3,projectSchematicSymbols as projectSchematicSymbols3}from"./project-format.mjs";var object3=(properties,optional=[])=>({type:"object",properties,required:Object.keys(properties).filter(key2=>!optional.includes(key2)),additionalProperties:false});
-var number=(minimum,maximum)=>({type:"number",minimum,maximum});var vector=(minimum,maximum)=>object3({x:number(minimum,maximum),y:number(minimum,maximum),z:number(
-minimum,maximum)});var identity={type:"string",pattern:"^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"};var modelCadProfileSchema={oneOf:[object3({kind:{
-const:"rectangle"}}),object3({kind:{const:"circle"}}),object3({kind:{const:"polygon"},points:{type:"array",minItems:3,maxItems:128,items:object3({x:number(-500,
-500),y:number(-500,500)})}})]};var modelCadEdgeTreatmentSchema=object3({kind:{enum:["chamfer","fillet"]},distanceMm:number(.01,500),edges:{type:"array",minItems:1,
-maxItems:448,uniqueItems:true,items:{type:"string",maxLength:32,pattern:"^(?:profile:(?:top|bottom):[0-9]{1,3}|side:[0-9]{1,3})$"}}});var finishSchema={type:"ar\
-ray",minItems:1,maxItems:16,items:object3({kind:{enum:["chamfer","fillet"]},distanceMm:number(.01,500),edges:{type:"array",minItems:1,maxItems:64,uniqueItems:true,
-items:object3({min:vector(-500,500),max:vector(-500,500),lengthMm:number(1e-6,1e4)})}})};function booleanSchema(depth,drawing){return object3({operation:{enum:[
-"union","difference","intersection"]},operands:{type:"array",minItems:2,maxItems:2,items:object3({shape:shapeSchema(depth+1,drawing),position:vector(-1e5,1e5),rotation:vector(
--360,360)})}})}function shapeSchema(depth,drawing){const assembly=drawing==="assembly";const common={size:vector(.5,1e3),edgeTreatment:modelCadEdgeTreatmentSchema,
-...assembly&&{finishes:finishSchema}};const optional=["edgeTreatment","finishes"];const alternatives=[object3({kind:{enum:assembly?["box","cylinder","sphere","c\
-one"]:["box","cylinder"]},...common,topDiameterMm:number(.5,1e3)},[...optional,"topDiameterMm"]),object3({kind:{const:"extrusion"},...common,profile:modelCadProfileSchema},
-optional)];if(depth<=4)alternatives.push(object3({kind:{const:"boolean"},...common,boolean:booleanSchema(depth,drawing)},optional));return{oneOf:alternatives}}var modelCadShapeSchema=shapeSchema(
-0,"assembly");var componentStepBooleanSchema=booleanSchema(0,"component");var panelLabelLimit=64;var modelCadObjectSchema=object3({id:identity,footprintId:identity,
-name:{type:"string",minLength:1,maxLength:80,pattern:"^[^\\x00-\\x1f\\x7f]+$"},kind:{enum:["box","cylinder","sphere","cone","extrusion","boolean"]},position:vector(
--1e5,1e5),rotation:vector(-360,360),size:vector(.5,1e3),topDiameterMm:number(.5,1e3),material:{enum:["aluminium","pmma","plastic"]},opacity:number(.05,1),color:{
-type:"string",pattern:"^#[0-9a-fA-F]{6}$",minLength:7,maxLength:7},labels:{type:"array",minItems:1,maxItems:panelLabelLimit,items:object3({text:{type:"string",minLength:1,
-maxLength:40,pattern:"^[^\\x00-\\x1f\\x7f]+$"},x:number(-500,500),y:number(-500,500),heightMm:number(.5,20),rotation:{enum:[0,90,180,270]}})},profile:modelCadProfileSchema,
-edgeTreatment:modelCadEdgeTreatmentSchema,finishes:finishSchema,boolean:booleanSchema(0,"assembly")},["profile","edgeTreatment","finishes","boolean","color","to\
-pDiameterMm","footprintId","labels"]);var modelCadSchema=object3({version:{const:1},objects:{type:"array",maxItems:64,items:modelCadObjectSchema}});var manufacturing_font_default=["JZ","MWRYSZR[QZRYR[ RRSQGRFSGRSRF","JZNFNJ RVFVJ","H]LM[M RRDL_ RYVJV RS_YD","H\\LZO[T[VZWYXWXUWSVRTQPPNOMNLLLJMHNGPFUFXG RRCR^",
-"F^J[ZF RMFOGPIOKMLKKJIKGMF RYZZXYVWUUVTXUZW[YZ","E_[[Z[XZUWPQNNMKMINGPFQFSGTITJSLRMLQKRJTJWKYLZN[Q[SZTYWUXRXP","MWSFQJ","KYVcUbS_R]QZPUPQQLRISGUDVC","KYNcObQ_R\
-]SZTUTQSLRIQGODNC","JZRFRK RMIRKWI ROORKUO","E_JSZS RR[RK","MWSZS[R]Q^","E_JSZS","MWRYSZR[QZRYR[","G][EI`","H\\QFSFUGVHWJXNXSWWVYUZS[Q[OZNYMWLSLNMJNHOGQF","H\\X[\
-L[ RR[RFPINKLL","H\\LHMGOFTFVGWHXJXLWOK[X[","H\\KFXFQNTNVOWPXRXWWYVZT[N[LZKY","H\\VMV[ RQELTYT","H\\WFMFLPMOONTNVOWPXRXWWYVZT[O[MZLY","H\\VFRFPGOHMKLOLWMYNZP[T[V\
-ZWYXWXRWPVOTNPNNOMPLR","H\\KFYFP[","H\\PONNMMLKLJMHNGPFTFVGWHXJXKWMVNTOPONPMQLSLWMYNZP[T[VZWYXWXSWQVPTO","H\\N[R[TZUYWVXRXJWHVGTFPFNGMHLJLOMQNRPSTSVRWQXO","MWRY\
-SZR[QZRYR[ RRNSORPQORNRP","MWSZS[R]Q^ RRNSORPQORNRP","E_ZMJSZY","E_JPZP RZVJV","E_JMZSJY","I[QYRZQ[PZQYQ[ RMGOFTFVGWIWKVMUNSORPQRQS","D_VQUPSOQOOPNQMSMUNWOXQYSY\
-UXVW RVOVWWXXXZW[U[PYMVKRJNKKMIPHTIXK[N]R^V]Y[","I[MUWU RK[RFY[","G\\SPVQWRXTXWWYVZT[L[LFSFUGVHWJWLVNUOSPLP","F[WYVZS[Q[NZLXKVJRJOKKLINGQFSFVGWH","G\\L[LFQFTGVIW\
-KXOXRWVVXTZQ[L[","H[MPTP RW[M[MFWF","HZTPMP RM[MFWF","F[VGTFQFNGLIKKJOJRKVLXNZQ[S[VZWYWRSR","G]L[LF RLPXP RX[XF","MWR[RF","JZUFUUTXRZO[M[","G\\L[LF RX[OO RXFLR",
-"HYW[M[MF","F^K[KFRUYFY[","G]L[LFX[XF","G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF","G\\L[LFTFVGWHXJXMWOVPTQLQ","G]Z]X\\VZSWQVOV RP[NZLXKTKMLINGPFTFVGXIYMYTXXVZT[P[",
-"G\\X[QQ RL[LFTFVGWHXJXMWOVPTQLQ","H\\LZO[T[VZWYXWXUWSVRTQPPNOMNLLLJMHNGPFUFXG","JZLFXF RR[RF","G]LFLWMYNZP[T[VZWYXWXF","I[KFR[YF","F^IFN[RLV[[F","H\\KFY[ RYFK[",
-"I[RQR[ RKFRQYF","H\\KFYFK[Y[","KYVbQbQDVD","KYID[_","KYNbSbSDND","LXNHREVH","JZJ]Z]","NVPESH","I\\W[WPVNTMPMNN RWZU[P[NZMXMVNTPSUSWR","H[M[MF RMNOMSMUNVOWQWWVY\
-UZS[O[MZ","HZVZT[P[NZMYLWLQMONNPMTMVN","I\\W[WF RWZU[Q[OZNYMWMQNOONQMUMWN","I[VZT[P[NZMXMPNNPMTMVNWPWRMT","MYOMWM RR[RISGUFWF","I\\WMW^V`UaSbPbNa RWZU[Q[OZNYMWMQ\
-NOONQMUMWN","H[M[MF RV[VPUNSMPMNNMO","MWR[RM RRFQGRHSGRFRH","MWRMR_QaObNb RRFQGRHSGRFRH","IZN[NF RPSV[ RVMNU","MXU[SZRXRF","D`I[IM RIOJNLMOMQNRPR[ RRPSNUMXMZN[P\
-[[","I\\NMN[ RNOONQMTMVNWPW[","H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[","H[MMMb RMNOMSMUNVOWQWWVYUZS[O[MZ","I\\WMWb RWZU[Q[OZNYMWMQNOONQMUMWN","KXP[PM RPQQORNTMVM",
-"J[NZP[T[VZWXWWVUTTQTOSNQNPONQMTMVN","MYOMWM RRFRXSZU[W[","H[VMV[ RMMMXNZP[S[UZVY","JZMMR[WM","G]JMN[RQV[ZM","IZL[WM RLMW[","JZMMR[ RWMR[P`OaMb","IZLMWML[W[","K\
-YVcUcSbR`RVQTOSQRRPRFSDUCVC","H\\RbRD","KYNcOcQbR`RVSTUSSRRPRFQDOCNC","KZMSNRPQTSVRWQ","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[",
-"F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY\
-[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[\
-KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","JZ","MWROQNRMSNRORM RRUSaRbQaRURb","HZVZT[P[NZMYLWLQMONNPMT\
-MVN RRJR^","H[LMTM RL[W[ RO[OIPGRFUFWG","H]LYOV RLLOO RVVYY RVOYL RVVTWQWOVNTNQOOQNTNVOWQWTVV","F^JTZT RJMZM RRQR[ RKFRQYF","MWRbRW RRFRQ","I[N]P^S^U]V[UYOSNQNP\
-ONQM RVGTFQFOGNIOKUQVSVTUVSW","LXNFOGNHMGNFNH RVFWGVHUGVFVH","@dVKTJPJNKLMKOKSLUNWPXTXVW RRCMDHGELDQEVH[M^R_W^\\[_V`Q_L\\GWDRC","KZOEQDSDUEVGVN RVMTNQNOMNKOIQHV\
-H","H\\RMLSRY RXWTSXO","E_JQZQZV","RR","@dWXRR RNXNJTJVKWMWOVQTRNR RRCMDHGELDQEVH[M^R_W^\\[_V`Q_L\\GWDRC","LXMGWG","JZRFPGOIPKRLTKUITGRF","E_JOZO RRWRG RZ[J[","\
-JZNAP@S@UAVCVEUGNNVN","JZN@V@RESEUFVHVKUMSNPNNM","NVTEQH","H^MMMb RWXXZZ[ RMXNZP[T[VZWXWM","F]VMV[ ROMOXNZL[ RZMMMKNJP","JZRRQSRTSSRRRT","MWR\\T]U_TaRbOb","JZVN\
-NN RNCPBR@RN","KYQNOMNKNGOEQDSDUEVGVKUMSNQN","H\\RMXSRY RLWPSLO","G]KQYQ RVNNN RNCPBR@RN RUYUa RQSN]W]","G]KQYQ RVNNN RNCPBR@RN RNTPSSSUTVVVXUZNaVa","G]KQYQ RN@\
-V@RESEUFVHVKUMSNPNNM RUYUa RQSN]W]","I[SORNSMTNSOSM RWaUbPbNaM_M]N[OZQYRXSVSU","I[MUWU RK[RFY[ RP>SA","I[MUWU RK[RFY[ RT>QA","I[MUWU RK[RFY[ RNAR>VA","I[MUWU RK\
-[RFY[ RMAN@P?TAV@W?","I[MUWU RK[RFY[ RN?O@NAM@N?NA RV?W@VAU@V?VA","I[MUWU RK[RFY[ RRFPEOCPAR@TAUCTERF","F`JURU RRPYP RH[OF\\F RRFR[\\[","F[WYVZS[Q[NZLXKVJRJOKKL\
-INGQFSFVGWH RR\\T]U_TaRbOb","H[MPTP RW[M[MFWF RP>SA","H[MPTP RW[M[MFWF RT>QA","H[MPTP RW[M[MFWF RNAR>VA","H[MPTP RW[M[MFWF RN?O@NAM@N?NA RV?W@VAU@V?VA","MWR[RF \
-RP>SA","MWR[RF RT>QA","MWR[RF RNAR>VA","MWR[RF RN?O@NAM@N?NA RV?W@VAU@V?VA","G\\L[LFQFTGVIWKXOXRWVVXTZQ[L[ RIPQP","G]L[LFX[XF RMAN@P?TAV@W?","G]PFTFVGXIYMYTXXVZ\
-T[P[NZLXKTKMLINGPF RP>SA","G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RT>QA","G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RNAR>VA","G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RMAN\
-@P?TAV@W?","G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RN?O@NAM@N?NA RV?W@VAU@V?VA","E_LMXY RXMLY","G]ZFJ[ RP[NZLXKTKMLINGPFTFVGXIYMYTXXVZT[P[","G]LFLWMYNZP[T[VZWYXWX\
-F RP>SA","G]LFLWMYNZP[T[VZWYXWXF RT>QA","G]LFLWMYNZP[T[VZWYXWXF RNAR>VA","G]LFLWMYNZP[T[VZWYXWXF RN?O@NAM@N?NA RV?W@VAU@V?VA","I[RQR[ RKFRQYF RT>QA","G\\LFL[ RLK\
-TKVLWMXOXRWTVUTVLV","F]K[KJLHMGOFRFTGUHVJVMSMQNPPPQQSSTVTXUYWYXXZV[R[PZ","I\\W[WPVNTMPMNN RWZU[P[NZMXMVNTPSUSWR RPESH","I\\W[WPVNTMPMNN RWZU[P[NZMXMVNTPSUSWR RTE\
-QH","I\\W[WPVNTMPMNN RWZU[P[NZMXMVNTPSUSWR RNHREVH","I\\W[WPVNTMPMNN RWZU[P[NZMXMVNTPSUSWR RMHNGPFTHVGWF","I\\W[WPVNTMPMNN RWZU[P[NZMXMVNTPSUSWR RNFOGNHMGNFNH RV\
-FWGVHUGVFVH","I\\W[WPVNTMPMNN RWZU[P[NZMXMVNTPSUSWR RRHPGOEPCRBTCUETGRH","D`INKMOMQNRP R[ZY[U[SZRXRPSNUMYM[N\\P\\RRSKSITHVHXIZK[O[QZRX","HZVZT[P[NZMYLWLQMONNPMT\
-MVN RR\\T]U_TaRbOb","I[VZT[P[NZMXMPNNPMTMVNWPWRMT RPESH","I[VZT[P[NZMXMPNNPMTMVNWPWRMT RTEQH","I[VZT[P[NZMXMPNNPMTMVNWPWRMT RNHREVH","I[VZT[P[NZMXMPNNPMTMVNWPWR\
-MT RNFOGNHMGNFNH RVFWGVHUGVFVH","MWR[RM RPESH","MWR[RM RTEQH","LXNHREVH RR[RM","LXNFOGNHMGNFNH RVFWGVHUGVFVH RR[RM","I\\SCQI RWNUMQMONNOMQMXNZP[T[VZWXWLVITGRFNE",
-"I\\NMN[ RNOONQMTMVNWPW[ RMHNGPFTHVGWF","H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ RPESH","H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ RTEQH","H[P[NZMYLWLQMONNPMSMUNVOWQWWV\
-YUZS[P[ RNHREVH","H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ RMHNGPFTHVGWF","H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ RNFOGNHMGNFNH RVFWGVHUGVFVH","E_ZSJS RRXSYRZQYRXRZ R\
-RLSMRNQMRLRN","H[XMK[ RP[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[","H[VMV[ RMMMXNZP[S[UZVY RPESH","H[VMV[ RMMMXNZP[S[UZVY RTEQH","H[VMV[ RMMMXNZP[S[UZVY RNHREVH","H[VMV\
-[ RMMMXNZP[S[UZVY RNFOGNHMGNFNH RVFWGVHUGVFVH","JZMMR[ RWMR[P`OaMb RTEQH","H[MFMb RMNOMSMUNVOWQWWVYUZS[O[MZ","JZMMR[ RWMR[P`OaMb RNFOGNHMGNFNH RVFWGVHUGVFVH","I\
-[MUWU RK[RFY[ RM@W@","I\\W[WPVNTMPMNN RWZU[P[NZMXMVNTPSUSWR RMGWG","I[MUWU RK[RFY[ RN>O@QASAU@V>","I\\W[WPVNTMPMNN RWZU[P[NZMXMVNTPSUSWR RNEOGQHSHUGVE","I[MUWU \
-RK[RFY[W]V_WaYb[b","I\\W[WPVNTMPMNN RWZU[P[NZMXMVNTPSUSWR RW[U]T_UaWbYb","F[WYVZS[Q[NZLXKVJRJOKKLINGQFSFVGWH RT>QA","HZVZT[P[NZMYLWLQMONNPMTMVN RTEQH","F[WYVZS[\
-Q[NZLXKVJRJOKKLINGQFSFVGWH RNAR>VA","HZVZT[P[NZMYLWLQMONNPMTMVN RNHREVH","F[WYVZS[Q[NZLXKVJRJOKKLINGQFSFVGWH RR?Q@RAS@R?RA","HZVZT[P[NZMYLWLQMONNPMTMVN RRFQGRHS\
-GRFRH","F[WYVZS[Q[NZLXKVJRJOKKLINGQFSFVGWH RN>RAV>","HZVZT[P[NZMYLWLQMONNPMTMVN RNERHVE","G\\L[LFQFTGVIWKXOXRWVVXTZQ[L[ RN>RAV>","IfW[WF RWZU[Q[OZNYMWMQNOONQMUM\
-WN RbF`J","G\\L[LFQFTGVIWKXOXRWVVXTZQ[L[ RIPQP","I\\W[WF RWZU[Q[OZNYMWMQNOONQMUMWN RRHZH","H[MPTP RW[M[MFWF RM@W@","I[VZT[P[NZMXMPNNPMTMVNWPWRMT RMGWG","H[MPTP \
-RW[M[MFWF RN>O@QASAU@V>","I[VZT[P[NZMXMPNNPMTMVNWPWRMT RNEOGQHSHUGVE","H[MPTP RW[M[MFWF RR?Q@RAS@R?RA","I[VZT[P[NZMXMPNNPMTMVNWPWRMT RRFQGRHSGRFRH","H[MPTP RW[M\
-[MFWF RR[P]O_PaRbTb","I[VZT[P[NZMXMPNNPMTMVNWPWRMT RR[P]O_PaRbTb","H[MPTP RW[M[MFWF RN>RAV>","I[VZT[P[NZMXMPNNPMTMVNWPWRMT RNERHVE","F[VGTFQFNGLIKKJOJRKVLXNZQ[S\
-[VZWYWRSR RNAR>VA","I\\WMW^V`UaSbPbNa RWZU[Q[OZNYMWMQNOONQMUMWN RNHREVH","F[VGTFQFNGLIKKJOJRKVLXNZQ[S[VZWYWRSR RN>O@QASAU@V>","I\\WMW^V`UaSbPbNa RWZU[Q[OZNYMWMQN\
-OONQMUMWN RNEOGQHSHUGVE","F[VGTFQFNGLIKKJOJRKVLXNZQ[S[VZWYWRSR RR?Q@RAS@R?RA","I\\WMW^V`UaSbPbNa RWZU[Q[OZNYMWMQNOONQMUMWN RRFQGRHSGRFRH","F[VGTFQFNGLIKKJOJRKVL\
-XNZQ[S[VZWYWRSR RR\\T]U_TaRbOb","I\\WMW^V`UaSbPbNa RWZU[Q[OZNYMWMQNOONQMUMWN RRGPFODPBRAUA","G]L[LF RLPXP RX[XF RNAR>VA","H[M[MF RV[VPUNSMPMNNMO RIAM>QA","G]IJ[\
-J RL[LF RLPXP RX[XF","H[M[MF RV[VPUNSMPMNNMO RJHRH","MWR[RF RMAN@P?TAV@W?","MWR[RM RMHNGPFTHVGWF","MWR[RF RM@W@","MWR[RM RMGWG","MWR[RF RN>O@QASAU@V>","MWR[RM R\
-NEOGQHSHUGVE","MWR[RF RR[P]O_PaRbTb","MWR[RM RR[P]O_PaRbTb","MWR[RF RR?Q@RAS@R?RA","MWR[RM","MgR[RF RbFbUaX_Z\\[Z[","MaR[RM RRFQGRHSGRFRH R\\M\\_[aYbXb R\\F[G\\H]G\\\
-F\\H","JZUFUUTXRZO[M[ RQAU>YA","MWRMR_QaObNb RNHREVH","G\\L[LF RX[OO RXFLR RR\\T]U_TaRbOb","IZN[NF RPSV[ RVMNU RR\\T]U_TaRbOb","IZNMN[ RPSV[ RVMNU","HYW[M[MF RO\
->LA","MXU[SZRXRF RTEQH","HYW[M[MF RR\\T]U_TaRbOb","MXU[SZRXRF RR\\T]U_TaRbOb","HYW[M[MF RVHSK","M^U[SZRXRF RZFXJ","HYW[M[MF RUNTOUPVOUNUP","M\\U[SZRXRF RYOZPYQXP\
-YOYQ","HYW[M[MF RJQPM","MXU[SZRXRF ROQUM","G]L[LFX[XF RT>QA","I\\NMN[ RNOONQMTMVNWPW[ RTEQH","G]L[LFX[XF RR\\T]U_TaRbOb","I\\NMN[ RNOONQMTMVNWPW[ RR\\T]U_TaRbOb",
-"G]L[LFX[XF RN>RAV>","I\\NMN[ RNOONQMTMVNWPW[ RNERHVE","MjSFQJ R\\M\\[ R\\O]N_MbMdNePe[","G]LFL[ RLINGPFTFVGWHXJX^W`VaTbQb","I\\NMN[ RNOONQMTMVNWPW_VaTbRb","G]P\
-FTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RM@W@","H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ RMGWG","G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RN>O@QASAU@V>","H[P[NZMYLWLQMONNPMSM\
-UNVOWQWWVYUZS[P[ RNEOGQHSHUGVE","G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RQ>NA RX>UA","H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ RQENH RXEUH","E`RPYP RRFR[ R\\FNFLGJIIMI\
-TJXLZN[\\[","C`[ZY[U[SZRXRPSNUMYM[N\\P\\RRT RRQQOPNNMKMINHOGQGWHYIZK[N[PZQYRW","G\\X[QQ RL[LFTFVGWHXJXMWOVPTQLQ RT>QA","KXP[PM RPQQORNTMVM RTEQH","G\\X[QQ RL[LFT\
-FVGWHXJXMWOVPTQLQ RR\\T]U_TaRbOb","KXP[PM RPQQORNTMVM RR\\T]U_TaRbOb","G\\X[QQ RL[LFTFVGWHXJXMWOVPTQLQ RN>RAV>","KXP[PM RPQQORNTMVM RNERHVE","H\\LZO[T[VZWYXWXUWS\
-VRTQPPNOMNLLLJMHNGPFUFXG RT>QA","J[NZP[T[VZWXWWVUTTQTOSNQNPONQMTMVN RTEQH","H\\LZO[T[VZWYXWXUWSVRTQPPNOMNLLLJMHNGPFUFXG RNAR>VA","J[NZP[T[VZWXWWVUTTQTOSNQNPONQM\
-TMVN RNHREVH","H\\LZO[T[VZWYXWXUWSVRTQPPNOMNLLLJMHNGPFUFXG RR\\T]U_TaRbOb","J[NZP[T[VZWXWWVUTTQTOSNQNPONQMTMVN RR\\T]U_TaRbOb","H\\LZO[T[VZWYXWXUWSVRTQPPNOMNLLLJ\
-MHNGPFUFXG RN>RAV>","J[NZP[T[VZWXWWVUTTQTOSNQNPONQMTMVN RNERHVE","JZLFXF RR[RF RR\\T]U_TaRbOb","MYOMWM RRFRXSZU[W[ RR\\T]U_TaRbOb","JZLFXF RR[RF RN>RAV>","M[OMW\
-M RYFXI RRFRXSZU[W[","JZLFXF RR[RF RNQVQ","MYOMWM RRFRXSZU[W[ ROSUS","G]LFLWMYNZP[T[VZWYXWXF RMAN@P?TAV@W?","H[VMV[ RMMMXNZP[S[UZVY RMHNGPFTHVGWF","G]LFLWMYNZP[\
-T[VZWYXWXF RM@W@","H[VMV[ RMMMXNZP[S[UZVY RMGWG","G]LFLWMYNZP[T[VZWYXWXF RN>O@QASAU@V>","H[VMV[ RMMMXNZP[S[UZVY RNEOGQHSHUGVE","G]LFLWMYNZP[T[VZWYXWXF RRAP@O>P<\
-R;T<U>T@RA","H[VMV[ RMMMXNZP[S[UZVY RRHPGOEPCRBTCUETGRH","G]LFLWMYNZP[T[VZWYXWXF RQ>NA RX>UA","H[VMV[ RMMMXNZP[S[UZVY RQENH RXEUH","G]LFLWMYNZP[T[VZWYXWXF RR[P]\
-O_PaRbTb","H[VMV[ RMMMXNZP[S[UZVY RV[T]S_TaVbXb","F^IFN[RLV[[F RNAR>VA","G]JMN[RQV[ZM RNHREVH","I[RQR[ RKFRQYF RNAR>VA","JZMMR[ RWMR[P`OaMb RNHREVH","JZLFXF RR[\
-RF RN?O@NAM@N?NA RV?W@VAU@V?VA","H\\KFYFK[Y[ RT>QA","IZLMWML[W[ RTEQH","H\\KFYFK[Y[ RR?Q@RAS@R?RA","IZLMWML[W[ RRFQGRHSGRFRH","H\\KFYFK[Y[ RN>RAV>","IZLMWML[W[ \
-RNERHVE","MYR[RISGUFWF","H[M[MF RMNOMSMUNVOWQWWVYUZS[O[MZ RJHRH","C\\LFL[T[VZWYXWXTWRVQSPLP RFKFIGGIFSFUGVHWJWLVNUOSP","G\\VFLFL[R[UZWXXVXSWQUORNLN","H[WFMFM[ R\
-MNOMSMUNVOWQWWVYUZS[O[MZ","H]MFM[S[VZXXYVYSXQVOSNMN","IZNMN[S[UZVXVUUSSRNR","I^MHNGQFSFVGXIYKZOZRYVXXVZS[Q[NZMY","F[WYVZS[Q[NZLXKVJRJOKKLINGQFSFVGWH RMHKGJEKCLB",
-"HZVZT[P[NZMYLWLQMONNPMTMVN RTMTIUGWFYF","G\\L[LFQFTGVIWKXOXRWVVXTZQ[L[ RIPQP","C\\FKFIGGIFQFTGVIWKXOXRWVVXTZQ[L[LF","H]NFXFX[R[OZMXLVLSMQOORNXN","I\\MFWFW[ RWNU\
-MQMONNOMQMWNYOZQ[U[WZ","I\\Q[T[VZWYXWXQWOVNTMQMONNOMQMWNYOZQ[T\\V]W_VaTbPbNa","I\\WPPP RM[W[WFMF","F^MHNGQFSFVGXIYKZOZRYVXXVZS[Q[NZLXKVJRZP","G[PPTP RWGUFPFNGMH\
-LJLLMNNOPPMQLRKTKWLYMZO[U[WZ","HZTPMP RM[MFWF RM[M_LaJbHb","MYOMWM RR[RISGUFWF RR[R_QaObMb","F[VGTFQFNGLIKKJOJRKVLXNZQ[S[VZWYWRSR RMHKGJEKCLB","I[KFU[U_TaRbPaO_\
-O[YF","D`I[IF RIOJNLMOMQNRPRXSZU[X[ZZ[Y\\W\\P[NZM","MZRFRWSYTZV[X[","MWR[RF RNPVP","G_L[LF RX[OO RLRWGYF[G\\I\\K","IZNMN[ RPSV[ RVMNU RNMNIOGQFSF","MXU[SZRXRF R\
-NOVO","JZRMM[ RMFOFPGRMW[ RNLTH","Ca\\F\\[ R\\XZZX[V[TZSYRWRF RRWQYPZN[L[JZIYHWHF","G]L[LFX[XF RL[L_KaIbGb","I\\NMN[ RNOONQMTMVNWPWb","G]KPYP RPFTFVGXIYMYTXXVZT\
-[P[NZLXKTKMLINGPF","G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RVGXFYDXBWA","H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ RUNWMXKWIVH","DaSGQFMFKGIIHMHTIXKZM[Q[SZUXVTVMUISGUF\
-YF[G\\I\\b","E^RNPMMMKNJOIQIWJYKZM[P[RZSYTWTQSORNTMVMXNYPYb","C\\LFL[ RFKFIGGIFTFVGWHXJXMWOVPTQLQ","H[MMMb RMNOMSMUNVOWQWWVYUZS[O[MZ RRMRISGUFWF","G\\LFL[ RQVXb \
-RLKTKVLWMXOXRWTVUTVLV","H\\XZU[P[NZMYLWLUMSNRPQTPVOWNXLXJWHVGTFOFLG","IZVZT[P[NZMXMWNUPTSTUSVQVPUNSMPMNN","H[W[L[SPLFWF","JYWbUbSaR_RIQGOFMGLIMKOLQKRI","MYOMWM \
-RRFRXSZU[W[W_VaTbRb","HZR[RF RKKKILGNFXF","MYOMWM RWFUFSGRIRXSZU[W[","JZLFXF RR[RF RR[R_SaUbWb","G]LFLWMYNZP[T[VZWYXWXFZE[CZAY@","H[VMV[ RMMMXNZP[S[UZVY RVMXLYJ\
-XHWG","F^ZFUFUJWKYMZPZUYXWZT[P[MZKXJUJPKMMKOJOFJF","G]LFLWMYNZP[T[VZXXYVYIXGWF","I`RQR[ RKFRQXGZF\\G]I]K","J^MMR[ RMbOaP`R[VNXMZN[P[R","H\\KFYFK[Y[ RNPVP","IZLM\
-WML[W[ RNTVT","H\\KFXFQNTNVOWPXRXWWYVZT[N[LZKY","H\\YFLFSNPNNOMPLRLWMYNZP[V[XZYY","JZWMNMUVRVPWOXNZN^O`PaRbUbWa","JZMMVMOTSTUUVWVXUZS[Q[O\\N^N_OaQbVb","H\\LHMGOF\
-TFVGWHXJXLWOK[X[ RNSVS","H\\WFMFLPMOONTNVOWPXRXWWYVZT[O[MZLY","JZVMOMNSPRSRUSVUVXUZS[P[NZ","J^MZP[T[WZYXZVZSYQWOTNPNPF RLITI","H[MMMb RMONNPMTMVNWPWSVUM^","MWRF\
-Rb","JZOFOb RUFUb","MWRFRb ROWUW ROQUQ","MWRYSZR[QZRYR[ RRSQGRFSGRSRF","GpL[LFQFTGVIWKXOXRWVVXTZQ[L[ R_FmF_[m[ Rb>fAj>","GmL[LFQFTGVIWKXOXRWVVXTZQ[L[ R_MjM_[j[ \
-RaEeHiE","ImW[WF RWZU[Q[OZNYMWMQNOONQMUMWN R_MjM_[j[ RaEeHiE","HiW[M[MF RdFdUcXaZ^[\\[","HcW[M[MF R^M^_]a[bZb R^F]G^H_G^F^H","MbU[SZRXRF R]M]_\\aZbYb R]F\\G]H^G]F\
-]H","GmL[LFX[XF RhFhUgXeZb[`[","GgL[LFX[XF RbMb_aa_b^b RbFaGbHcGbFbH","IfNMN[ RNOONQMTMVNWPW[ RaMa_`a^b]b RaF`GaHbGaFaH","I[MUWU RK[RFY[ RN>RAV>","I\\W[WPVNTMPMN\
-N RWZU[P[NZMXMVNTPSUSWR RNERHVE","MWR[RF RN>RAV>","MWR[RM RNERHVE","G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RN>RAV>","H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ RNERHVE",
-"G]LFLWMYNZP[T[VZWYXWXF RN>RAV>","H[VMV[ RMMMXNZP[S[UZVY RNERHVE","G]LFLWMYNZP[T[VZWYXWXF RN?O@NAM@N?NA RV?W@VAU@V?VA RM;W;","H[VMV[ RMMMXNZP[S[UZVY RNFOGNHMGNF\
-NH RVFWGVHUGVFVH RM@W@","G]LFLWMYNZP[T[VZWYXWXF RN?O@NAM@N?NA RV?W@VAU@V?VA RT9Q<","H[VMV[ RMMMXNZP[S[UZVY RNFOGNHMGNFNH RVFWGVHUGVFVH RT>QA","G]LFLWMYNZP[T[VZW\
-YXWXF RN?O@NAM@N?NA RV?W@VAU@V?VA RN9R<V9","H[VMV[ RMMMXNZP[S[UZVY RNFOGNHMGNFNH RVFWGVHUGVFVH RN>RAV>","G]LFLWMYNZP[T[VZWYXWXF RN?O@NAM@N?NA RV?W@VAU@V?VA RP9S\
-<","H[VMV[ RMMMXNZP[S[UZVY RNFOGNHMGNFNH RVFWGVHUGVFVH RP>SA","I[NNPMTMVNWPWXVZT[P[NZMXMVWT","I[MUWU RK[RFY[ RN?O@NAM@N?NA RV?W@VAU@V?VA RM;W;","I\\W[WPVNTMPMNN \
-RWZU[P[NZMXMVNTPSUSWR RNFOGNHMGNFNH RVFWGVHUGVFVH RM@W@","I[MUWU RK[RFY[ RR?Q@RAS@R?RA RM;W;","I\\W[WPVNTMPMNN RWZU[P[NZMXMVNTPSUSWR RRFQGRHSGRFRH RM@W@","F`JUR\
-U RRPYP RH[OF\\F RRFR[\\[ RO@Y@","D`INKMOMQNRP R[ZY[U[SZRXRPSNUMYM[N\\P\\RRSKSITHVHXIZK[O[QZRX RMGWG","F[VGTFQFNGLIKKJOJRKVLXNZQ[S[VZWYWRSR RSV[V","I\\WMW^V`UaSb\
-PbNa RWZU[Q[OZNYMWMQNOONQMUMWN RS^[^","F[VGTFQFNGLIKKJOJRKVLXNZQ[S[VZWYWRSR RN>RAV>","I\\WMW^V`UaSbPbNa RWZU[Q[OZNYMWMQNOONQMUMWN RNERHVE","G\\L[LF RX[OO RXFLR R\
-N>RAV>","IZN[NF RPSV[ RVMNU RJANDRA","G]R[P]O_PaRbTb RPFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF","H[R[P]O_PaRbTb RP[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[","G]R[P]O_PaRbTb R\
-PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RM@W@","H[R[P]O_PaRbTb RP[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ RMGWG","H\\KFXFQNTNVOWPXRXWWYVZT[N[LZKY RN>RAV>","JZMMVMOVRVTWUXVZ\
-V^U`TaRbObMa RNERHVE","MWRMR_QaObNb RNERHVE","GpL[LFQFTGVIWKXOXRWVVXTZQ[L[ R_FmF_[m[","GmL[LFQFTGVIWKXOXRWVVXTZQ[L[ R_MjM_[j[","ImW[WF RWZU[Q[OZNYMWMQNOONQMUMWN\
- R_MjM_[j[","F[VGTFQFNGLIKKJOJRKVLXNZQ[S[VZWYWRSR RT>QA","I\\WMW^V`UaSbPbNa RWZU[Q[OZNYMWMQNOONQMUMWN RTEQH","CaH[HF RHPTP RTFTXUZW[Z[\\Z]X]M","G\\LFLb RLINGPFTF\
-VGWHXJXOWRUUL^","G]L[LFX[XF RP>SA","I\\NMN[ RNOONQMTMVNWPW[ RPESH","I[MUWU RK[RFY[ RZ9X< RR;P<O>P@RAT@U>T<R;","I\\W[WPVNTMPMNN RWZU[P[NZMXMVNTPSUSWR RZ@XC RRBPCO\
-EPGRHTGUETCRB","F`JURU RRPYP RH[OF\\F RRFR[\\[ RV>SA","D`INKMOMQNRP R[ZY[U[SZRXRPSNUMYM[N\\P\\RRSKSITHVHXIZK[O[QZRX RTEQH","G]ZFJ[ RP[NZLXKTKMLINGPFTFVGXIYMYTXX\
-VZT[P[ RT>QA","H[XMK[ RP[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ RTEQH","I[MUWU RK[RFY[ ROAL> RVAS>","I\\W[WPVNTMPMNN RWZU[P[NZMXMVNTPSUSWR ROHLE RVHSE","I[MUWU RK[RFY\
-[ RNAO?Q>S>U?VA","I\\W[WPVNTMPMNN RWZU[P[NZMXMVNTPSUSWR RNHOFQESEUFVH","H[MPTP RW[M[MFWF ROAL> RVAS>","I[VZT[P[NZMXMPNNPMTMVNWPWRMT ROHLE RVHSE","H[MPTP RW[M[MF\
-WF RNAO?Q>S>U?VA","I[VZT[P[NZMXMPNNPMTMVNWPWRMT RNHOFQESEUFVH","MWR[RF ROAL> RVAS>","MWR[RM ROHLE RVHSE","MWR[RF RNAO?Q>S>U?VA","MWR[RM RNHOFQESEUFVH","G]PFTFVG\
-XIYMYTXXVZT[P[NZLXKTKMLINGPF ROAL> RVAS>","H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ ROHLE RVHSE","G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RNAO?Q>S>U?VA","H[P[NZMYLWLQM\
-ONNPMSMUNVOWQWWVYUZS[P[ RNHOFQESEUFVH","G\\X[QQ RL[LFTFVGWHXJXMWOVPTQLQ ROAL> RVAS>","KXP[PM RPQQORNTMVM RPHME RWHTE","G\\X[QQ RL[LFTFVGWHXJXMWOVPTQLQ RNAO?Q>S>U\
-?VA","KXP[PM RPQQORNTMVM ROHPFRETEVFWH","G]LFLWMYNZP[T[VZWYXWXF ROAL> RVAS>","H[VMV[ RMMMXNZP[S[UZVY ROHLE RVHSE","G]LFLWMYNZP[T[VZWYXWXF RNAO?Q>S>U?VA","H[VMV[\
- RMMMXNZP[S[UZVY RNHOFQESEUFVH","H\\LZO[T[VZWYXWXUWSVRTQPPNOMNLLLJMHNGPFUFXG RS`SaRcQd","J[NZP[T[VZWXWWVUTTQTOSNQNPONQMTMVN RS`SaRcQd","JZLFXF RR[RF RS`SaRcQd",
-"MYOMWM RRFRXSZU[W[ RU`UaTcSd","I]VRXTYVY[X]V_T`Lb RLHMGOFUFWGXHYJYNXPVRTSNU","J[UWVXWZW]V_U`SaMb RMNOMSMUNVOWQWTVVUWSXOY","G]L[LF RLPXP RX[XF RN>RAV>","H[M[MF \
-RV[VPUNSMPMNNMO RI>MAQ>","G]L[LFX[XF RX[Xb","IbWFWXXZZ[\\[^Z_X^V\\UZVV^ RWNUMQMONNOMQMWNYOZQ[T[VZWX","G]NFLGKIKKLMMNOO RVFXGYIYKXMWNUO ROOUOWPXQYSYWXYWZU[O[MZLY\
-KWKSLQMPOO","J[MJMMNORQVOWMWJ RPQTQVRWTWXVZT[P[NZMXMTNRPQ","H\\KFYFK[Y[Y_XaVbTb","IZLMWML[W[W_VaTbRb","I[MUWU RK[RFY[ RR?Q@RAS@R?RA","I\\W[WPVNTMPMNN RWZU[P[NZMX\
-MVNTPSUSWR RRFQGRHSGRFRH","H[MPTP RW[M[MFWF RR\\T]U_TaRbOb","I[VZT[P[NZMXMPNNPMTMVNWPWRMT RR\\T]U_TaRbOb","G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RN?O@NAM@N?NA RV\
-?W@VAU@V?VA RM;W;","H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ RNFOGNHMGNFNH RVFWGVHUGVFVH RM@W@","G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RMAN@P?TAV@W? RM;W;","H[P[NZMY\
-LWLQMONNPMSMUNVOWQWWVYUZS[P[ RMHNGPFTHVGWF RM@W@","G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RR?Q@RAS@R?RA","H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ RRFQGRHSGRFRH","G]P\
-FTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RR?Q@RAS@R?RA RM;W;","H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ RRFQGRHSGRFRH RM@W@","I[RQR[ RKFRQYF RM@W@","JZMMR[ RWMR[P`OaMb RMG\
-WG","M]RFRXSZU[W[YZZXYVWUUVQ^","IbNMN[ RNOONQMTMVNWPWXXZZ[\\[^Z_X^V\\UZVV^","M]OMWM RRFRXSZU[W[YZZXYVWUUVQ^","MWRMR_QaObNb","D`R[RF RRZP[L[JZIYHWHQIOJNLMPMRNTMX\
-MZN[O\\Q\\W[YZZX[T[RZ","D`RMRb RRZP[L[JZIYHWHQIOJNLMPMRNTMXMZN[O\\Q\\W[YZZX[T[RZ","I[MUWU RK[RFY[ RXCL`","F[WYVZS[Q[NZLXKVJRJOKKLINGQFSFVGWH RXCL`","HZVZT[P[NZM\
-YLWLQMONNPMTMVN RWHM`","HYW[M[MF RIOQO","JZLFXF RR[RF RXCL`","J[P[R^T_W_ RNZP[T[VZWXWWVUTTQTOSNQNPONQMTMVN","IZLMWML[N[P\\R^T_W_","J^MGPFTFWGYIZKZNYPWRTSPSP[","\
-J^NNPMTMVNWOXQXSWUVVTWPWP[","G\\SPVQWRXTXWWYVZT[L[LFSFUGVHWJWLVNUOSPLP RIUOU","G]IM[M RLFLWMYNZP[T[VZWYXWXF","I[Y[RFK[","H[MPTP RW[M[MFWF RXCL`","I[VZT[P[NZMXMP\
-NNPMTMVNWPWRMT RWHM`","JZUFUUTXRZO[M[ RQPYP","MWRMR_QaObNb ROTUT RRFQGRHSGRFRH","G]XFX^Y`Za\\b^b RXIVGTFPFNGLIKMKTLXNZP[T[VZXX","I\\WMW^X`Ya[b]b RWZU[Q[OZNYMWMQN\
-OONQMUMWN","G\\X[QQ RL[LFTFVGWHXJXMWOVPTQLQ RIQOQ","KXP[PM RPQQORNTMVM RMTUT","I[KIYI RRQR[ RKFRQYF","JZLQXQ RMMR[ RWMR[P`OaMb","H[MMMXNZP[T[VZ RMNOMTMVNWPWRVTT\
-UOUMV","H]YMVWUYTZR[P[NZMYLVLRMONNPMRMTNUOVQWXXZZ[","G\\K[NQOOPNRMTMVNWOXRXVWYVZT[R[PZOYNWMPLNJM","H[RFPFNGMIM[ RMNOMSMUNVOWQWWVYUZS[O[MZ","J\\NNPMTMVNWOXQXWWYVZ\
-T[P[NZ","HZVNTMPMNNMOLQLWMYNZP[S[UZVXUVSUQVM^","I\\W[WF RWZU[Q[OZNYMWMQNOONQMUMWN RW[W_XaZb\\b","I\\\\FZFXGWIW[ RWZU[Q[OZNYMWMQNOONQMUMWN","I[NZP[T[VZWXWPVNTMPM\
-NNMPMRWT","I[NNPMTMVNWPWXVZT[P[NZMXMVWT","IbNNPMTMVNWPWXVZT[P[NZMXMV\\S\\U]W_X`X","IZPTNUMWMXNZP[T[VZ RRTPTNSMQMPNNPMTMVN","J[TTVSWQWPVNTMPMNN RRTTTVUWWWXVZT[P[\
-NZ","JaRTTTVUWWWXVZT[P[NZ RNNPMTMVNWPWQVSTT[S[U\\W^X_X","H[TTVSWQWPVNTMPMNNMOLRLVMYNZP[T[VZWXWWVUTTRT","MWRMR_QaObNb ROTUT","I\\WMW^V`UaSbPbNa RWZU[Q[OZNYMWMQNOO\
-NQMUMWN RWMWIXGZF\\F","I\\WYVZT[P[NZMXMQNOONQMWMW^V`UaSbMb","HZUNSMPMNNMOLQLWMYNZP[T[VZVUSU","JZMMU[U_TaRbPaO_O[WM","JZMMTVUXTZR[PZOXPVWM","I\\WMWb RNMNXOZQ[T[VZ\
-WY","H[RFPFNGMIM[ RV[VPUNSMPMNNMO","H[RFPFNGMIM[ RV[VPUNSMPMNNMO RV[V_UaSbQb","MWR[RM ROTUT RRFQGRHSGRFRH","MXRMRXSZU[","MWR[RM RU[O[ RUMOM","MXU[SZRXRF RMONNPM\
-TOVNWM","IYU[SZRXRF RRQQOONMOLQMSOTWT","MXRFR_SaUbWb","GZLFLXMZO[ RLMVMOVRVTWUXVZV^U`TaRbObMa","D`[M[[ R[YZZX[U[SZRXRM RRXQZO[L[JZIXIM","D`[M[[ R[YZZX[U[SZRXRM \
-RRXQZO[L[JZIXIM R[[[b","D`I[IM RIOJNLMOMQNRPR[ RRPSNUMXMZN[P[[[_ZaXbVb","I\\NMN[ RNOONQMTMVNWPW[ RN[N_MaKbIb","I\\NMN[ RNOONQMTMVNWPW[W_XaZb\\b","H[M[MMV[VM","H\
-[LTWT RP[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[","E]RTXT RRMR[ RZMMMKNJOIQIWJYKZM[Z[","G]RTRXSZU[V[XZYXYQXOWNUMOMMNLOKQKXLZN[O[QZRX","G]RFRb RPMTMVNXPYRYVXXVZT[P[NZLX\
-KVKRLPNNPM","LYTMT[ RTWSYRZP[N[","LYTMT[ RTWSYRZP[N[ RTMTF","LYTMT[ RTWSYRZP[N[ RT[T_UaWbYb","KXP[PM RPQQORNTMVM RP[Pb","KXP[PM RPQQORNTMVM RP[P_QaSbUb","KXM[S[\
- RVMTMRNQOPRP[","LYW[Q[ RNMPMRNSOTRT[","I[RUW[ RN[NMTMVNWPWRVTTUNU","I[RSWM RNMN[T[VZWXWVVTTSNS","J[NZP[T[VZWXWWVUTTQTOSNQNPONQMTMVN RN[N_OaQbSb","KYWFUFSGRIR_Q\
-aObMb","MWRMR_QaObNb ROTUT RRMRISGUFWF","KYMFOFQGRIRXSZU[W[","KYWFUFSGRIR_QaObMaL_M]O\\V\\","KWU[M[ RRbRPQNOMMM","MYOMWM RRFR_SaUbWb","H[JRYR RVMV[ RMMMXNZP[S[U\
-ZVY","I\\XMUMUPWRXTXWWYVZT[Q[OZNYMWMTNRPPPMMM","H[MMMXNZP[S[UZVYWWWPVNUM","JZW[RMM[","G]Z[VMRWNMJ[","JZW[RM RM[RMTHUGWF","KYRTR[ RMMRTWM","IZLMWML[W[W_XaZb\\b",
-"IZLMWML[T[VZWXVVTURVN^","JZMMVMOVRVTWUXVZV^U`TaRbObMa","JZMMVMOVRVTWUXVZV^U`TaRbPbNaM_N]P\\R]Uc","J^MGPFTFWGYIZKZNYPWRTSPSP[","FZWGTFPFMGKIJKJNKPMRPSTST[","J^M\
-ZP[T[WZYXZVZSYQWOTNPNPF","F[WHVGSFQFNGLIKKJOJYK]L_NaQbSbVaW`","G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RROQPRQSPRORQ","I[STVUWWWXVZT[N[NMSMUNVPVQUSSTNT","I\\PTNUMWM\
-XNZP[T[VZWYXVXRWOVNTMPMNNMPMQNSPTRT","HZUNSMPMNNMOLQLWMYNZP[T[VZVUSU RUMUIVGXFZF","H[MTVT RMMM[ RVMV[","LXRMR_QaObMaL_M]O\\V\\ RRFQGRHSGRFRH","J[VMVb RTUNM RN[V\
-S","JYOMO[V[","I\\WMWb RWZU[Q[OZNYMWMQNOONQMUMWN RWMWIXGZF\\F","J^MGPFTFWGYIZKZNYPWRTSPSP[ RLXTX","FZWGTFPFMGKIJKJNKPMRPSTST[ RPXXX","D`R[RF RRM]MR[][ RRZP[L[JZ\
-IYHWHQIOJNLMPMRN","E`RFR[ RRNPMMMKNJOIQIWJYKZM[P[RZ RRM\\MUVXVZW[X\\Z\\^[`ZaXbUbSa","D`R[RF RRM]MR[Z[\\Z]X\\VZUXVT^ RRZP[L[JZIYHWHQIOJNLMPMRN","G^IMQM RLFLXMZO[\
-QZS[W[YZZXZWYUWTTTRSQQQPRNTMWMYN","I[KMTM RNFNXOZQ[T[ RYFWFUGTIT_SaQbOb","F^HMPM RKFKXLZN[P[RZ RZNXMTMRNQOPQPWQYRZT[W[YZZXYVWUUVQ^","F]HMPMP[ RK[KILGNFPF RPOQNS\
-MVMXNYPY_XaVbTb","G^LFLXMZO[QZS[W[YZZXZWYUWTTTRSQQQPRNTMWMYN","H^MM[MP[ RMFMXNZP[[[","G]JSN[RUV[ZS RJFNNRHVNZF","G]XXXSLSLX RXKXFLFLK","I\\WMWb RNMNXOZQ[T[VZWY R\
-NMNIMGKFIF","I\\\\bZbXaW_WM RNMNXOZQ[T[VZWY RNMNIMGKFIF","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[",
-"F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY\
-[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[\
-KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[",
-"F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY\
-[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[\
-KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[",
-"F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY\
-[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[\
-KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[",
-"F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY\
-[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[\
-KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[",
-"F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY\
-[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[\
-KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[",
-"F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY\
-[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[\
-KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","H[MFM[ RXPMP","IZNTVT RNMN[","G]R[RF RKOKFYFYO","I[R[RF RMOMFWFWO","MWSFQJ","MWS[Q_","G]LFL[XFX[","H\\MMM\
-[WMW[","F^K[KFYFY[K[","F^K[KFYFY[K[","NVR`RcSdTd","J\\NZP[T[VZWYXWXQWOVNTMPMNN","HZVZT[P[NZMYLWLQMONNPMTMVN RRSQTRUSTRSRU","J\\NZP[T[VZWYXWXQWOVNTMPMNN RRSQTRUST\
-RSRU","MWSZS[R]Q^ RRNSORPQORNRP","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","F^K[KFYFY[K[","NVTEQH","LXNFOGNHMGNFNH RVFWGVHUGVFVH RT>QA","G[MUW\
-U RK[RFY[ RMEJH","JZRRQSRTSSRRRT","B[MPTP RW[M[MFWF RHEEH","A]L[LF RLPXP RX[XF RGEDH","GWR[RF RMEJH","RR","B]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RHEEH","RR","@[R\
-QR[ RKFRQYF RFECH","@^J[O[OWMVKTJQJLKIMGPFTFWGYIZLZQYTWVUWU[Z[ RFECH","MXRMRXSZU[ RNFOGNHMGNFNH RVFWGVHUGVFVH RT>QA","I[MUWU RK[RFY[","G\\SPVQWRXTXWWYVZT[L[LFSFU\
-GVHWJWLVNUOSPLP","HZM[MFXF","I[K[RFY[K[","H[MPTP RW[M[MFWF","H\\KFYFK[Y[","G]L[LF RLPXP RX[XF","F^OPUP RPFTFVGXIYKZNZSYVXXVZT[P[NZLXKVJSJNKKLINGPF","MWR[RF","G\\\
-L[LF RX[OO RXFLR","I[K[RFY[","F^K[KFRUYFY[","G]L[LFX[XF","H[L[W[ RLFWF RUPNP","G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF","G]L[LFXFX[","G\\L[LFTFVGWHXJXMWOVPTQLQ","R\
-R","H[W[L[SPLFWF","JZLFXF RR[RF","I[RQR[ RKFRQYF","G]R[RF RPITIWJYLZNZRYTWVTWPWMVKTJRJNKLMJPI","H\\KFY[ RYFK[","G]R[RF RHFJGKIKNLQMROSUSWRXQYNYIZG\\F","F^J[O[OW\
-MVKTJQJLKIMGPFTFWGYIZLZQYTWVUWU[Z[","MWR[RF RN?O@NAM@N?NA RV?W@VAU@V?VA","I[RQR[ RKFRQYF RN?O@NAM@N?NA RV?W@VAU@V?VA","H]YMVWUYTZR[P[NZMYLVLRMONNPMRMTNUOVQWXXZZ\
-[ RTEQH","IZPTNUMWMXNZP[T[VZ RRTPTNSMQMPNNPMTMVN RTEQH","I\\NMN[ RNOONQMTMVNWPWb RTEQH","MXRMRXSZU[ RTEQH","H[MMMXNZP[S[UZVYWWWPVNUM RNFOGNHMGNFNH RVFWGVHUGVFVH\
- RT>QA","H]YMVWUYTZR[P[NZMYLVLRMONNPMRMTNUOVQWXXZZ[","H[SOUPVQWSWWVYUZS[P[NZMY RKbLaM_MINGPFSFUGVIVLUNSOQO","JZRYRb RLMMMNNRYWM","H[SMPMNNMOLQLWMYNZP[S[UZVYWWWQ\
-VOUNSMPLNKMINGPFTFVG","IZPTNUMWMXNZP[T[VZ RRTPTNSMQMPNNPMTMVN","HZMFWFPMNPMSMWNYOZQ[S[U\\V^V_UaSbRb","I\\NMN[ RNOONQMTMVNWPWb","H[LPWP RPFSFUGVHWKWVVYUZS[P[NZMY\
-LVLKMHNGPF","MXRMRXSZU[","IZNMN[ RPSV[ RVMNU","JZRMM[ RMFOFPGRMW[","H^MMMb RWXXZZ[ RMXNZP[T[VZWXWM","J[MMR[WPWOVM","HZMFWF RQFOGNINLONQOUO RQOOPNQMSMWNYOZQ[S[U\\\
-V^V_UaSbRb","H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[","F]VMV[ ROMOXNZL[ RZMMMKNJP","H\\MbMQNOONQMTMVNWOXQXWWYVZT[Q[OZMX","HZVNTMPMNNMOLQLWMYNZP[S[U\\V^V_UaSb","H\\Y\
-MPMNNMOLQLWMYNZP[S[UZVYWWWQVOUNSM","H\\LPMNOMXM RRMRXSZU[","H[MMMXNZP[S[UZVYWWWPVNUM","G]MMLNKPKVLXNZP[T[VZXXYVYPXNVMUMSNRPRb","IZWMLb RLMNNOPT_UaWb","G]RMRb RK\
-MKVLXNZP[T[VZXXYVYM","G]RTRX RMMLNKPKXLZN[O[QZRXSZU[V[XZYXYPXNWM","LXNFOGNHMGNFNH RVFWGVHUGVFVH RRMRXSZU[","H[MMMXNZP[S[UZVYWWWPVNUM RNFOGNHMGNFNH RVFWGVHUGVFVH",
-"H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ RTEQH","H[MMMXNZP[S[UZVYWWWPVNUM RTEQH","G]RTRX RMMLNKPKXLZN[O[QZRXSZU[V[XZYXYPXNWM RTEQH","G\\L[LF RXFLR ROOX[Qb","H[SOUP\
-VQWSWWVYUZS[P[NZMXMINGPFSFUGVIVLUNSOQO","H[JPKQLSLVMYNZP[S[UZVYWVWKVHUGSFPFNGMHLJLLMNNOPPWP","I\\KFMFOGQIRKR[ RRKSHTGVFWFYGZI","NiTEQH RXFZF\\G^I_K_[ R_K`HaGcFdF\
-fGgI","I\\KFMFOGQIRKR[ RRKSHTGVFWFYGZI RN?O@NAM@N?NA RV?W@VAU@V?VA","G]RFRb RPMTMVNXPYRYVXXVZT[P[NZLXKVKRLPNNPM","F^RTRX R[MIM RMMLNKPKXLZN[O[QZRXSZU[V[XZYXYPXN\
-WM","IZLMNNOPOXNZM[LZLXMVVRWPWNVMUNTPTXUZW[V^U`TaRb","G]R[Rb RPFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF","H[R[Rb RP[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[","FZWFQFNGLIKKJOJR\
-KVLXNZQ[R[T\\U^U_TaSbQb","HZVMPMNNMOLQLWMYNZP[R[T\\U^U_TaRbPb","HZTPMP RM[MFWF","MZVPRP RWFUFSGRIR_QaOb","H\\MFOGPILSXNTXUZW[","I[RFMPWPR[","H\\NGNL RXIULTNTW RK\
-IMGPFTFVGXIYKZOZUYYX[","H\\L[UR RR[WV RLMPNSPURWVXZXb","CaRWRR R\\XY]V`SaMa RLFJGHIGLGUHXJZL[N[PZQYRWSYTZV[X[ZZ\\X]U]L\\IZGXF","G]RTRX RXZW\\S`PaOa RMMLNKPKXLZN[\
-O[QZRXSZU[V[XZYXYPXNWM","G]XFXb RPFNGLIKMKTLXNZP[T[VZXX","I\\WMWb RQMONNOMQMWNYOZQ[T[VZWY","F]KFK[ RKQMOPNTNVOXQYTYWXZW\\U^R`Nb","I[WLWMVPTRRSPSNRMPMONMPLRLTMVP\
-WSWWVYUZS[M[","F]KHLGOFTFWGXHYJYLXOVQJ[N^Q_V_Y^","J[NNPMTMVNWPWRVTTVN[P]R^U^W]","G]I[[[ RIFJFLGXZZ[ R[FZFXGLZJ[","H[KMMNVZX[K[MZVNXM","G\\XEVFOFMGLHKJKWLYMZO[T[V\
-ZWYXWXPWNVMTLNLLMKN","H[WEVFTGPGNHMILKLWMYNZP[S[UZVYWWWQVOUNSMOMMNLO","G]RFRb RKQKMYMYQ","I[MMWM RRFRb","IZLMNNOPOXNZM[LZLXMVVRWPWNVMUNTPTXUZW[","H\\WbQbOaN`M^MQ\
-NOONQMTMVNWOXQXWWYVZT[Q[OZMX","HZVZT[P[NZMYLWLQMONNPMTMVN","MWRMR_QaObNb RRFQGRHSGRFRH","G]KPYP RPFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF","HZLTST RVZT[P[NZMYLWLQMONN\
-PMTMVN","J\\XTQT RNZP[T[VZWYXWXQWOVNTMPMNN","G\\LFL[ RLKTKVLWMXOXRWTVUTVLV","H[MFMb RMNOMSMUNVOWQWWVYUZS[O[MZ","F[WYVZS[Q[NZLXKVJRJOKKLINGQFSFVGWH","F^K[KFRMYFY\
-[","G]LbLMRSXMX[","G\\J`S` RMbMQNOONQMTMVNWOXQXWWYVZT[Q[OZMX","I^MYNZQ[S[VZXXYVZRZOYKXIVGSFQFNGMH","F[WYVZS[Q[NZLXKVJRJOKKLINGQFSFVGWH RROQPRQSPRORQ","I^MYNZQ[S\
-[VZXXYVZRZOYKXIVGSFQFNGMH RROQPRQSPRORQ"];function pcbStrokeText(text4,origin){if(text4.fontFace||text4.knockout)return{unsupported:"native font faces or knockout text"};const value=pcbTextDisplayValue(
-text4);if(/\$\{|[~^_]\{/.test(value))return{unsupported:"unresolved or formatted text"};const lines=[];for(const line of value.split("\n")){const encoded=[];for(const char of line){
-const code=char.codePointAt(0);const glyph=manufacturing_font_default[code-32];if(!glyph||glyph===manufacturing_font_default[127-32])return{unsupported:`text ch\
-aracter U+${code.toString(16).toUpperCase()}`};encoded.push(glyph)}lines.push(encoded)}const angle=-text4.rotation*Math.PI/180;const cos=Math.cos(angle);const sin=Math.
-sin(angle);const mirror=text4.justify?.includes("mirror")?-1:1;const spacing=pcbTextLineAdvance(text4);const top=text4.justify?.includes("top")?text4.size.y:text4.
-justify?.includes("bottom")?-(lines.length-1)*spacing:text4.size.y/2-(lines.length-1)*spacing/2;const advance=glyph=>(glyph.charCodeAt(1)-glyph.charCodeAt(0))*text4.
-size.x/21;const paths=[];for(const[index,line]of lines.entries()){const lineWidth=line.reduce((width,glyph)=>width+advance(glyph),0);let cursor=text4.justify?.includes(
-"left")?0:text4.justify?.includes("right")?-lineWidth:-lineWidth/2;for(const glyph of line){let path=[];const left=glyph.charCodeAt(0);for(let i=2;i<glyph.length;i+=
-2){if(glyph.slice(i,i+2)===" R"){if(path.length>1)paths.push(path);path=[];continue}const y=(glyph.charCodeAt(i+1)-82-8)*text4.size.y/21;const x=(cursor+(glyph.
-charCodeAt(i)-left)*text4.size.x/21-(text4.italic?y/8:0))*mirror;const yy=y+top+index*spacing;path.push({x:origin.x+x*cos-yy*sin,y:origin.y+x*sin+yy*cos})}if(path.
-length>1)paths.push(path);cursor+=advance(glyph)}}return{paths,width:text4.thickness||Math.min(text4.size.x,text4.size.y)/(text4.bold?5:8)}}function supportsPanelLabels(shape){while(shape.boolean?.operation==="difference"){const target=shape.boolean.operands[0];if(Object.values(target.rotation).some(
-Boolean)||Object.values(target.position).some(n=>Math.abs(n)>1e-6))return false;shape=target.shape}return shape.kind==="box"||shape.profile?.kind==="rectangle"}
-function panelLegend(label2){const h=label2.heightMm;const lines=pcbStrokeText({value:label2.text,size:{x:h*.88,y:h},thickness:h*.16,rotation:label2.rotation},{
-x:0,y:0});if("unsupported"in lines)throw new Error("Unsupported panel label "+lines.unsupported+".");if(!lines.paths.length)throw new Error("Enter a terminal na\
-me.");const points=lines.paths.flat();function axis(key2,padding){const values=points.map(p=>p[key2]);const min=Math.min(...values),max=Math.max(...values);return{
-center:(min+max)/2,span:max-min+padding*h}}const vertical=label2.rotation===90||label2.rotation===270;const x=axis("x",vertical?1:1.5);const y=axis("y",vertical?
-1.5:1);return{x:label2.x,y:label2.y,width:x.span,height:y.span,stroke:lines.width,paths:lines.paths.map(path=>path.map(p=>({x:p.x-x.center+label2.x,y:p.y-y.center+
-label2.y})))}}function printObstacles(body,boundsOf){const top=body.size.z/2;const obstacles=[];function tool(operand,offset={x:0,y:0,z:0}){const{position,rotation,
-shape}=operand;const at={x:position.x+offset.x,y:position.y+offset.y,z:position.z+offset.z};if(shape.boolean?.operation==="union"&&!Object.values(rotation).some(
-Boolean)){for(const child2 of shape.boolean.operands)tool(child2,at);return}const{min,max}=boundsOf({...operand,position:at});if(max.z>=top-1e-6&&min.z<=top+1e-6)
-obstacles.push({x:(min.x+max.x)/2,y:(min.y+max.y)/2,width:max.x-min.x,height:max.y-min.y})}let stock=body;for(;;){for(const{edges,distanceMm:d}of stock.finishes??
-[])for(const{min,max}of edges)if(max.z+d>=top)obstacles.push({x:(min.x+max.x)/2,y:(min.y+max.y)/2,width:max.x-min.x+2*d,height:max.y-min.y+2*d});if(!stock.boolean)
-break;tool(stock.boolean.operands[1]);stock=stock.boolean.operands[0].shape}if(stock.edgeTreatment){const{edges,distanceMm:d}=stock.edgeTreatment;const w=body.size.
-x,h=body.size.y;for(const[i,[sx,sy]]of[[-1,-1],[1,-1],[1,1],[-1,1]].entries()){if(edges.includes("side:"+i))obstacles.push({x:sx*(w-d)/2,y:sy*(h-d)/2,width:d,height:d});
-if(edges.includes("profile:top:"+i))obstacles.push(i%2?{x:sx*(w-d)/2,y:0,width:d,height:h}:{x:0,y:sy*(h-d)/2,width:w,height:d})}}return obstacles}function validatePanelLabels(body,boundsOf){
-if(!supportsPanelLabels(body))throw new Error("Panel labels require rectangular stock with a fixed local top face.");const bounds=body.labels.map(panelLegend);const obstacles=printObstacles(
-body,boundsOf);for(const[i,label2]of bounds.entries()){if(Math.abs(label2.x)+label2.width/2>body.size.x/2||Math.abs(label2.y)+label2.height/2>body.size.y/2)throw new Error(
-"Move label "+(i+1)+" inside the panel or reduce its height.");const overlaps=other2=>Math.abs(label2.x-other2.x)<(label2.width+other2.width)/2&&Math.abs(label2.
-y-other2.y)<(label2.height+other2.height)/2;const other=bounds.findIndex((rect,index)=>index<i&&overlaps(rect));if(other>=0)throw new Error(`Panel labels ${other+
-1} and ${i+1} overlap. Move one or reduce its height.`);if(obstacles.some(overlaps))throw new Error("Move label "+(i+1)+" away from the cut or finished edge.")}}var MODEL_CAD_EXTENSION="org.openpe.model-cad";var checkObject=compileCapabilitySchema(modelCadObjectSchema);var checkModel=compileCapabilitySchema(modelCadSchema);var checkShape=compileCapabilitySchema(modelCadShapeSchema);
-var checkProfile=compileCapabilitySchema(modelCadProfileSchema);var fail2=message=>{throw new Error(`Model CAD: ${message}`)};var epsilon=1e-6;var cross=(a,b,c)=>(b.
-x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);var segmentDistance2=(p,a,b)=>{const dx=b.x-a.x,dy=b.y-a.y;const t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+
-dy*dy)));return Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy)};function intersects(a,b,c,d){const abC=cross(a,b,c),abD=cross(a,b,d),cdA=cross(c,d,a),cdB=cross(c,d,b);if(abC*
-abD<0&&cdA*cdB<0)return true;return[[abC,c,a,b],[abD,d,a,b],[cdA,a,c,d],[cdB,b,c,d]].some(([area,point,start,end])=>Math.abs(area)<=epsilon?segmentDistance2(point,
-start,end)<=epsilon:false)}function validateModelCadProfile(input,size){const result=checkProfile(input);if(!result.valid)return fail2(`Invalid profile: ${result.
-error}.`);if(![size.x,size.y].every(n=>Number.isFinite(n)&&n>=.5&&n<=1e3))return fail2("Profile dimensions must be between 0.5 and 1,000 mm.");const profile=input;
-if(profile.kind==="circle"){if(size.x!==size.y)return fail2("A circular profile must have equal X and Y diameters.")}else if(profile.kind==="polygon"){const{points}=profile;
-for(let i=0;i<points.length;i++){const a=points[i],b=points[(i+1)%points.length];if(Math.hypot(b.x-a.x,b.y-a.y)<=epsilon)return fail2("Polygon profile edges mus\
-t have positive length; do not repeat the closing point.")}let area=0;for(let i=0;i<points.length;i++){const a=points[i],b=points[(i+1)%points.length];area+=a.x*
-b.y-b.x*a.y;for(let j=i+1;j<points.length;j++){if(j===i+1||i===0&&j===points.length-1)continue;if(intersects(a,b,points[j],points[(j+1)%points.length]))return fail2(
-"Polygon profiles cannot cross or touch themselves.")}}if(Math.abs(area)<=epsilon)return fail2("A polygon profile must enclose positive area.");const xs=points.
-map(p=>p.x),ys=points.map(p=>p.y),minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);if(Math.abs(minX+maxX)>epsilon||Math.abs(minY+
-maxY)>epsilon)return fail2("Polygon profile bounds must be centred on the local origin.");if(Math.abs(maxX-minX-size.x)>epsilon||Math.abs(maxY-minY-size.y)>epsilon)
-return fail2("Polygon profile bounds must match the extrusion X and Y dimensions.")}return profile}function selectableEdges(shape){if(shape.kind==="boolean"||shape.
-kind==="sphere"||shape.topDiameterMm!==void 0)return[];if(shape.kind==="cone")return[{id:"profile:bottom:0",label:"Base circular edge",kind:"circle",center:{x:0,
-y:0,z:-shape.size.z/2},radiusMm:shape.size.x/2}];const edges=[];const profile=shape.kind==="extrusion"?shape.profile:shape.kind==="cylinder"?{kind:"circle"}:{kind:"\
-rectangle"};const points=profile.kind==="polygon"?profile.points:[{x:-shape.size.x/2,y:-shape.size.y/2},{x:shape.size.x/2,y:-shape.size.y/2},{x:shape.size.x/2,y:shape.
-size.y/2},{x:-shape.size.x/2,y:shape.size.y/2}];for(const side of["top","bottom"]){const z=(side==="top"?1:-1)*shape.size.z/2;const label2=side==="top"?"Top":"B\
-ottom";if(profile.kind==="circle")edges.push({id:`profile:${side}:0`,label:`${label2} circular edge`,kind:"circle",center:{x:0,y:0,z},radiusMm:shape.size.x/2});else
-for(let index=0;index<points.length;index++)edges.push({id:`profile:${side}:${index}`,label:`${label2} edge ${index+1}`,kind:"line",start:{...points[index],z},end:{
-...points[(index+1)%points.length],z}})}if(profile.kind!=="circle")for(let index=0;index<points.length;index++)edges.push({id:`side:${index}`,label:`Vertical ed\
-ge ${index+1}`,kind:"line",start:{...points[index],z:-shape.size.z/2},end:{...points[index],z:shape.size.z/2}});return edges}function validateModelCadShape(input){const result=checkShape(input);if(!result.valid)return fail2(`Invalid shape: ${result.error}.`);let operations=0;let boundaryCount=0;
-const visit=(shape,depth)=>{if(shape.topDiameterMm!==void 0&&(shape.kind!=="cylinder"||shape.topDiameterMm>=shape.size.x-epsilon))return fail2("A taper requires\
- a cylinder with a smaller top diameter.");if(shape.kind==="cylinder"&&shape.size.x!==shape.size.y)return fail2("A cylinder must have equal X and Y diameters.");
-if(shape.kind==="cone"&&shape.size.x!==shape.size.y)return fail2("A cone must have equal X and Y base diameters.");if(shape.kind==="sphere"){if(shape.size.x!==shape.
-size.y||shape.size.x!==shape.size.z)return fail2("A sphere must have equal X, Y and Z diameters.");if(shape.finishes||shape.edgeTreatment)return fail2("A sphere\
- has no edges to finish.")}if(shape.kind==="extrusion")validateModelCadProfile(shape.profile,shape.size);if(shape.edgeTreatment){const treatment=shape.edgeTreatment;
-const selected=treatment.edges;const available=new Set(selectableEdges(shape).map(edge=>edge.id));if(selected.some(edge=>!available.has(edge)))return fail2("A s\
-elected edge is unavailable on this base shape.");const d=treatment.distanceMm,count=Number(selected.some(edge=>edge.includes(":top:")))+Number(selected.some(edge=>edge.
-includes(":bottom:")));if(count*d>=shape.size.z-epsilon||2*d>=Math.min(shape.size.x,shape.size.y)-epsilon){const limit=Math.min(shape.size.x/2,shape.size.y/2,count?
-shape.size.z/count:Infinity);const dimension=treatment.kind==="fillet"?"fillet radius":"chamfer distance";return fail2(`Use a ${dimension} below ${Number(limit.
-toPrecision(10))} mm.`)}}for(const finish of shape.finishes??[]){boundaryCount+=finish.edges.length;if(boundaryCount>448)return fail2("A solid supports at most \
-448 finished edges.");for(const edge of finish.edges){const{min,max}=edge;for(const axis of["x","y","z"]){const half=shape.size[axis]/2;if(min[axis]>max[axis]||
-min[axis]<-half-1e-5||max[axis]>half+1e-5)return fail2("The selected edge must be within its solid.")}const span=Math.hypot(max.x-min.x,max.y-min.y,max.z-min.z);
-if(span<1e-6||edge.lengthMm<span-1e-5)return fail2("Invalid finished edge dimensions.")}}if(shape.kind==="boolean"){if(depth>4||++operations>32)return fail2("Bo\
-olean geometry exceeds the supported depth or operation count.");for(const operand of shape.boolean.operands)visit(operand.shape,depth+1);const bounds=booleanBounds(
-shape.boolean);for(const axis of["x","y","z"])if(bounds.max[axis]<=bounds.min[axis]||bounds.min[axis]<-shape.size[axis]/2-epsilon||bounds.max[axis]>shape.size[axis]/
-2+epsilon)return fail2("The Boolean envelope must contain its positive bounded result.")}};visit(input,0);return input}function modelCadShape(body){const shape={
-kind:body.kind,size:{x:body.size.x,y:body.size.y,z:body.size.z}};if(body.topDiameterMm!==void 0)shape.topDiameterMm=body.topDiameterMm;if(body.profile)shape.profile=
-body.profile.kind==="polygon"?{kind:"polygon",points:body.profile.points.map(({x,y})=>({x,y}))}:{kind:body.profile.kind};if(body.edgeTreatment)shape.edgeTreatment=
-{kind:body.edgeTreatment.kind,distanceMm:body.edgeTreatment.distanceMm,edges:[...body.edgeTreatment.edges]};if(body.finishes)shape.finishes=body.finishes.map(finish=>({
-kind:finish.kind,distanceMm:finish.distanceMm,edges:finish.edges.map(({min,max,lengthMm})=>({min:{x:min.x,y:min.y,z:min.z},max:{x:max.x,y:max.y,z:max.z},lengthMm}))}));
-if(body.boolean)shape.boolean={operation:body.boolean.operation,operands:body.boolean.operands.map(operand=>({shape:modelCadShape(operand.shape),position:{x:operand.
-position.x,y:operand.position.y,z:operand.position.z},rotation:{x:operand.rotation.x,y:operand.rotation.y,z:operand.rotation.z}}))};return shape}function modelCadOperandBounds(operand){if(operand.shape.kind==="sphere"){const r=operand.shape.size.x/2;const{x,y,z}=operand.position;return{min:{x:x-r,y:y-r,z:z-
-r},max:{x:x+r,y:y+r,z:z+r}}}const min={x:Infinity,y:Infinity,z:Infinity},max={x:-Infinity,y:-Infinity,z:-Infinity};const radians=n=>n*Math.PI/180,[rx,ry,rz]=[operand.
-rotation.x,operand.rotation.y,operand.rotation.z].map(radians),[sx,sy,sz]=[rx,ry,rz].map(Math.sin),[cx,cy,cz]=[rx,ry,rz].map(Math.cos);if(operand.shape.kind==="\
-cone"){const axis={x:sy,y:-sx*cy,z:cx*cy};for(const key2 of["x","y","z"]){const dz=axis[key2]*operand.shape.size.z/2;const span=operand.shape.size.x/2*Math.sqrt(
-Math.max(0,1-axis[key2]**2));min[key2]=operand.position[key2]+Math.min(dz,-dz-span);max[key2]=operand.position[key2]+Math.max(dz,-dz+span)}return{min,max}}for(const x of[
--operand.shape.size.x/2,operand.shape.size.x/2])for(const y of[-operand.shape.size.y/2,operand.shape.size.y/2])for(const z of[-operand.shape.size.z/2,operand.shape.
-size.z/2]){const zx=cz*x-sz*y,zy=sz*x+cz*y,yx=cy*zx+sy*z,yz=-sy*zx+cy*z,point={x:yx+operand.position.x,y:cx*zy-sx*yz+operand.position.y,z:sx*zy+cx*yz+operand.position.
-z};for(const axis of["x","y","z"]){min[axis]=Math.min(min[axis],point[axis]);max[axis]=Math.max(max[axis],point[axis])}}return{min,max}}function booleanBounds(operation){
-const[target,tool]=operation.operands.map(modelCadOperandBounds);if(operation.operation==="difference")return target;const min={...target.min},max={...target.max};
-for(const axis of["x","y","z"]){min[axis]=operation.operation==="union"?Math.min(min[axis],tool.min[axis]):Math.max(min[axis],tool.min[axis]);max[axis]=operation.
-operation==="union"?Math.max(max[axis],tool.max[axis]):Math.min(max[axis],tool.max[axis])}return{min,max}}function validateObjectParameters(body){if(!body.name.trim())return fail2("An object name is required.");validateModelCadShape(modelCadShape(body));if(body.labels)
-validatePanelLabels(body,modelCadOperandBounds);return body}var validatedModels=new WeakSet;function validateModelCad(input){const model=input;if(validatedModels.
-has(model))return model;const result=checkModel(input);if(!result.valid)return fail2(`Invalid model: ${result.error}.`);if(JSON.stringify(model).length>256e3)return fail2(
-"Model parameters exceed the supported 256,000-character native limit.");const identities=new Set;for(const body of model.objects){validateObjectParameters(body);
-if(identities.has(body.id.toLowerCase()))return fail2("Object identities must be unique.");identities.add(body.id.toLowerCase())}if(isOwnedProjectNode(model))validatedModels.
-add(model);return model}function modelCadFromProject(project){const input=project.extensions[MODEL_CAD_EXTENSION];return input===void 0?null:validateModelCad(input)}var collectionLimit=256;var bounded3=items=>({total:items.length,items:items.slice(0,collectionLimit),...items.length>collectionLimit?{truncated:true}:{}});function agentPromptContext(value,progressive=false,validatedProject){
-if(!value||typeof value!=="object"||Array.isArray(value))return value;const context=value;const workspace=context.workspace;if(!workspace)return value;const project=validatedProject??
-parseProject(JSON.stringify(workspace.project));const datasheet=projectDatasheetContext(project);const selected=new Set(Array.isArray(workspace.ui.selection)?workspace.
-ui.selection:[]);const summarizeSheet=circuit=>{const active=circuit.id===workspace.ui.activeSchematicId;const summary={id:circuit.id,title:circuit.title,counts:{
-components:circuit.parts.length,wires:circuit.wires.length,labels:circuit.labels.length,junctions:circuit.junctions.length,noConnects:circuit.noConnects?.length??
-0}};if(!active)return summary;if(progressive)return{...summary,selectedComponents:bounded3(circuit.parts.filter(part=>selected.has(part.id)).map(({id,ref,value:value2})=>({
-id,ref,value:value2})))};const parts=[...circuit.parts].sort((a,b)=>Number(selected.has(b.id))-Number(selected.has(a.id)));const visibleParts=parts.slice(0,collectionLimit);
-const groups=projectNetGroups(circuit).map(group=>({...group,selected:group.pins.some(key2=>!key2.startsWith("physical:")&&selected.has(JSON.parse(key2)[0]))||group.
-wires.some(index=>selected.has(circuit.wires[index].id))||group.labels.some(index=>selected.has(circuit.labels[index].id))})).sort((a,b)=>Number(b.selected)-Number(
-a.selected));const byId=new Map(circuit.parts.map(part=>[part.id,part]));const symbols=[...new Set(visibleParts.map(part=>part.libId))];return{...summary,components:bounded3(
-parts.map(({raw,fields,...part})=>{const properties=partFields({raw,fields});return{...part,...properties.Footprint?{footprint:properties.Footprint}:{},...properties.
-Description?{description:properties.Description}:{},simulation:Object.fromEntries(Object.entries(properties).filter(([key2])=>key2.startsWith("Sim.")))}})),connections:bounded3(
-groups.map(group=>({labels:[...new Set(group.labels.map(index=>circuit.labels[index].text))],pins:group.pins.filter(key2=>!key2.startsWith("physical:")).map(key2=>{
-const[id,pin]=JSON.parse(key2);return[byId.get(id).ref,pin]})}))),symbolPins:Object.fromEntries(symbols.map(id=>[id,bounded3(children(circuit.libraries[id],"sym\
-bol").flatMap(unit=>children(unit,"pin").map(pin=>({unit:val(unit),number:val(child(pin,"number")),name:val(child(pin,"name")),type:val(pin)}))))])),selectedGeometry:{
-wires:bounded3(circuit.wires.filter(wire=>selected.has(wire.id)).map(({raw:_raw,...wire})=>wire)),labels:bounded3(circuit.labels.filter(label2=>selected.has(label2.
-id)).map(({raw:_raw,...label2})=>label2)),junctions:bounded3(circuit.junctions.filter(point=>selected.has(point.id)).map(({raw:_raw,...point})=>point)),noConnects:bounded3(
-(circuit.noConnects??[]).filter(point=>selected.has(point.id)).map(({raw:_raw,...point})=>point)),pins:visibleParts.filter(part=>selected.has(part.id)).map(part=>{
-const positions=pinPositions(part,circuit.libraries[part.libId]);return{componentId:part.id,pins:bounded3(unitGraphics(circuit.libraries[part.libId],part.unit||
-1).flatMap(unit=>children(unit,"pin")).map((pin,index)=>({number:val(child(pin,"number")),...positions[index]})))}})}}};const board=project.pcb;const padPlacement=workspace.
-padPlacementRules;const padPlacementRules=board&&padPlacement?.boardId===board.id?{total:padPlacement.total,items:describePadPlacementRules(board,padPlacement.items,
-projectSchematicSymbols3(project)).map(({padReference,targetReference,...rule})=>({...rule,padReference:padReference?.slice(0,96)??null,targetReference:targetReference?.
-slice(0,96)??null})),...padPlacement.total>padPlacement.items.length?{truncated:true}:{}}:void 0;const model=modelCadFromProject(project);const layout=context.layout;
-const{projects:_projects,...observedUI}=workspace.ui;return{id:context.id,basis:context.basis,...layout?{layout:{id:layout.id,circuitId:layout.circuitId,basis:layout.
-basis}}:{},workspace:{version:workspace.version,capturedAt:workspace.capturedAt,...workspace.references?.length?{references:workspace.references}:{},...progressive&&
-workspace.projectFolder?{projectFolder:workspace.projectFolder}:{},project:{id:project.id,name:project.name,units:project.units,schematics:projectSchematicPages3(
-project).map(({circuit,name,parentId,blockId})=>({...summarizeSheet(circuit),...parentId&&{name,parentId,blockId}})),nativeFileNames:project.nativeFiles?.files.
-map(({name})=>name),pcb:board?{id:board.id,layers:board.layers,thickness:board.thickness,counts:Object.fromEntries(["nets","footprints","tracks","vias","zones",
-"graphics"].map(key2=>[key2,board[key2].length])),...padPlacementRules?{padPlacementRules}:{},...!progressive&&workspace.ui.view==="layout"?{footprints:bounded3(
-board.footprints.map(({id,reference,libraryId,x,y,rotation,side,pads})=>({id,reference,libraryId,x,y,rotation,side,padCount:pads.length})))}:{}}:null,modelCad:model?
-{objectCount:model.objects.length,...!progressive&&workspace.ui.view==="3d"?{objects:model.objects.map(({id,name,kind,position,rotation,size})=>({id,name,kind,position,
-rotation,size}))}:{}}:null},source:{pending:workspace.source.pending,error:workspace.source.error,draftCharacters:workspace.source.draftCharacters},ui:progressive?
-{active:workspace.ui.active,view:workspace.ui.view,activeSchematicId:workspace.ui.activeSchematicId,selection:bounded3([...selected])}:observedUI,icDatasheet:progressive?
-{status:datasheet.status,bindings:bounded3(datasheet.bindings),document:datasheet.record?.datasheet}:datasheet,simulation:progressive?{status:workspace.simulation?.
-status}:workspace.simulation,thermal:progressive&&workspace.thermal?{status:workspace.thermal.status}:workspace.thermal}}}var sourceError="Source edits are invalid. Review them in Source.";function agentSource(draft,error){return{pending:draft!==null,draft:null,error:error?sourceError:
-"",draftCharacters:draft?.length??0}}function validateAgentWorkspaceContext(value,circuitId,basis){if(value===void 0)return;const context=value;const fail3=()=>{
-throw new Error("Invalid Agent workspace context.")};let nodes=0;function finiteJSON(item,depth=0){if(++nodes>1e6||depth>64)fail3();if(typeof item==="number"&&!Number.
-isFinite(item))fail3();else if(Array.isArray(item))item.forEach(entry=>finiteJSON(entry,depth+1));else if(item&&typeof item==="object")Object.values(item).forEach(
-entry=>finiteJSON(entry,depth+1));else if(item!==null&&!["string","number","boolean"].includes(typeof item))fail3()}finiteJSON(value);if(!context||context.version!==
-1||typeof context.capturedAt!=="string"||!Number.isFinite(Date.parse(context.capturedAt))||!context.source||typeof context.source.pending!=="boolean"||!["",sourceError].
-includes(context.source.error)||context.source.draft!==null||!Number.isSafeInteger(context.source.draftCharacters)||context.source.draftCharacters<0||context.source.
-draftCharacters>8*1024*1024||!context.source.pending&&context.source.draftCharacters!==0||Object.keys(context.source).some(key2=>!["pending","draft","error","dr\
-aftCharacters"].includes(key2))||!context.ui||Array.isArray(context.ui)||!context.simulation)fail3();if(context.project&&typeof context.project==="object"&&"nat\
-iveFiles"in context.project){const files2=context.project.nativeFiles?.files;if(!Array.isArray(files2)||files2.some(file=>!file||typeof file.name!=="string"||!isAgentWorkspaceDesignFile(
-file.name)))fail3()}const project=parseProject2(JSON.stringify(context.project));if(context.references!==void 0)validateReferenceContext(projectSchematicPages4(
-project),context.references);if(context.projectFolder!==void 0&&(typeof context.projectFolder!=="string"||!/^[^/\x00-\x1f]{1,255}$/.test(context.projectFolder)))
-fail3();if(context.padPlacementRules!==void 0)validateAgentPadPlacementContext(context.padPlacementRules,project.pcb?.id);if(!circuitId||!findSchematic(project,
-circuitId)||context.ui.activeSchematicId!==circuitId)fail3();if(context.icDatasheet!==void 0){const canonical2=item=>{if(Array.isArray(item))return"["+item.map(
-canonical2).join(",")+"]";if(item&&typeof item==="object")return"{"+Object.keys(item).sort().map(key2=>JSON.stringify(key2)+":"+canonical2(item[key2])).join(",")+
-"}";return JSON.stringify(item)};if(canonical2(context.icDatasheet)!==canonical2(projectDatasheetContext(project)))fail3()}if(context.thermal!==void 0){validateAgentThermalContext(
-context.thermal,project.pcb?.id,context.source.pending);if(!project.pcb&&"boardId"in context.thermal&&context.thermal.boardId!==null)fail3()}const simulation=context.
-simulation;if(["disabled","not-opened"].includes(simulation.status)){if("result"in simulation||"circuitId"in simulation)fail3();return project}if(!("circuitId"in
-simulation)||!["idle","detecting","unavailable","blocked","running","completed","stopped","failed"].includes(simulation.status))fail3();if("circuitId"in simulation&&
-(simulation.circuitId!==project.schematic.id||simulation.basis!==(project.nativeFiles?projectSchematicFingerprint(project):basis)))fail3();if("result"in simulation&&
-simulation.result){if(context.source.pending||!["running","completed","stopped"].includes(simulation.status)||!["live","completed","partial"].includes(simulation.
-result.status)||simulation.result.status==="live"!==(simulation.status==="running")||simulation.result.status==="partial"!==(simulation.status==="stopped")||!Array.
-isArray(simulation.result.traces)||simulation.result.sampleCount<2)fail3();const result=simulation.result;if(result.sampleCount>2e5||!Number.isInteger(result.sampleCount)||
-result.timeUnit!=="s"||!Array.isArray(result.timeRange)||result.timeRange.length!==2||result.timeRange.some(t=>typeof t!=="number"||!Number.isFinite(t))||result.
-timeRange[0]<0||result.timeRange[0]>=result.timeRange[1]||!result.traces.length||result.traces.length>4096||new Set(result.traces.map(trace=>trace.vector)).size!==
-result.traces.length||Object.keys(result).some(key2=>!["status","sampleCount","timeUnit","timeRange","sampling","traces"].includes(key2)))fail3();let points=0;for(const trace of result.
-traces){if(typeof trace.vector!=="string"||!trace.vector||typeof trace.label!=="string"||!["V","A"].includes(trace.unit)||!trace.statistics||Object.values(trace.
-statistics).some(v=>typeof v!=="number"||!Number.isFinite(v))||trace.statistics.min>trace.statistics.max)fail3();for(const samples of[trace.samples,...trace.visibleWindow?
-[trace.visibleWindow.samples]:[]]){if(!Array.isArray(samples)||!samples.length||(points+=samples.length)>65e3||samples.some((pair,i)=>!Array.isArray(pair)||pair.
-length!==2||pair.some(v=>typeof v!=="number"||!Number.isFinite(v))||pair[0]<result.timeRange[0]||pair[0]>result.timeRange[1]||i>0&&pair[0]<=samples[i-1][0]))fail3()}}}
-return project}export{agentPromptContext,agentSource,validateAgentWorkspaceContext};
+passiveModel:"OpenPE.PassiveModel",sourceType:"OpenPE.SourceType"},nativeSimulationFields=new Set(Object.values(simulationFieldNames));var nativeNames=new Map(Object.entries(simulationFieldNames).map(([key,name])=>[name,key]));var nativeDefaults=nodes=>new Map(nodes.map(node=>[String(node[0]),JSON.stringify(node)])),componentDefaults=nativeDefaults([["body_style","1"],["exclude_from_s\
+im","no"],["in_bom","yes"],["on_board","yes"],["in_pos_files","yes"],["dnp","no"]]),fieldDefaults=nativeDefaults([["show_name","no"],["do_not_autoplace","no"]]),
+wireDefaults=nativeDefaults([["stroke",["width","0"],["type","default"]]]),junctionDefaults=nativeDefaults([["diameter","0"],["color","0","0","0","0"]]);var MAX_COMPONENT_DISTANCE_MM=1e3;function isComponentDistance(value){return typeof value=="number"&&Number.isFinite(value)&&value>=0&&value<=MAX_COMPONENT_DISTANCE_MM}import{projectSchematicSymbols as projectSchematicSymbols2}from"./project-format.mjs";var MAX_PAD_PLACEMENT_RULES=1e3;function effectivePadPlacementPairs(document,routed){let pairs=new Map;for(let rule of document.rules){let{targetKind}=rule,minimumMm=routed?rule.minimumRoutedMm:
+rule.minimumMm,maximumMm=routed?rule.maximumRoutedMm:rule.maximumMm;if(typeof minimumMm!="number"&&typeof maximumMm!="number")continue;let reciprocal=targetKind===
+"pad"&&rule.padId>rule.targetId,padId=reciprocal?rule.targetId:rule.padId,targetId=reciprocal?rule.padId:rule.targetId,key=JSON.stringify([padId,targetKind,targetId]),
+pair=pairs.get(key)??{padId,targetId,targetKind};typeof minimumMm=="number"&&(pair.minimumMm=Math.max(pair.minimumMm??0,minimumMm)),typeof maximumMm=="number"&&
+(pair.maximumMm=Math.min(pair.maximumMm??1/0,maximumMm)),pairs.set(key,pair)}return[...pairs.values()]}function effectivePadPlacementRulePairs(document){return effectivePadPlacementPairs(
+document,!1)}function effectivePadRoutedPlacementRulePairs(document){return effectivePadPlacementPairs(document,!0)}function ruleObject(value,keys3){if(!value||
+typeof value!="object"||Array.isArray(value)||Object.keys(value).some(key=>!keys3.includes(key)))throw new Error("Invalid pad placement rule settings.");return value}
+function ruleId(value){if(typeof value!="string"||!value.length||value.length>200)throw new Error("Choose a valid PCB pad or footprint for the distance rule.");
+return value}function validatePadPlacementRuleDocument(input){let doc=ruleObject(input,["version","rules"]);if(doc.version!==1||!Array.isArray(doc.rules)||doc.rules.
+length>MAX_PAD_PLACEMENT_RULES)throw new Error(`Use version 1 and at most ${MAX_PAD_PLACEMENT_RULES} pad placement rules.`);let directed=new Set,result={version:1,
+rules:doc.rules.map(input2=>{let row=ruleObject(input2,["padId","targetId","targetKind",...placementDistanceKeys]);if(row.targetKind!=="pad"&&row.targetKind!=="\
+footprint")throw new Error("Choose a pad or a footprint as the rule target.");let rule={padId:ruleId(row.padId),targetId:ruleId(row.targetId),targetKind:row.targetKind};
+if(rule.padId===rule.targetId)throw new Error("Choose a different object from the rule\u2019s pad.");let key=JSON.stringify([rule.padId,rule.targetKind,rule.targetId]);
+if(directed.has(key))throw new Error("Choose each pad placement rule target once.");if(directed.add(key),!placementDistanceKeys.some(field=>Object.hasOwn(row,field)))
+throw new Error("Choose a minimum or maximum pad distance.");if(hasConflictingPlacementDistances(row))throw new Error("Choose one distance type for each pad rul\
+e direction.");for(let field of placementDistanceKeys){if(!Object.hasOwn(row,field))continue;let value=row[field];if(value!==null&&!isComponentDistance(value))throw new Error(
+`Enter a pad distance from 0 to ${MAX_COMPONENT_DISTANCE_MM} mm or leave it blank.`);rule[field]=value}return rule})};for(let pair of[...effectivePadPlacementRulePairs(
+result),...effectivePadRoutedPlacementRulePairs(result)])if((pair.minimumMm??0)>(pair.maximumMm??1/0))throw new Error("The minimum and maximum distances for a p\
+ad placement pair conflict.");return result}function boardObjects(board){let footprints=new Map,pads=new Map;for(let footprint of board?.footprints??[]){footprints.
+set(footprint.id,footprint);for(let pad of footprint.pads)pads.set(pad.id,{pad,footprint})}return{pad:pads,footprint:footprints}}function partForFootprint(footprint,parts){
+return footprint.symbolId?parts.get(footprint.symbolId):void 0}function footprintReference(footprint,parts){return placementFootprintReference(footprint,partForFootprint(
+footprint,parts))}var schematicParts=schematic=>new Map(schematic?.parts.map(part=>[part.id,part]));function describePadPlacementRules(board,rules,schematic){if(!rules.
+length)return[];let objects=boardObjects(board),parts=schematicParts(schematic),labelPad=id=>{let found=objects.pad.get(id);return found?placementPadReference(found.
+pad,footprintReference(found.footprint,parts)):null};return rules.map(rule=>{let footprint=rule.targetKind==="footprint"?objects.footprint.get(rule.targetId):void 0;
+return{...rule,padReference:labelPad(rule.padId),targetReference:rule.targetKind==="pad"?labelPad(rule.targetId):footprint?footprintReference(footprint,parts):null}})}var previewLimit=32;function validateAgentPadPlacementContext(value,boardId){let context=value;if(!context||!boardId||context.boardId!==boardId||Object.keys(context).some(key=>!["b\
+oardId","total","items"].includes(key))||!Number.isSafeInteger(context.total)||context.total<=0||context.total>MAX_PAD_PLACEMENT_RULES||!Array.isArray(context.items)||
+context.items.length!==Math.min(context.total,previewLimit))throw new Error("Invalid Agent pad placement context.");validatePadPlacementRuleDocument({version:1,
+rules:context.items})}function bounded2(value,limit){return typeof value=="string"&&!!value&&value.length<=limit&&value.trim()===value&&!/[\x00-\x1f\x7f]/.test(value)}function validReference(ref){
+return ref&&["component","net","sheet"].includes(ref.kind)&&bounded2(ref.sheetId,128)&&bounded2(ref.id,128)&&bounded2(ref.label,256)&&(ref.kind!=="sheet"||ref.id===
+ref.sheetId)}function schematicNetIndex(pages){let aliases=new Map,vertex=i=>aliases.get(i)??i,contacts=new Map,links=[],hubs=new Map,count=0,conflicting=new Set(conflictingSchematicReferences(
+pages).keys()),{pins,anchors,points,names,root}=schematicConnectivity(pages,conflicting,{coincident:(i,previous)=>aliases.set(i,vertex(previous)),contact(wire,i){
+if(++count>15e4)throw new Error("Too many wire contacts for schematic highlighting.");let ids=contacts.get(wire.id)??[];ids.push(vertex(i)),contacts.set(wire.id,
+ids)},link(a,b,signal){if(signal===void 0)links.push([a,b]);else{let hub=hubs.get(signal);hub===void 0&&(hub=-hubs.size-1,hubs.set(signal,hub),links.push([hub,b])),
+links.push([hub,a])}}}),groups=new Map;function group(i){let id=root(i),net=groups.get(id)??{pins:[],wires:[],markers:[]};return groups.set(id,net),net}let power=new Set;
+for(let{circuit}of pages){for(let part of circuit.parts)child(circuit.libraries[part.libId],"power")&&power.add(part.id);for(let wire of circuit.wires)group(anchors.
+get(wire.id)).wires.push(wire);for(let marker of[...circuit.labels,...circuit.junctions])group(anchors.get(marker.id)).markers.push(marker.id)}for(let pin of pins)
+group(pin.index).pins.push(pin);let preferred=preferredNetNames(names,root),nets=[],unnamed=new Set;for(let[id,net]of groups){let labels=preferred.get(id)??[];if(!net.
+wires.length&&!labels.length&&new Set(net.pins.map(p=>p.key)).size<2)continue;let name=schematicNetName(labels,net.pins);name||unnamed.add(String(id)),nets.push(
+{id:String(id),name:name||"Wire "+unnamed.size})}let order=new Intl.Collator(void 0,{numeric:!0});nets.sort((a,b)=>order.compare(a.name,b.name));function whole(id){
+let net=groups.get(Number(id));return{net:id,symbols:new Set(net.pins.map(pin=>pin.part.id)),markers:new Set(net.markers),wires:new Set(net.wires.map(wire=>wire.
+id))}}function tagged(members,owners,color){let result={color,symbols:new Map(members),markers:new Set,wires:new Map},graph=new Map,positions=new Map;function connect(a,b,wire){
+if(a===b)return;let left=graph.get(a)??[],right=graph.get(b)??[];left.push({to:b,wire}),right.push({to:a,wire}),graph.set(a,left),graph.set(b,right)}for(let[a,b]of links)
+connect(vertex(a),vertex(b));for(let net of groups.values()){let terminals=net.pins.filter(p=>members.has(p.part.id)&&!p.noConnect);if(new Set(terminals.map(pin=>owners.
+get(pin.part.id).id)).size<2)continue;for(let{id,a,b}of net.wires){let ids=contacts.get(id)?.slice();if(!ids)continue;let axis=Math.abs(b.x-a.x)>Math.abs(b.y-a.
+y)?"x":"y";ids.sort((i,j)=>points[i][axis]-points[j][axis]),positions.set(id,v=>Math.min(1,Math.max(0,(points[v][axis]-a[axis])/(b[axis]-a[axis]))));for(let i=1;i<
+ids.length;i++)connect(ids[i-1],ids[i],id)}let start=vertex(terminals[0].index),parent=new Map,queue=[start],remote=[],visit=(from,to,wire)=>{to===start||parent.
+has(to)||(parent.set(to,{to:from,wire}),queue.push(to))};for(let i=0,j=0;i<queue.length||j<remote.length;){if(i===queue.length){let{from:from2,to}=remote[j++];visit(
+from2,to);continue}let from=queue[i++];for(let{wire,to}of graph.get(from)??[])wire?visit(from,to,wire):remote.push({from,to})}let used=new Set([start]);for(let pin of terminals){
+let v=vertex(pin.index);for(;!used.has(v);){let edge=parent.get(v);if(!edge)throw new Error("Could not trace the schematic connection at "+pin.part.ref+".");if(used.
+add(v),edge.wire){let segments=result.wires.get(edge.wire)??[],at=positions.get(edge.wire);segments.push([at(v),at(edge.to)]),result.wires.set(edge.wire,segments)}
+v=edge.to}}for(let id of net.markers)used.has(vertex(anchors.get(id)))&&result.markers.add(id);for(let pin of net.pins)power.has(pin.part.id)&&used.has(vertex(pin.
+index))&&result.symbols.set(pin.part.id,color)}return result}function hiddenConnections(hidden){let ids=new Set;for(let id of hidden){let net=groups.get(Number(
+id));if(net){for(let wire of net.wires)ids.add(wire.id);for(let marker of net.markers)ids.add(marker)}}return ids}function pinNets(){return nets.flatMap(({id})=>groups.
+get(Number(id)).pins.map(({key,part})=>({id,key,partId:part.id})))}function powerLabels(id){return new Set(groups.get(Number(id)).pins.filter(p=>p.powerLabel).map(
+p=>p.part.id))}return{nets,whole,tagged,hiddenConnections,pinNets,powerLabels,unnamed,conflicting}}function designTargets(pages,includeNets=!0){let targets=[],index,netError;if(includeNets)try{index=schematicNetIndex(pages)}catch(error){netError="Net referenc\
+es unavailable. "+error.message}let owners=new Map;for(let page of pages){let{circuit,name}=page,sheetId=circuit.id,sheetName=name.slice(0,256);for(let part of circuit.
+parts)targets.push({reference:{kind:"component",sheetId,sheetName,id:part.id,label:displayPartReference(part,circuit.libraries[part.libId]),value:part.value.slice(
+0,256)},objectIds:[part.id]});if(targets.push({reference:{kind:"sheet",sheetId,sheetName,id:sheetId,label:name,componentCount:circuit.parts.length},objectIds:[]}),
+index)for(let item of[...circuit.labels,...circuit.wires,...circuit.junctions,...circuit.parts])owners.set(item.id,page)}if(index)for(let net of index.nets){let{
+markers,wires,symbols}=index.whole(net.id),members=new Map;for(let id of[...markers,...wires,...symbols]){let page=owners.get(id),ids=members.get(page)??[];ids.
+push(id),members.set(page,ids)}for(let[{circuit,name},ids]of members){let geometry2=ids.filter(id=>!symbols.has(id));targets.push({reference:{kind:"net",id:ids[0],
+label:net.name,sheetId:circuit.id,sheetName:name.slice(0,256),wireCount:ids.filter(id=>wires.has(id)).length},objectIds:geometry2.length?geometry2:ids,memberIds:ids})}}
+return{targets:targets.filter(target=>validReference(target.reference)),netError}}function matchesDesignReference(ref,current,memberIds){return ref.kind===current.
+kind&&ref.sheetId===current.sheetId&&ref.label===current.label&&(memberIds?memberIds.includes(ref.id):ref.id===current.id)}function resolveDesignTargets(pages,refs){
+if(!Array.isArray(refs)||refs.length>8||!refs.every(validReference))throw new Error("Invalid design references in the message.");let{targets,netError}=designTargets(
+pages,refs.some(ref=>ref.kind==="net"));if(netError)throw new Error(netError);return refs.map(ref=>{let matches=targets.filter(({reference,memberIds})=>matchesDesignReference(
+ref,reference,memberIds));if(matches.length!==1)throw new Error(`@${ref.label} is no longer available on this sheet. Remove or reselect the reference.`);let[target]=matches;
+return{...target,reference:{...target.reference,id:ref.id}}})}function validateReferenceContext(pages,refs){let targets=resolveDesignTargets(pages,refs);for(let[
+i,{reference}]of targets.entries()){let item=refs[i];if(Object.keys(item).length!==Object.keys(reference).length||Object.entries(reference).some(([key,value])=>item[key]!==
+value))throw new Error("Invalid design reference context.")}}import{parseProject,projectSchematicPages as projectSchematicPages3,projectSchematicSymbols as projectSchematicSymbols3}from"./project-format.mjs";import{compileCapabilitySchema as compileCapabilitySchema3}from"./capability-schema-format.mjs";var object3=(properties,optional=[])=>({type:"object",properties,required:Object.keys(properties).filter(key=>!optional.includes(key)),additionalProperties:!1}),
+number=(minimum,maximum)=>({type:"number",minimum,maximum}),vector=(minimum,maximum)=>object3({x:number(minimum,maximum),y:number(minimum,maximum),z:number(minimum,
+maximum)}),identity={type:"string",pattern:"^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"},modelCadProfileSchema={oneOf:[object3({kind:{const:"rectang\
+le"}}),object3({kind:{const:"circle"}}),object3({kind:{const:"polygon"},points:{type:"array",minItems:3,maxItems:128,items:object3({x:number(-500,500),y:number(
+-500,500)})}})]},modelCadEdgeTreatmentSchema=object3({kind:{enum:["chamfer","fillet"]},distanceMm:number(.01,500),edges:{type:"array",minItems:1,maxItems:448,uniqueItems:!0,
+items:{type:"string",maxLength:32,pattern:"^(?:profile:(?:top|bottom):[0-9]{1,3}|side:[0-9]{1,3})$"}}}),finishSchema={type:"array",minItems:1,maxItems:16,items:object3(
+{kind:{enum:["chamfer","fillet"]},distanceMm:number(.01,500),edges:{type:"array",minItems:1,maxItems:64,uniqueItems:!0,items:object3({min:vector(-500,500),max:vector(
+-500,500),lengthMm:number(1e-6,1e4)})}})};function booleanSchema(depth,drawing){return object3({operation:{enum:["union","difference","intersection"]},operands:{
+type:"array",minItems:2,maxItems:2,items:object3({shape:shapeSchema(depth+1,drawing),position:vector(-1e5,1e5),rotation:vector(-360,360)})}})}function shapeSchema(depth,drawing){
+let assembly=drawing==="assembly",common={size:vector(.5,1e3),edgeTreatment:modelCadEdgeTreatmentSchema,...assembly&&{finishes:finishSchema}},optional=["edgeTre\
+atment","finishes"],alternatives=[object3({kind:{enum:assembly?["box","cylinder","sphere","cone"]:["box","cylinder"]},...common,topDiameterMm:number(.5,1e3)},[...optional,
+"topDiameterMm"]),object3({kind:{const:"extrusion"},...common,profile:modelCadProfileSchema},optional)];return depth<=4&&alternatives.push(object3({kind:{const:"\
+boolean"},...common,boolean:booleanSchema(depth,drawing)},optional)),{oneOf:alternatives}}var modelCadShapeSchema=shapeSchema(0,"assembly"),componentStepBooleanSchema=booleanSchema(
+0,"component"),panelLabelLimit=64,modelCadObjectSchema=object3({id:identity,footprintId:identity,name:{type:"string",minLength:1,maxLength:80,pattern:"^[^\\x00-\\\
+x1f\\x7f]+$"},kind:{enum:["box","cylinder","sphere","cone","extrusion","boolean"]},position:vector(-1e5,1e5),rotation:vector(-360,360),size:vector(.5,1e3),topDiameterMm:number(
+.5,1e3),material:{enum:["aluminium","pmma","plastic"]},opacity:number(.05,1),color:{type:"string",pattern:"^#[0-9a-fA-F]{6}$",minLength:7,maxLength:7},labels:{type:"\
+array",minItems:1,maxItems:panelLabelLimit,items:object3({text:{type:"string",minLength:1,maxLength:40,pattern:"^[^\\x00-\\x1f\\x7f]+$"},x:number(-500,500),y:number(
+-500,500),heightMm:number(.5,20),rotation:{enum:[0,90,180,270]}})},profile:modelCadProfileSchema,edgeTreatment:modelCadEdgeTreatmentSchema,finishes:finishSchema,
+boolean:booleanSchema(0,"assembly")},["profile","edgeTreatment","finishes","boolean","color","topDiameterMm","footprintId","labels"]),modelCadSchema=object3({version:{
+const:1},objects:{type:"array",maxItems:64,items:modelCadObjectSchema}});import{pcbStrokeText}from"./pcb-stroke-format.mjs";function supportsPanelLabels(shape){for(;shape.boolean?.operation==="difference";){let target=shape.boolean.operands[0];
+if(Object.values(target.rotation).some(Boolean)||Object.values(target.position).some(n=>Math.abs(n)>1e-6))return!1;shape=target.shape}return shape.kind==="box"||
+shape.profile?.kind==="rectangle"}function panelLegend(label2){let h=label2.heightMm,lines=pcbStrokeText({value:label2.text,size:{x:h*.88,y:h},thickness:h*.16,rotation:label2.
+rotation},{x:0,y:0});if("unsupported"in lines)throw new Error("Unsupported panel label "+lines.unsupported+".");if(!lines.paths.length)throw new Error("Enter a \
+terminal name.");let points=lines.paths.flat();function axis(key,padding){let values=points.map(p=>p[key]),min=Math.min(...values),max=Math.max(...values);return{
+center:(min+max)/2,span:max-min+padding*h}}let vertical=label2.rotation===90||label2.rotation===270,x=axis("x",vertical?1:1.5),y=axis("y",vertical?1.5:1);return{
+x:label2.x,y:label2.y,width:x.span,height:y.span,stroke:lines.width,paths:lines.paths.map(path=>path.map(p=>({x:p.x-x.center+label2.x,y:p.y-y.center+label2.y})))}}
+function printObstacles(body,boundsOf){let top=body.size.z/2,obstacles=[];function tool(operand,offset={x:0,y:0,z:0}){let{position,rotation,shape}=operand,at={x:position.
+x+offset.x,y:position.y+offset.y,z:position.z+offset.z};if(shape.boolean?.operation==="union"&&!Object.values(rotation).some(Boolean)){for(let child2 of shape.boolean.
+operands)tool(child2,at);return}let{min,max}=boundsOf({...operand,position:at});max.z>=top-1e-6&&min.z<=top+1e-6&&obstacles.push({x:(min.x+max.x)/2,y:(min.y+max.
+y)/2,width:max.x-min.x,height:max.y-min.y})}let stock=body;for(;;){for(let{edges,distanceMm:d}of stock.finishes??[])for(let{min,max}of edges)max.z+d>=top&&obstacles.
+push({x:(min.x+max.x)/2,y:(min.y+max.y)/2,width:max.x-min.x+2*d,height:max.y-min.y+2*d});if(!stock.boolean)break;tool(stock.boolean.operands[1]),stock=stock.boolean.
+operands[0].shape}if(stock.edgeTreatment){let{edges,distanceMm:d}=stock.edgeTreatment,w=body.size.x,h=body.size.y;for(let[i,[sx,sy]]of[[-1,-1],[1,-1],[1,1],[-1,
+1]].entries())edges.includes("side:"+i)&&obstacles.push({x:sx*(w-d)/2,y:sy*(h-d)/2,width:d,height:d}),edges.includes("profile:top:"+i)&&obstacles.push(i%2?{x:sx*
+(w-d)/2,y:0,width:d,height:h}:{x:0,y:sy*(h-d)/2,width:w,height:d})}return obstacles}function validatePanelLabels(body,boundsOf){if(!supportsPanelLabels(body))throw new Error(
+"Panel labels require rectangular stock with a fixed local top face.");let bounds=body.labels.map(panelLegend),obstacles=printObstacles(body,boundsOf);for(let[i,
+label2]of bounds.entries()){if(Math.abs(label2.x)+label2.width/2>body.size.x/2||Math.abs(label2.y)+label2.height/2>body.size.y/2)throw new Error("Move label "+(i+
+1)+" inside the panel or reduce its height.");let overlaps=other2=>Math.abs(label2.x-other2.x)<(label2.width+other2.width)/2&&Math.abs(label2.y-other2.y)<(label2.
+height+other2.height)/2,other=bounds.findIndex((rect,index)=>index<i&&overlaps(rect));if(other>=0)throw new Error(`Panel labels ${other+1} and ${i+1} overlap. M\
+ove one or reduce its height.`);if(obstacles.some(overlaps))throw new Error("Move label "+(i+1)+" away from the cut or finished edge.")}}var MODEL_CAD_EXTENSION="org.openpe.model-cad";var checkObject=compileCapabilitySchema3(modelCadObjectSchema),checkModel=compileCapabilitySchema3(modelCadSchema),checkShape=compileCapabilitySchema3(modelCadShapeSchema),
+checkProfile=compileCapabilitySchema3(modelCadProfileSchema),fail2=message=>{throw new Error(`Model CAD: ${message}`)},epsilon=1e-6,cross=(a,b,c)=>(b.x-a.x)*(c.
+y-a.y)-(b.y-a.y)*(c.x-a.x),segmentDistance2=(p,a,b)=>{let dx=b.x-a.x,dy=b.y-a.y,t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy)));return Math.
+hypot(p.x-a.x-t*dx,p.y-a.y-t*dy)};function intersects(a,b,c,d){let abC=cross(a,b,c),abD=cross(a,b,d),cdA=cross(c,d,a),cdB=cross(c,d,b);return abC*abD<0&&cdA*cdB<
+0?!0:[[abC,c,a,b],[abD,d,a,b],[cdA,a,c,d],[cdB,b,c,d]].some(([area,point,start,end])=>Math.abs(area)<=epsilon?segmentDistance2(point,start,end)<=epsilon:!1)}function validateModelCadProfile(input,size){
+let result=checkProfile(input);if(!result.valid)return fail2(`Invalid profile: ${result.error}.`);if(![size.x,size.y].every(n=>Number.isFinite(n)&&n>=.5&&n<=1e3))
+return fail2("Profile dimensions must be between 0.5 and 1,000 mm.");let profile=input;if(profile.kind==="circle"){if(size.x!==size.y)return fail2("A circular p\
+rofile must have equal X and Y diameters.")}else if(profile.kind==="polygon"){let{points}=profile;for(let i=0;i<points.length;i++){let a=points[i],b=points[(i+1)%
+points.length];if(Math.hypot(b.x-a.x,b.y-a.y)<=epsilon)return fail2("Polygon profile edges must have positive length; do not repeat the closing point.")}let area=0;
+for(let i=0;i<points.length;i++){let a=points[i],b=points[(i+1)%points.length];area+=a.x*b.y-b.x*a.y;for(let j=i+1;j<points.length;j++)if(!(j===i+1||i===0&&j===
+points.length-1)&&intersects(a,b,points[j],points[(j+1)%points.length]))return fail2("Polygon profiles cannot cross or touch themselves.")}if(Math.abs(area)<=epsilon)
+return fail2("A polygon profile must enclose positive area.");let xs=points.map(p=>p.x),ys=points.map(p=>p.y),minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.
+min(...ys),maxY=Math.max(...ys);if(Math.abs(minX+maxX)>epsilon||Math.abs(minY+maxY)>epsilon)return fail2("Polygon profile bounds must be centred on the local or\
+igin.");if(Math.abs(maxX-minX-size.x)>epsilon||Math.abs(maxY-minY-size.y)>epsilon)return fail2("Polygon profile bounds must match the extrusion X and Y dimensio\
+ns.")}return profile}function selectableEdges(shape){if(shape.kind==="boolean"||shape.kind==="sphere"||shape.topDiameterMm!==void 0)return[];if(shape.kind==="co\
+ne")return[{id:"profile:bottom:0",label:"Base circular edge",kind:"circle",center:{x:0,y:0,z:-shape.size.z/2},radiusMm:shape.size.x/2}];let edges=[],profile=shape.
+kind==="extrusion"?shape.profile:shape.kind==="cylinder"?{kind:"circle"}:{kind:"rectangle"},points=profile.kind==="polygon"?profile.points:[{x:-shape.size.x/2,y:-shape.
+size.y/2},{x:shape.size.x/2,y:-shape.size.y/2},{x:shape.size.x/2,y:shape.size.y/2},{x:-shape.size.x/2,y:shape.size.y/2}];for(let side of["top","bottom"]){let z=(side===
+"top"?1:-1)*shape.size.z/2,label2=side==="top"?"Top":"Bottom";if(profile.kind==="circle")edges.push({id:`profile:${side}:0`,label:`${label2} circular edge`,kind:"\
+circle",center:{x:0,y:0,z},radiusMm:shape.size.x/2});else for(let index=0;index<points.length;index++)edges.push({id:`profile:${side}:${index}`,label:`${label2}\
+ edge ${index+1}`,kind:"line",start:{...points[index],z},end:{...points[(index+1)%points.length],z}})}if(profile.kind!=="circle")for(let index=0;index<points.length;index++)
+edges.push({id:`side:${index}`,label:`Vertical edge ${index+1}`,kind:"line",start:{...points[index],z:-shape.size.z/2},end:{...points[index],z:shape.size.z/2}});
+return edges}function validateModelCadShape(input){let result=checkShape(input);if(!result.valid)return fail2(`Invalid shape: ${result.error}.`);let operations=0,boundaryCount=0,
+visit=(shape,depth)=>{if(shape.topDiameterMm!==void 0&&(shape.kind!=="cylinder"||shape.topDiameterMm>=shape.size.x-epsilon))return fail2("A taper requires a cyl\
+inder with a smaller top diameter.");if(shape.kind==="cylinder"&&shape.size.x!==shape.size.y)return fail2("A cylinder must have equal X and Y diameters.");if(shape.
+kind==="cone"&&shape.size.x!==shape.size.y)return fail2("A cone must have equal X and Y base diameters.");if(shape.kind==="sphere"){if(shape.size.x!==shape.size.
+y||shape.size.x!==shape.size.z)return fail2("A sphere must have equal X, Y and Z diameters.");if(shape.finishes||shape.edgeTreatment)return fail2("A sphere has \
+no edges to finish.")}if(shape.kind==="extrusion"&&validateModelCadProfile(shape.profile,shape.size),shape.edgeTreatment){let treatment=shape.edgeTreatment,selected=treatment.
+edges,available=new Set(selectableEdges(shape).map(edge=>edge.id));if(selected.some(edge=>!available.has(edge)))return fail2("A selected edge is unavailable on \
+this base shape.");let d=treatment.distanceMm,count=Number(selected.some(edge=>edge.includes(":top:")))+Number(selected.some(edge=>edge.includes(":bottom:")));if(count*
+d>=shape.size.z-epsilon||2*d>=Math.min(shape.size.x,shape.size.y)-epsilon){let limit=Math.min(shape.size.x/2,shape.size.y/2,count?shape.size.z/count:1/0),dimension=treatment.
+kind==="fillet"?"fillet radius":"chamfer distance";return fail2(`Use a ${dimension} below ${Number(limit.toPrecision(10))} mm.`)}}for(let finish of shape.finishes??
+[]){if(boundaryCount+=finish.edges.length,boundaryCount>448)return fail2("A solid supports at most 448 finished edges.");for(let edge of finish.edges){let{min,max}=edge;
+for(let axis of["x","y","z"]){let half=shape.size[axis]/2;if(min[axis]>max[axis]||min[axis]<-half-1e-5||max[axis]>half+1e-5)return fail2("The selected edge must\
+ be within its solid.")}let span=Math.hypot(max.x-min.x,max.y-min.y,max.z-min.z);if(span<1e-6||edge.lengthMm<span-1e-5)return fail2("Invalid finished edge dimen\
+sions.")}}if(shape.kind==="boolean"){if(depth>4||++operations>32)return fail2("Boolean geometry exceeds the supported depth or operation count.");for(let operand of shape.
+boolean.operands)visit(operand.shape,depth+1);let bounds=booleanBounds(shape.boolean);for(let axis of["x","y","z"])if(bounds.max[axis]<=bounds.min[axis]||bounds.
+min[axis]<-shape.size[axis]/2-epsilon||bounds.max[axis]>shape.size[axis]/2+epsilon)return fail2("The Boolean envelope must contain its positive bounded result.")}};
+return visit(input,0),input}function modelCadShape(body){let shape={kind:body.kind,size:{x:body.size.x,y:body.size.y,z:body.size.z}};return body.topDiameterMm!==
+void 0&&(shape.topDiameterMm=body.topDiameterMm),body.profile&&(shape.profile=body.profile.kind==="polygon"?{kind:"polygon",points:body.profile.points.map(({x,y})=>({
+x,y}))}:{kind:body.profile.kind}),body.edgeTreatment&&(shape.edgeTreatment={kind:body.edgeTreatment.kind,distanceMm:body.edgeTreatment.distanceMm,edges:[...body.
+edgeTreatment.edges]}),body.finishes&&(shape.finishes=body.finishes.map(finish=>({kind:finish.kind,distanceMm:finish.distanceMm,edges:finish.edges.map(({min,max,
+lengthMm})=>({min:{x:min.x,y:min.y,z:min.z},max:{x:max.x,y:max.y,z:max.z},lengthMm}))}))),body.boolean&&(shape.boolean={operation:body.boolean.operation,operands:body.
+boolean.operands.map(operand=>({shape:modelCadShape(operand.shape),position:{x:operand.position.x,y:operand.position.y,z:operand.position.z},rotation:{x:operand.
+rotation.x,y:operand.rotation.y,z:operand.rotation.z}}))}),shape}function modelCadOperandBounds(operand){if(operand.shape.kind==="sphere"){let r=operand.shape.size.x/2,{x,y,z}=operand.position;return{min:{x:x-r,y:y-r,z:z-r},max:{
+x:x+r,y:y+r,z:z+r}}}let min={x:1/0,y:1/0,z:1/0},max={x:-1/0,y:-1/0,z:-1/0},radians=n=>n*Math.PI/180,[rx,ry,rz]=[operand.rotation.x,operand.rotation.y,operand.rotation.
+z].map(radians),[sx,sy,sz]=[rx,ry,rz].map(Math.sin),[cx,cy,cz]=[rx,ry,rz].map(Math.cos);if(operand.shape.kind==="cone"){let axis={x:sy,y:-sx*cy,z:cx*cy};for(let key of[
+"x","y","z"]){let dz=axis[key]*operand.shape.size.z/2,span=operand.shape.size.x/2*Math.sqrt(Math.max(0,1-axis[key]**2));min[key]=operand.position[key]+Math.min(
+dz,-dz-span),max[key]=operand.position[key]+Math.max(dz,-dz+span)}return{min,max}}for(let x of[-operand.shape.size.x/2,operand.shape.size.x/2])for(let y of[-operand.
+shape.size.y/2,operand.shape.size.y/2])for(let z of[-operand.shape.size.z/2,operand.shape.size.z/2]){let zx=cz*x-sz*y,zy=sz*x+cz*y,yx=cy*zx+sy*z,yz=-sy*zx+cy*z,
+point={x:yx+operand.position.x,y:cx*zy-sx*yz+operand.position.y,z:sx*zy+cx*yz+operand.position.z};for(let axis of["x","y","z"])min[axis]=Math.min(min[axis],point[axis]),
+max[axis]=Math.max(max[axis],point[axis])}return{min,max}}function booleanBounds(operation){let[target,tool]=operation.operands.map(modelCadOperandBounds);if(operation.
+operation==="difference")return target;let min={...target.min},max={...target.max};for(let axis of["x","y","z"])min[axis]=operation.operation==="union"?Math.min(
+min[axis],tool.min[axis]):Math.max(min[axis],tool.min[axis]),max[axis]=operation.operation==="union"?Math.max(max[axis],tool.max[axis]):Math.min(max[axis],tool.
+max[axis]);return{min,max}}function validateObjectParameters(body){return body.name.trim()?(validateModelCadShape(modelCadShape(body)),body.labels&&validatePanelLabels(body,modelCadOperandBounds),
+body):fail2("An object name is required.")}var validatedModels=new WeakSet;function validateModelCad(input){let model=input;if(validatedModels.has(model))return model;
+let result=checkModel(input);if(!result.valid)return fail2(`Invalid model: ${result.error}.`);if(JSON.stringify(model).length>256e3)return fail2("Model paramete\
+rs exceed the supported 256,000-character native limit.");let identities=new Set;for(let body of model.objects){if(validateObjectParameters(body),identities.has(
+body.id.toLowerCase()))return fail2("Object identities must be unique.");identities.add(body.id.toLowerCase())}return isOwnedProjectNode(model)&&validatedModels.
+add(model),model}function modelCadFromProject(project){let input=project.extensions[MODEL_CAD_EXTENSION];return input===void 0?null:validateModelCad(input)}var collectionLimit=256,bounded3=items=>({total:items.length,items:items.slice(0,collectionLimit),...items.length>collectionLimit?{truncated:!0}:{}});function agentPromptContext(value,progressive=!1,validatedProject){
+if(!value||typeof value!="object"||Array.isArray(value))return value;let context=value,workspace=context.workspace;if(!workspace)return value;let project=validatedProject??
+parseProject(JSON.stringify(workspace.project)),datasheet=projectDatasheetContext(project),selected=new Set(Array.isArray(workspace.ui.selection)?workspace.ui.selection:
+[]),summarizeSheet=circuit=>{let active=circuit.id===workspace.ui.activeSchematicId,summary={id:circuit.id,title:circuit.title,counts:{components:circuit.parts.
+length,wires:circuit.wires.length,labels:circuit.labels.length,junctions:circuit.junctions.length,noConnects:circuit.noConnects?.length??0}};if(!active)return summary;
+if(progressive)return{...summary,selectedComponents:bounded3(circuit.parts.filter(part=>selected.has(part.id)).map(({id,ref,value:value2})=>({id,ref,value:value2})))};
+let parts=[...circuit.parts].sort((a,b)=>Number(selected.has(b.id))-Number(selected.has(a.id))),visibleParts=parts.slice(0,collectionLimit),groups=projectNetGroups(
+circuit).map(group=>({...group,selected:group.pins.some(key=>!key.startsWith("physical:")&&selected.has(JSON.parse(key)[0]))||group.wires.some(index=>selected.has(
+circuit.wires[index].id))||group.labels.some(index=>selected.has(circuit.labels[index].id))})).sort((a,b)=>Number(b.selected)-Number(a.selected)),byId=new Map(circuit.
+parts.map(part=>[part.id,part])),symbols=[...new Set(visibleParts.map(part=>part.libId))];return{...summary,components:bounded3(parts.map(({raw,fields,...part})=>{
+let properties=partFields({raw,fields});return{...part,...properties.Footprint?{footprint:properties.Footprint}:{},...properties.Description?{description:properties.
+Description}:{},simulation:Object.fromEntries(Object.entries(properties).filter(([key])=>key.startsWith("Sim.")))}})),connections:bounded3(groups.map(group=>({labels:[
+...new Set(group.labels.map(index=>circuit.labels[index].text))],pins:group.pins.filter(key=>!key.startsWith("physical:")).map(key=>{let[id,pin]=JSON.parse(key);
+return[byId.get(id).ref,pin]})}))),symbolPins:Object.fromEntries(symbols.map(id=>[id,bounded3(children(circuit.libraries[id],"symbol").flatMap(unit=>children(unit,
+"pin").map(pin=>({unit:val(unit),number:val(child(pin,"number")),name:val(child(pin,"name")),type:val(pin)}))))])),selectedGeometry:{wires:bounded3(circuit.wires.
+filter(wire=>selected.has(wire.id)).map(({raw:_raw,...wire})=>wire)),labels:bounded3(circuit.labels.filter(label2=>selected.has(label2.id)).map(({raw:_raw,...label2})=>label2)),
+junctions:bounded3(circuit.junctions.filter(point=>selected.has(point.id)).map(({raw:_raw,...point})=>point)),noConnects:bounded3((circuit.noConnects??[]).filter(
+point=>selected.has(point.id)).map(({raw:_raw,...point})=>point)),pins:visibleParts.filter(part=>selected.has(part.id)).map(part=>{let positions=pinPositions(part,
+circuit.libraries[part.libId]);return{componentId:part.id,pins:bounded3(unitGraphics(circuit.libraries[part.libId],part.unit||1).flatMap(unit=>children(unit,"pi\
+n")).map((pin,index)=>({number:val(child(pin,"number")),...positions[index]})))}})}}},board=project.pcb,padPlacement=workspace.padPlacementRules,padPlacementRules=board&&
+padPlacement?.boardId===board.id?{total:padPlacement.total,items:describePadPlacementRules(board,padPlacement.items,projectSchematicSymbols3(project)).map(({padReference,
+targetReference,...rule})=>({...rule,padReference:padReference?.slice(0,96)??null,targetReference:targetReference?.slice(0,96)??null})),...padPlacement.total>padPlacement.
+items.length?{truncated:!0}:{}}:void 0,model=modelCadFromProject(project),layout=context.layout,{projects:_projects,...observedUI}=workspace.ui;return{id:context.
+id,basis:context.basis,...layout?{layout:{id:layout.id,circuitId:layout.circuitId,basis:layout.basis}}:{},workspace:{version:workspace.version,capturedAt:workspace.
+capturedAt,...workspace.references?.length?{references:workspace.references}:{},...progressive&&workspace.projectFolder?{projectFolder:workspace.projectFolder}:
+{},project:{id:project.id,name:project.name,units:project.units,schematics:projectSchematicPages3(project).map(({circuit,name,parentId,blockId})=>({...summarizeSheet(
+circuit),...parentId&&{name,parentId,blockId}})),nativeFileNames:project.nativeFiles?.files.map(({name})=>name),pcb:board?{id:board.id,layers:board.layers,thickness:board.
+thickness,counts:Object.fromEntries(["nets","footprints","tracks","vias","zones","graphics"].map(key=>[key,board[key].length])),...padPlacementRules?{padPlacementRules}:
+{},...!progressive&&workspace.ui.view==="layout"?{footprints:bounded3(board.footprints.map(({id,reference,libraryId,x,y,rotation,side,pads})=>({id,reference,libraryId,
+x,y,rotation,side,padCount:pads.length})))}:{}}:null,modelCad:model?{objectCount:model.objects.length,...!progressive&&workspace.ui.view==="3d"?{objects:model.objects.
+map(({id,name,kind,position,rotation,size})=>({id,name,kind,position,rotation,size}))}:{}}:null},source:{pending:workspace.source.pending,error:workspace.source.
+error,draftCharacters:workspace.source.draftCharacters},ui:progressive?{active:workspace.ui.active,view:workspace.ui.view,activeSchematicId:workspace.ui.activeSchematicId,
+selection:bounded3([...selected])}:observedUI,icDatasheet:progressive?{status:datasheet.status,bindings:bounded3(datasheet.bindings),document:datasheet.record?.
+datasheet}:datasheet,simulation:progressive?{status:workspace.simulation?.status}:workspace.simulation,thermal:progressive&&workspace.thermal?{status:workspace.
+thermal.status}:workspace.thermal}}}var sourceError="Source edits are invalid. Review them in Source.";function agentSource(draft,error){return{pending:draft!==null,draft:null,error:error?sourceError:
+"",draftCharacters:draft?.length??0}}function validateAgentWorkspaceContext(value,circuitId,basis){if(value===void 0)return;let context=value,fail3=()=>{throw new Error(
+"Invalid Agent workspace context.")},nodes=0;function finiteJSON(item,depth=0){(++nodes>1e6||depth>64)&&fail3(),typeof item=="number"&&!Number.isFinite(item)?fail3():
+Array.isArray(item)?item.forEach(entry=>finiteJSON(entry,depth+1)):item&&typeof item=="object"?Object.values(item).forEach(entry=>finiteJSON(entry,depth+1)):item!==
+null&&!["string","number","boolean"].includes(typeof item)&&fail3()}if(finiteJSON(value),(!context||context.version!==1||typeof context.capturedAt!="string"||!Number.
+isFinite(Date.parse(context.capturedAt))||!context.source||typeof context.source.pending!="boolean"||!["",sourceError].includes(context.source.error)||context.source.
+draft!==null||!Number.isSafeInteger(context.source.draftCharacters)||context.source.draftCharacters<0||context.source.draftCharacters>8*1024*1024||!context.source.
+pending&&context.source.draftCharacters!==0||Object.keys(context.source).some(key=>!["pending","draft","error","draftCharacters"].includes(key))||!context.ui||Array.
+isArray(context.ui)||!context.simulation)&&fail3(),context.project&&typeof context.project=="object"&&"nativeFiles"in context.project){let files2=context.project.
+nativeFiles?.files;(!Array.isArray(files2)||files2.some(file=>!file||typeof file.name!="string"||!isAgentWorkspaceDesignFile(file.name)))&&fail3()}let project=parseProject2(
+JSON.stringify(context.project));if(context.references!==void 0&&validateReferenceContext(projectSchematicPages4(project),context.references),context.projectFolder!==
+void 0&&(typeof context.projectFolder!="string"||!/^[^/\x00-\x1f]{1,255}$/.test(context.projectFolder))&&fail3(),context.padPlacementRules!==void 0&&validateAgentPadPlacementContext(
+context.padPlacementRules,project.pcb?.id),(!circuitId||!findSchematic(project,circuitId)||context.ui.activeSchematicId!==circuitId)&&fail3(),context.icDatasheet!==
+void 0){let canonical=item=>Array.isArray(item)?"["+item.map(canonical).join(",")+"]":item&&typeof item=="object"?"{"+Object.keys(item).sort().map(key=>JSON.stringify(
+key)+":"+canonical(item[key])).join(",")+"}":JSON.stringify(item);canonical(context.icDatasheet)!==canonical(projectDatasheetContext(project))&&fail3()}context.
+thermal!==void 0&&(validateAgentThermalContext(context.thermal,project.pcb?.id,context.source.pending),!project.pcb&&"boardId"in context.thermal&&context.thermal.
+boardId!==null&&fail3());let simulation=context.simulation;if(["disabled","not-opened"].includes(simulation.status))return("result"in simulation||"circuitId"in simulation)&&
+fail3(),project;if((!("circuitId"in simulation)||!["idle","detecting","unavailable","blocked","running","completed","stopped","failed"].includes(simulation.status))&&
+fail3(),"circuitId"in simulation&&(simulation.circuitId!==project.schematic.id||simulation.basis!==(project.nativeFiles?projectSchematicFingerprint(project):basis))&&
+fail3(),"result"in simulation&&simulation.result){(context.source.pending||!["running","completed","stopped"].includes(simulation.status)||!["live","completed",
+"partial"].includes(simulation.result.status)||simulation.result.status==="live"!=(simulation.status==="running")||simulation.result.status==="partial"!=(simulation.
+status==="stopped")||!Array.isArray(simulation.result.traces)||simulation.result.sampleCount<2)&&fail3();let result=simulation.result;(result.sampleCount>2e5||!Number.
+isInteger(result.sampleCount)||result.timeUnit!=="s"||!Array.isArray(result.timeRange)||result.timeRange.length!==2||result.timeRange.some(t=>typeof t!="number"||
+!Number.isFinite(t))||result.timeRange[0]<0||result.timeRange[0]>=result.timeRange[1]||!result.traces.length||result.traces.length>4096||new Set(result.traces.map(
+trace=>trace.vector)).size!==result.traces.length||Object.keys(result).some(key=>!["status","sampleCount","timeUnit","timeRange","sampling","traces"].includes(key)))&&
+fail3();let points=0;for(let trace of result.traces){(typeof trace.vector!="string"||!trace.vector||typeof trace.label!="string"||!["V","A"].includes(trace.unit)||
+!trace.statistics||Object.values(trace.statistics).some(v=>typeof v!="number"||!Number.isFinite(v))||trace.statistics.min>trace.statistics.max)&&fail3();for(let samples of[
+trace.samples,...trace.visibleWindow?[trace.visibleWindow.samples]:[]])(!Array.isArray(samples)||!samples.length||(points+=samples.length)>65e3||samples.some((pair,i)=>!Array.
+isArray(pair)||pair.length!==2||pair.some(v=>typeof v!="number"||!Number.isFinite(v))||pair[0]<result.timeRange[0]||pair[0]>result.timeRange[1]||i>0&&pair[0]<=samples[i-
+1][0]))&&fail3()}}return project}export{agentPromptContext,agentSource,validateAgentWorkspaceContext};

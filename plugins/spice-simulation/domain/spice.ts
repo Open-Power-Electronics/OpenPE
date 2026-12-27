@@ -1,6 +1,6 @@
 import { passiveValue } from '../../../lib/passive-value';
-import { pinPositions, libraries, type Circuit, type Part, type Point } from '../../../lib/circuit';
-import { displayPartValue, partFields, unitGraphics } from '../../../lib/library';
+import { partPinGeometry, libraries, type Circuit, type Part } from '../../../lib/circuit';
+import { displayPartValue, partFields, unitPins } from '../../../lib/library';
 import {
   activePassiveModel,
   canSelectPassiveSimulationModel,
@@ -13,7 +13,7 @@ import {
   spiceInitialConditions,
   type SpiceInitialCondition,
 } from '../../../lib/simulation-initial-conditions';
-import { child, children, val } from '../../../lib/sexpr';
+import { child, children, val, type SExpr } from '../../../lib/sexpr';
 import { onWire, samePoint } from '../../../lib/wiring';
 import { edgeBounds, makeBoundsIndex, queryBoundsIndex } from '../../../lib/pcb-collision';
 import { validateTransientTiming } from './spice-timing';
@@ -24,6 +24,7 @@ import {
   type SheetPage,
   type SchematicSymbols,
 } from '../../../lib/schematic-hierarchy';
+import { schematicAnchors } from '../../../lib/schematic-contacts';
 import { schematicConnectivity } from '../../../lib/schematic-connectivity';
 import {
   participatesInSimulation,
@@ -112,6 +113,21 @@ export function spiceCircuitForPages(pages: readonly SheetPage[]): SpiceCircuit 
 export const spiceLibrary = (d: SchematicSymbols, p: Part) =>
   d.symbolLibrary?.(p.id) ?? d.libraries[p.libId];
 
+/** Shared by the reference generators, curated comparisons and basic models. */
+export function spicePinSignature(pins: readonly SExpr[]) {
+  return pins
+    .map((pin) =>
+      JSON.stringify([
+        val(child(pin, 'number')),
+        child(pin, 'at')?.slice(1),
+        child(pin, 'length')?.slice(1),
+        pin[1],
+      ]),
+    )
+    .sort()
+    .join('|');
+}
+
 export const spiceHasNoConnects = (d: SpiceCircuit) =>
   d.pages?.some(({ circuit }) => hasSimulationNoConnects(circuit)) ?? hasSimulationNoConnects(d);
 /** Bind a curated sheet's intentional open pins independent of page order and IDs.
@@ -122,8 +138,8 @@ export function spiceNoConnectPins(d: SpiceCircuit) {
       if (!sheet.noConnects?.length) return [];
       const terminals = sheet.parts.flatMap((p) => {
         const lib = sheet.libraries[p.libId];
-        const pins = unitGraphics(lib, p.unit || 1).flatMap((s) => children(s, 'pin'));
-        return pinPositions(p, lib).map((position, i) => ({
+        const { definitions: pins, positions } = partPinGeometry(p, lib);
+        return positions.map((position, i) => ({
           position,
           id: p.ref + '.' + val(child(pins[i], 'number')),
         }));
@@ -259,23 +275,7 @@ function hierarchicalSpiceNets(
 /** Only anchors connect crossings: endpoints, pins, labels and explicit junctions. */
 export function spiceNets(d: SpiceCircuit, groundNames: readonly string[] = []) {
   if (d.pages) return hierarchicalSpiceNets(d, d.pages, groundNames);
-  const points: Point[] = [];
-  const parent: number[] = [];
-  const add = (p: Point) => {
-    points.push(p);
-    parent.push(parent.length);
-    return parent.length - 1;
-  };
-  const root = (n: number): number => {
-    while (parent[n] !== n) {
-      parent[n] = parent[parent[n]];
-      n = parent[n];
-    }
-    return n;
-  };
-  const join = (a: number, b: number) => {
-    parent[root(a)] = root(b);
-  };
+  const { points, add, root, join } = schematicAnchors(null);
   const wires = d.wires.map((w) => {
     const a = add(w.a),
       b = add(w.b);
@@ -284,10 +284,7 @@ export function spiceNets(d: SpiceCircuit, groundNames: readonly string[] = []) 
   });
   const pins = new Map<string, Map<string, number>>();
   for (const p of d.parts) {
-    const definitions = unitGraphics(d.libraries[p.libId], p.unit || 1).flatMap((s) =>
-      children(s, 'pin'),
-    );
-    const positions = pinPositions(p, d.libraries[p.libId]);
+    const { definitions, positions } = partPinGeometry(p, d.libraries[p.libId]);
     pins.set(
       p.id,
       new Map(definitions.map((pin, i) => [val(child(pin, 'number')), add(positions[i])])),
@@ -451,19 +448,7 @@ export function buildSpiceDeck(d: SpiceCircuit, input: unknown): SpiceDeck {
   if (unsupported) throw new Error(unsupported);
   for (const p of simulationParts(d)) {
     // A matching library ID alone cannot establish an electrical pin mapping.
-    const pinSignature = (lib: (typeof libraries)[string]) =>
-      unitGraphics(lib, p.unit || 1)
-        .flatMap((s) => children(s, 'pin'))
-        .map((pin) =>
-          JSON.stringify([
-            val(child(pin, 'number')),
-            child(pin, 'at')?.slice(1),
-            child(pin, 'length')?.slice(1),
-            pin[1],
-          ]),
-        )
-        .sort()
-        .join('|');
+    const pinSignature = (lib: SExpr) => spicePinSignature(unitPins(lib, p.unit || 1));
     const connector =
       p.libId === passiveConnectorSymbol &&
       activePassiveModel(partFields(p)) &&
@@ -601,7 +586,7 @@ export function buildSpiceDeck(d: SpiceCircuit, input: unknown): SpiceDeck {
         queue.push(n);
       }
   for (const p of simulationParts(d))
-    for (const pin of unitGraphics(spiceLibrary(d, p)).flatMap((s) => children(s, 'pin'))) {
+    for (const pin of unitPins(spiceLibrary(d, p))) {
       if (!seen.has(node(p, val(child(pin, 'number')))))
         throw new Error(
           `${p.ref}: disconnected circuit island. Connect it or remove it before simulating.`,

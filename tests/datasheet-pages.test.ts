@@ -5,6 +5,7 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
+import { temporaryDirectory } from './fixtures/temporary-directory';
 import {
   createDatasheetService,
   fetchDatasheet,
@@ -639,9 +640,9 @@ test('Codex protocol delivers the rendered PDF page as inputImage', async () => 
   }
 });
 
-test('Agent PDF attachments extract local page text only through an authenticated bounded request', async () => {
+test('Agent PDF attachments extract local page text only through an authenticated bounded request', async (t) => {
   const server = await startServer({
-    dataDir: await mkdtemp(path.join(os.tmpdir(), 'openpe-agent-pdf-')),
+    dataDir: await temporaryDirectory(t, 'agent-pdf'),
     datasheetFetcher: () => assert.fail('Attachments cannot fetch reviewed documents'),
     agentRunner: async () => assert.fail('Attaching a file cannot start an Agent'),
   });

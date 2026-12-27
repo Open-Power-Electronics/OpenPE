@@ -1,11 +1,11 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { parseCircuit, pinPositions } from '../lib/circuit';
+import { parseCircuit, partPinGeometry } from '../lib/circuit';
 import { homeExampleNativePath } from '../lib/home-examples';
-import { partFields, unitGraphics } from '../lib/library';
+import { partFields, unitPins } from '../lib/library';
 import { child, children, val } from '../lib/sexpr';
-import { spiceNets } from '../plugins/spice-simulation/domain/spice';
+import { spiceNets, spicePinSignature } from '../plugins/spice-simulation/domain/spice';
 import { prepareEmcFlybackValues } from './emc-flyback-values';
 import { prepareEmcFlybackModelBindings } from './emc-flyback-model-bindings';
 import { prepareEmcFlybackTestbench } from './emc-flyback-testbench';
@@ -39,9 +39,7 @@ prepareEmcFlybackTestbench(d);
 const nets = spiceNets(d, ['PGND']);
 const groups = new Map<string, string[]>();
 const parts = d.parts.map((p) => {
-  const definitions = unitGraphics(d.libraries[p.libId], p.unit || 1).flatMap((s) =>
-    children(s, 'pin'),
-  );
+  const definitions = unitPins(d.libraries[p.libId], p.unit || 1);
   for (const pin of definitions) {
     const number = val(child(pin, 'number'));
     const node = nets.node(p, number);
@@ -63,17 +61,7 @@ const parts = d.parts.map((p) => {
         ...partFields(p),
       }).filter(([key]) => /^spice|^sim[._]/i.test(key)),
     ),
-    pins: definitions
-      .map((pin) =>
-        JSON.stringify([
-          val(child(pin, 'number')),
-          child(pin, 'at')?.slice(1),
-          child(pin, 'length')?.slice(1),
-          pin[1],
-        ]),
-      )
-      .sort()
-      .join('|'),
+    pins: spicePinSignature(definitions),
   };
 });
 const control = await readFile(
@@ -94,10 +82,8 @@ await writeFile(
         .map((marker) =>
           d.parts
             .flatMap((p) => {
-              const pins = unitGraphics(d.libraries[p.libId], p.unit || 1).flatMap((s) =>
-                children(s, 'pin'),
-              );
-              return pinPositions(p, d.libraries[p.libId]).flatMap((position, i) =>
+              const { definitions: pins, positions } = partPinGeometry(p, d.libraries[p.libId]);
+              return positions.flatMap((position, i) =>
                 Math.abs(position.x - marker.x) < 1e-5 && Math.abs(position.y - marker.y) < 1e-5
                   ? [`${p.ref}.${val(child(pins[i], 'number'))}`]
                   : [],

@@ -1,4 +1,4 @@
-import type { PCBBounds } from './pcb-layout';
+import type { GeometryBounds } from './point-bounds';
 import { createLayoutGridApplicator } from './drawing-grid';
 import { flushLayoutCamera } from './layout-camera-presentation';
 
@@ -37,7 +37,10 @@ export function unwrapLayoutMotion(copy: SVGSVGElement) {
 }
 
 /** Fit board bounds independently of the interactive camera; keep visible layers. */
-export async function captureLayoutPNG(svg: SVGSVGElement, bounds: PCBBounds): Promise<DrawingPNG> {
+export async function captureLayoutPNG(
+  svg: SVGSVGElement,
+  bounds: GeometryBounds,
+): Promise<DrawingPNG> {
   flushLayoutCamera(svg);
   return captureSVGPNG(svg, bounds, 'layout');
 }
@@ -87,7 +90,7 @@ export async function captureSchematicPNG(svg: SVGSVGElement): Promise<DrawingPN
 
 async function captureSVGPNG(
   svg: SVGSVGElement,
-  bounds: PCBBounds,
+  bounds: GeometryBounds,
   surface: 'layout' | 'schematic',
 ): Promise<DrawingPNG> {
   const width = bounds.maxX - bounds.minX,

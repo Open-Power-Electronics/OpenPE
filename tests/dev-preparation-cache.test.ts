@@ -315,8 +315,11 @@ test('generated formats are cacheable while pinned inputs stay distinct from dis
     await writeFile(file, text);
   };
   const font = 'resources/third-party-source/newstroke-10.0.0/newstroke_font.cpp';
+  const styles = 'node_modules/katex/dist/katex.min.css';
+  const math = 'app/katex.generated.css';
   const model = 'examples/emc-flyback/models/EMC_flyback_control.lib';
   await put(font, 'pinned font');
+  await put(styles, 'dependency CSS');
   await put(model, 'pinned EMC model');
   await mkdir(path.join(f.root, 'lib'));
   await mkdir(path.join(f.root, 'server'));
@@ -326,6 +329,7 @@ test('generated formats are cacheable while pinned inputs stay distinct from dis
       logger: { status: () => {}, error: () => {} },
       prepare: async () => {
         await put('lib/manufacturing-font.json', 'generated font');
+        await put(math, 'generated math CSS');
         await put('server/manufacturing-format.mjs', 'generated format');
         await put('server/datasheet-format.d.mts', 'generated declaration');
       },
@@ -335,6 +339,12 @@ test('generated formats are cacheable while pinned inputs stay distinct from dis
   await put('examples/customer/notes.txt', 'ordinary project content');
   assert.equal(await run(), true);
   await put(font, 'edited font source');
+  assert.equal(await run(), false);
+  assert.equal(await run(), true);
+  await put(styles, 'different CSS');
+  assert.equal(await run(), false);
+  assert.equal(await run(), true);
+  await unlink(path.join(f.root, math));
   assert.equal(await run(), false);
   assert.equal(await run(), true);
   await put(model, 'edited EMC model source');

@@ -6,6 +6,7 @@ import {
   drawingCamera,
   drawingViewport,
   instanceFloats,
+  triangleFloats,
   panViewport,
   planeViewport,
   retainZoomCanvases,
@@ -346,6 +347,7 @@ export function createDrawingController() {
         const batch = new backend.Batch(
           (palette ??= drawingPalette(svg)),
           plane.zoomOnly ? atlas.caption : atlas.lookup,
+          plane.surface?.target.previous,
         );
         plane.paint(batch);
         drawing = batch.finish();
@@ -367,7 +369,8 @@ export function createDrawingController() {
         plane.grid?.layout !== drawing.grid?.layout
       )
         plane.viewport = undefined;
-      plane.bodies = drawing.instances.length / instanceFloats - drawing.labels;
+      const stride = drawing.fill ? triangleFloats : instanceFloats;
+      plane.bodies = drawing.instances.length / stride - drawing.labels;
       if (plane.clipped) {
         clearLabelClip(plane);
         plane.viewport = undefined;

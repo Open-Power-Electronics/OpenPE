@@ -15,12 +15,11 @@ f44492",modelSha256:"802dbf3123708b701ba9286c11cd9542d4d469ff51b138654e3c552af69
 https://www.ti.com/product/LMR70503",archive:"snvm973",file:"LMR70503_PSPICE_TRANS/LMR70503_TRANS.lib",subcircuit:"LMR70503_TRANS",sha256:"4c298112fe82f9991b11f\
 87010b97653a75df109fb6e7209fc3b9268429ea4bc",modelSha256:"1d661a243a8a44cab8f6e67448dfdafcc96249dea54f35927b25283e01e7aba9"},{id:"reference-lm2598-adj",chip:"LM\
 2598-ADJ",productUrl:"https://www.ti.com/product/LM2598",archive:"snvmae2",file:"LM2598_ADJ_TRANS.LIB",subcircuit:"LM2598_ADJ_TRANS",sha256:"6f1f62763a4495f5d7b\
-5562e179308d3f1527c70cc94f6c7be88108f10298e10",modelSha256:"b9c26b0f67ed3d7ad6e9f3375a1d7c55d068d5bc3c6298091a2a5e2699613e2f"}]};var referenceModels=reference_models_lock_default.models;var lm2596SourceModel={id:"lm2596-5",archive:"snvma62",file:"LM2596_5P0_TRANS.LIB",subcircuit:"LM2596_5\
-P0_TRANS",sha256:"c8d6730cb669b577e013acd14653ef2be12035e778b3b4449e384c93bab8636f",modelSha256:"bf883d939dbdce9c9146f9fd6d6c090e7cfb7afb5aaa01b6b8391ca06dbe813\
-4"};var controllerModelSources=[lm2596SourceModel,...referenceModels];var lm2596AdjustableDerivedModel={id:"openpe-lm2596-adj",library:"OpenPE:lm2596-adj-derive\
-d",subcircuit:"OPENPE_DERIVED_LM2596_ADJ_TRANS",sourceModelId:lm2596SourceModel.id,sourceSha256:lm2596SourceModel.modelSha256,sourceSubcircuit:lm2596SourceModel.
-subcircuit,referenceVoltage:1.235,description:"OpenPE-derived adjustable model based on the official TI LM2596 5 V model; internal feedback divider removed. Not\
- a TI-issued ADJ model."};var emc_flyback_models_lock_default={version:1,models:[{id:"emc-flyback-control",file:"models/EMC_flyback_control.lib",sha256:"a14c4f15e04f71b14516bf0c0310a3405\
+5562e179308d3f1527c70cc94f6c7be88108f10298e10",modelSha256:"b9c26b0f67ed3d7ad6e9f3375a1d7c55d068d5bc3c6298091a2a5e2699613e2f"}]};var referenceModels=reference_models_lock_default.models,lm2596SourceModel={id:"lm2596-5",archive:"snvma62",file:"LM2596_5P0_TRANS.LIB",subcircuit:"LM2596_5P0_T\
+RANS",sha256:"c8d6730cb669b577e013acd14653ef2be12035e778b3b4449e384c93bab8636f",modelSha256:"bf883d939dbdce9c9146f9fd6d6c090e7cfb7afb5aaa01b6b8391ca06dbe8134"},
+controllerModelSources=[lm2596SourceModel,...referenceModels],lm2596AdjustableDerivedModel={id:"openpe-lm2596-adj",library:"OpenPE:lm2596-adj-derived",subcircuit:"\
+OPENPE_DERIVED_LM2596_ADJ_TRANS",sourceModelId:lm2596SourceModel.id,sourceSha256:lm2596SourceModel.modelSha256,sourceSubcircuit:lm2596SourceModel.subcircuit,referenceVoltage:1.235,
+description:"OpenPE-derived adjustable model based on the official TI LM2596 5 V model; internal feedback divider removed. Not a TI-issued ADJ model."};var emc_flyback_models_lock_default={version:1,models:[{id:"emc-flyback-control",file:"models/EMC_flyback_control.lib",sha256:"a14c4f15e04f71b14516bf0c0310a3405\
 42007455366d3027be6b347e2ffd990"},{id:"emc-flyback-irf520n",file:"models/EMC_IRF520N.lib",sha256:"18f550ce97364443584040a446fda2da0f80112e8f8a3e5e19c540db14fabf\
 24"},{id:"emc-flyback-es2d",file:"models/EMC_ES2D.lib",sha256:"efdb2de11b34a6ac43143733dab76c0b56fc8d9d763e2ebc7084d9d16affa1e7"},{id:"emc-flyback-ss510c",file:"\
 models/EMC_SS510C.lib",sha256:"f514e87c3677bd64e0b28b6ad5189f41dc790ec10812d36e1d23c69df3cc3291"},{id:"emc-flyback-board",file:"models/EMC_board.lib",sha256:"ab\
@@ -30,11 +29,11 @@ ls/OpenPE_PFC.lib"},"usb-c-buck-boost":{id:"openpe-usb",sha256:"4a4a211afac9ef05
 openpe-bms",sha256:"ca6dba9aa1c9a739da8816fc49fcaf5d942d80b3fc04b5e7b1721c12df6f897a",file:"models/OpenPE_BMS.lib"},"llc-converter":{id:"openpe-llc",sha256:"859\
 02e71e0039f904194b6d172e976a92705d1d9c8551397fecf93ea03f463b9",file:"models/OpenPE_LLC.lib"}}};var simulationModelDefinitions=[...[lm2596SourceModel].map(model=>({id:model.id,sha256:model.modelSha256,file:`models/${model.id.toUpperCase()}.lib`})),...referenceModels.
 map(model=>({id:model.id,sha256:model.modelSha256,file:`models/${model.id.replace(/^reference-/,"").toUpperCase()}.lib`})),...emc_flyback_models_lock_default.models,
-...Object.values(power_models_lock_default.projects)];var definitionsByFile=new Map;var caseInsensitiveFiles=new Set;for(const definition of simulationModelDefinitions){
-if(!/^models\/[A-Za-z0-9][A-Za-z0-9_.-]*\.lib$/.test(definition.file)||caseInsensitiveFiles.has(definition.file.toLowerCase()))throw new Error("Simulation compo\
-nent filenames must be safe and unique.");caseInsensitiveFiles.add(definition.file.toLowerCase());definitionsByFile.set(definition.file,{...definition})}function simulationModelReferenceForFile(file){
-const definition=definitionsByFile.get(file);return definition&&{...definition}}function validateSimulationModels(models){if(models===void 0)return;if(!Array.isArray(
-models)||models.length>32)throw new Error("A project supports up to 32 simulation model references.");const ids=new Set;for(const model of models){if(!model||typeof model!==
-"object"||Object.keys(model).sort().join(",")!=="file,id,sha256")throw new Error("Invalid simulation model reference. Use a separate verified model file.");const definition=simulationModelReferenceForFile(
+...Object.values(power_models_lock_default.projects)],definitionsByFile=new Map,caseInsensitiveFiles=new Set;for(let definition of simulationModelDefinitions){if(!/^models\/[A-Za-z0-9][A-Za-z0-9_.-]*\.lib$/.
+test(definition.file)||caseInsensitiveFiles.has(definition.file.toLowerCase()))throw new Error("Simulation component filenames must be safe and unique.");caseInsensitiveFiles.
+add(definition.file.toLowerCase()),definitionsByFile.set(definition.file,{...definition})}function simulationModelReferenceForFile(file){let definition=definitionsByFile.
+get(file);return definition&&{...definition}}function validateSimulationModels(models){if(models===void 0)return;if(!Array.isArray(models)||models.length>32)throw new Error(
+"A project supports up to 32 simulation model references.");let ids=new Set;for(let model of models){if(!model||typeof model!="object"||Object.keys(model).sort().
+join(",")!=="file,id,sha256")throw new Error("Invalid simulation model reference. Use a separate verified model file.");let definition=simulationModelReferenceForFile(
 model.file);if(!definition||model.id!==definition.id||ids.has(model.id)||model.sha256!==definition.sha256||model.file!==definition.file)throw new Error(`Unsuppo\
 rted, duplicate or invalid simulation model reference ${model.id}.`);ids.add(model.id)}}export{simulationModelDefinitions,simulationModelReferenceForFile,validateSimulationModels};

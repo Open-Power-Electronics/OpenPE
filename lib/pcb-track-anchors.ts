@@ -1,3 +1,4 @@
+import { emptyBounds, includePoint, type GeometryBounds } from './point-bounds';
 import type { Point } from './circuit';
 import type { CopperLayer, PCB } from './pcb';
 import { padCopperLayers } from './pcb-connectivity';
@@ -6,12 +7,7 @@ import { circlePolygon, type Polygon } from './pcb-polygons';
 import { borrowPCBPadCopperContour, copyPCBPadCopperContour } from './pcb-pad-contour';
 import { isOwnedPCB, isOwnedProjectNode } from './immutable-project';
 import { pcbViaCopperLayers } from './pcb-native-via';
-import {
-  edgeBounds,
-  overlapsBounds,
-  trackTouchesPolygon,
-  type GeometryBounds,
-} from './pcb-collision';
+import { edgeBounds, overlapsBounds, trackTouchesPolygon } from './pcb-collision';
 
 export type PCBTrackAnchor = { id: string; netId: string; layers: CopperLayer[]; polygon: Polygon };
 export type CenteredPCBTrackAnchor = PCBTrackAnchor & { center: Point };
@@ -27,16 +23,11 @@ export type PCBDragAnchor = CenteredPCBTrackAnchor & BoundedPCBTrackAnchor;
  * exact tests. Footprint drag only needs these bounds for the moving pads. */
 export function boundPCBTrackAnchor<T extends PCBTrackAnchor>(anchor: T) {
   const { outer, holes } = anchor.polygon;
-  const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  const bounds = emptyBounds();
   let missWork = 2 * outer.length;
   for (const ring of [outer, ...holes]) {
     missWork += ring.length;
-    for (const point of ring) {
-      bounds.minX = Math.min(bounds.minX, point.x);
-      bounds.minY = Math.min(bounds.minY, point.y);
-      bounds.maxX = Math.max(bounds.maxX, point.x);
-      bounds.maxY = Math.max(bounds.maxY, point.y);
-    }
+    for (const point of ring) includePoint(bounds, point);
   }
   return { ...anchor, bounds, missWork };
 }

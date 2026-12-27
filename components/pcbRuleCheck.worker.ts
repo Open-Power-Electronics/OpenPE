@@ -1,14 +1,16 @@
 import { ownProjectData } from '../lib/immutable-project';
+import { installPCBGeometry } from '../lib/pcb-geometry-kernel';
 import { MAX_NATIVE_PCB_NODES } from '../lib/project-size-limits';
 import { checkPCBGeometry, type PCBRuleInput } from '../lib/pcb-rule-check';
 import type { CalculationReply } from './pcbCommitFill';
 
 const scope = self as unknown as {
-  onmessage: ((event: MessageEvent<PCBRuleInput>) => void) | null;
+  onmessage: ((event: MessageEvent<PCBRuleInput | WebAssembly.Module>) => void) | null;
   postMessage(response: CalculationReply<ReturnType<typeof checkPCBGeometry>>): void;
 };
 
 scope.onmessage = ({ data }) => {
+  if (!('board' in data)) return installPCBGeometry(data);
   const boardId = data.board.id;
   try {
     // Restore private immutable ownership for shared DRC polygon/edge caches.

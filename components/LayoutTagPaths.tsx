@@ -1,3 +1,4 @@
+import type { GeometryBounds } from '@/lib/point-bounds';
 import { useTagLayer } from './TagRouteKey';
 import {
   tagOpacity,
@@ -13,7 +14,7 @@ import type { Part } from '@/lib/circuit';
 import type { CopperLayer, Footprint, Pad, PCB } from '@/lib/pcb';
 import { padCopperLayers } from '@/lib/pcb-connectivity';
 import { pcbLayerColor, type PCBDisplay } from '@/lib/pcb-display';
-import { footprintPoint, padPosition, padRotation, type PCBBounds } from '@/lib/pcb-layout';
+import { footprintPoint, padPosition, padRotation } from '@/lib/pcb-layout';
 import { borrowPCBPadOutline } from '@/lib/pcb-pad-contour';
 import type { PCBTagPaths } from '@/lib/pcb-tag-paths';
 import type { TagConnection } from './LayoutTagAnalysis';
@@ -61,7 +62,7 @@ export function LayoutTagDrawing({
   hiddenNets: ReadonlySet<string>;
   parts: ReadonlyMap<string, Part>;
   colors: ReadonlyMap<string, string>;
-  bounds: ReadonlyMap<string, PCBBounds | null>;
+  bounds: ReadonlyMap<string, GeometryBounds | null>;
 }) {
   const chosenLayer = useTagLayer(paths);
   const {

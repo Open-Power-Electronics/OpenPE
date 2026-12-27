@@ -10,7 +10,7 @@ import {
   type SExpr,
 } from './sexpr';
 import { KICAD_SCHEMATIC_VERSION } from './kicad-version';
-import { unitGraphics, symbolUnits, symbolAnnotation, createLibraryPart } from './library';
+import { unitPins, symbolUnits, symbolAnnotation, createLibraryPart } from './library';
 import officialSymbols from './kicad-starter-symbols.json';
 import { schematicTexts, schematicTextBoxes, schematicPolylines } from './schematic-text';
 import { schematicImages } from './schematic-image';
@@ -114,23 +114,35 @@ const ownedPartPins = new WeakMap<
   { library: SExpr; points: readonly Point[] }
 >();
 export function pinPositions(part: SchematicSymbolPose, library: SExpr): Point[] {
+  return transformPins(part, library);
+}
+
+/** Match each definition to its anchor in the same native traversal. */
+export function partPinGeometry(part: SchematicSymbolPose, library: SExpr) {
+  const definitions = unitPins(library, part.unit || 1);
+  return { definitions, positions: transformPins(part, library, definitions) };
+}
+
+function transformPins(
+  part: SchematicSymbolPose,
+  library: SExpr,
+  definitions?: readonly SExpr[],
+): Point[] {
   const owned = isOwnedProjectNode(part) && isOwnedProjectNode(library);
   const cached = owned ? ownedPartPins.get(part) : undefined;
   if (cached && cached.library === library) return cached.points.map((point) => ({ ...point }));
   const a = (-part.rotation * Math.PI) / 180;
   const cosine = Math.cos(a),
     sine = Math.sin(a);
-  const points = unitGraphics(library, part.unit || 1)
-    .flatMap((s) => children(s, 'pin'))
-    .map((p) => {
-      const at = child(p, 'at');
-      const x = num(at),
-        y = -num(at, 2);
-      return {
-        x: Number((part.x + (part.mirror === 'y' ? -1 : 1) * (x * cosine - y * sine)).toFixed(4)),
-        y: Number((part.y + (part.mirror === 'x' ? -1 : 1) * (x * sine + y * cosine)).toFixed(4)),
-      };
-    });
+  const points = (definitions ?? unitPins(library, part.unit || 1)).map((p) => {
+    const at = child(p, 'at');
+    const x = num(at),
+      y = -num(at, 2);
+    return {
+      x: Number((part.x + (part.mirror === 'y' ? -1 : 1) * (x * cosine - y * sine)).toFixed(4)),
+      y: Number((part.y + (part.mirror === 'x' ? -1 : 1) * (x * sine + y * cosine)).toFixed(4)),
+    };
+  });
   if (owned && points.every((point) => Number.isFinite(point.x) && Number.isFinite(point.y)))
     // The first result is public too. Keep separate points so caller anchors
     // cannot mutate this exact owned Part/library pair's private derivation.

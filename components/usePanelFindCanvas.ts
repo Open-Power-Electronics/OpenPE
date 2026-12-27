@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { panelFindCanvasRevealEvent } from './panel-find';
+import { emptyBounds, includePoint } from '@/lib/point-bounds';
 
 /** Presentation-only navigation, scoped to the canvas containing the rendered match. */
 export default function usePanelFindCanvas(
@@ -44,14 +45,12 @@ export function panelFindCanvasView(canvas: SVGSVGElement, id: string, range: Ra
       .map((node) => node.getBoundingClientRect()),
   ].filter((box) => box.width > 0 || box.height > 0);
   if (!rectangles.length) return null;
-  const points = rectangles.flatMap((box) => [
-    new DOMPoint(box.left, box.top).matrixTransform(inverse),
-    new DOMPoint(box.right, box.bottom).matrixTransform(inverse),
-  ]);
-  const minX = Math.min(...points.map((point) => point.x));
-  const minY = Math.min(...points.map((point) => point.y));
-  const maxX = Math.max(...points.map((point) => point.x));
-  const maxY = Math.max(...points.map((point) => point.y));
+  const bounds = emptyBounds();
+  for (const box of rectangles) {
+    includePoint(bounds, new DOMPoint(box.left, box.top).matrixTransform(inverse));
+    includePoint(bounds, new DOMPoint(box.right, box.bottom).matrixTransform(inverse));
+  }
+  const { minX, minY, maxX, maxY } = bounds;
   const width = Math.max(8, (maxX - minX) * 2.5, ((maxY - minY) * 2.5) / ratio);
   const view = { x: (minX + maxX - width) / 2, y: (minY + maxY - width * ratio) / 2, width };
   return Object.values(view).every(Number.isFinite) ? view : null;

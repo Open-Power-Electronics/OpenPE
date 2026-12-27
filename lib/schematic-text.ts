@@ -1,5 +1,6 @@
 import { child, children, num, val, type SExpr } from './sexpr';
 import type { Point } from './circuit';
+import { boundsRect, pointBounds } from './point-bounds';
 
 export const schematicNoteStrokeTypes = [
   'default',
@@ -16,14 +17,7 @@ export function isSchematicNoteStrokeType(value: unknown): value is SchematicNot
 }
 
 export function schematicOutlineBounds(points: readonly Point[]) {
-  const x = Math.min(...points.map((point) => point.x));
-  const y = Math.min(...points.map((point) => point.y));
-  return {
-    x,
-    y,
-    width: Math.max(...points.map((point) => point.x)) - x,
-    height: Math.max(...points.map((point) => point.y)) - y,
-  };
+  return boundsRect(pointBounds(points));
 }
 
 // Imported free text stays in original, so Source, recovery and exports retain

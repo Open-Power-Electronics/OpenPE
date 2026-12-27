@@ -130,10 +130,13 @@ function fixture(side, orthographic) {
   };
 }
 
+const outputDirectory = process.env.OPENPE_SCREENSHOT_DIR || 'test-results/model-compositing-ui';
 const bundle = await build({
   stdin: {
     contents: `import React,{useState}from'react';import{createRoot}from'react-dom/client';
 import Preview from'./components/PCBModelPreview';
+import {Scene, OrthographicCamera, Mesh, MeshBasicMaterial, PlaneGeometry} from 'three';
+window.meshFixture = {Scene, OrthographicCamera, Mesh, MeshBasicMaterial, PlaneGeometry};
 import {createCapabilityHost} from './api/capabilities';
 function Harness(){const[value,setValue]=useState(window.initialFixture);window.setCompositingFixture=setValue;
 const [host]=useState(createCapabilityHost);
@@ -145,7 +148,7 @@ createRoot(document.getElementById('root')).render(<Harness/>);`,
   },
   bundle: true,
   write: false,
-  outdir: 'test-results/model-compositing-ui',
+  outdir: outputDirectory,
   platform: 'browser',
   jsx: 'automatic',
   define: { 'process.env.NODE_ENV': '"production"', 'import.meta.url': 'undefined' },
@@ -186,7 +189,7 @@ createRoot(document.getElementById('root')).render(<Harness/>);`,
     },
   ],
 });
-await mkdir('test-results/model-compositing-ui', { recursive: true });
+await mkdir(outputDirectory, { recursive: true });
 const browser = await chromium.launch({
   headless: true,
   channel:
@@ -370,12 +373,65 @@ try {
       evidence.push({ label, ...result });
       await page
         .locator('.pcb-model-canvas')
-        .screenshot({ path: `test-results/model-compositing-ui/${label}.png` });
+        .screenshot({ path: path.join(outputDirectory, label + '.png') });
     }
+  // Compare ordered instances with separate GPU buffers for the same meshes.
+  const instances = await page.evaluate(() => {
+    const { Scene, OrthographicCamera, Mesh, MeshBasicMaterial, PlaneGeometry } = window.meshFixture;
+    const { renderer } = window.inspectCompositing();
+    const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+    camera.position.z = 3;
+    const copy = document.createElement('canvas');
+    copy.width = renderer.domElement.width;
+    copy.height = renderer.domElement.height;
+    const ctx = copy.getContext('2d', { willReadFrequently: true });
+    const sample = (scene) => {
+      renderer.render(scene, camera);
+      ctx.clearRect(0, 0, copy.width, copy.height);
+      ctx.drawImage(renderer.domElement, 0, 0);
+      return {
+        ...renderer.info.render,
+        pixels: ctx.getImageData(0, 0, copy.width, copy.height).data,
+      };
+    };
+    const plane = new PlaneGeometry(0.7, 0.9);
+    return [plane, plane.toNonIndexed()].map((shape) => {
+      const scene = new Scene();
+      const red = new MeshBasicMaterial({ color: 0xe11122 });
+      const green = new MeshBasicMaterial({ color: 0x11dd22 });
+      const glass = new MeshBasicMaterial({ color: 0x3377dd, transparent: true, opacity: 0.5 });
+      const amber = new MeshBasicMaterial({ color: 0xdd8822, transparent: true, opacity: 0.5 });
+      const surfaces = [red, red, green, glass, amber].map((material, i) => {
+        const mesh = new Mesh(shape, material);
+        mesh.position.set((i % 3 - 1) * 0.42, i < 3 ? 0 : 0.2, i * 0.1);
+        scene.add(mesh);
+        return mesh;
+      });
+      const grouped = sample(scene);
+      for (const mesh of surfaces) mesh.geometry = shape.clone();
+      const reference = sample(scene);
+      for (const mesh of surfaces) mesh.geometry.dispose();
+      shape.dispose();
+      for (const material of [red, green, glass, amber]) material.dispose();
+      return {
+        calls: [grouped.calls, reference.calls],
+        triangles: [grouped.triangles, reference.triangles],
+        visible: grouped.pixels.some((v) => v !== 0),
+        samePixels: grouped.pixels.every((v, i) => v === reference.pixels[i]),
+      };
+    });
+  });
+  for (const result of instances)
+    assert.deepEqual(result, {
+      calls: [2, 5],
+      triangles: [10, 10],
+      visible: true,
+      samePixels: true,
+    });
   console.log('Graphics', await verifyGraphicsContexts(page));
   assert.deepEqual(errors, []);
   await writeFile(
-    'test-results/model-compositing-ui/summary.json',
+    path.join(outputDirectory, 'summary.json'),
     JSON.stringify(evidence, null, 2) + '\n',
   );
   console.log(

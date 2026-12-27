@@ -1,9 +1,9 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readdir, readFile, writeFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { temporaryDirectory } from './fixtures/temporary-directory';
 import { prepareExampleSnapshot, ProjectHistory } from '../server/project-history.mjs';
 import { compareProjectFiles, restoreHistoryFile } from '../lib/project-history';
 import { ProjectCore } from '../core/project-core';
@@ -17,25 +17,27 @@ import {
 import { exampleProject } from '../lib/project-example';
 
 const { FileGrants } = createRequire(import.meta.url)('../electron/file-grants.cjs');
-async function setup() {
-  const dir = await mkdtemp(path.join(tmpdir(), 'openpe-history-'));
+async function setup(t: TestContext, entry = 'design.kicad_pro') {
+  const sessions: ProjectHistory[] = [];
+  // Node runs cleanup hooks in registration order. Stop Git before removing its files.
+  t.after(() => {
+    for (const session of sessions) session.close();
+  });
+  const dir = await temporaryDirectory(t, 'history');
   const grants = new FileGrants();
-  const file = path.join(dir, 'design.kicad_pro');
+  const file = path.join(dir, entry);
   const id = grants.create(file);
-  const history = new ProjectHistory(dir, grants);
-  return { dir, file, id, history, grants };
+  function open(executable?: string) {
+    const history = new ProjectHistory(dir, grants, { executable });
+    sessions.push(history);
+    return history;
+  }
+  return { dir, file, id, history: open(), grants, open };
 }
 
 test('unchanged example seeds verify in two Git processes while preserving private personal history', async (t) => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'openpe-history-seed-'));
-  const grants = new FileGrants();
-  const id = grants.create(path.join(dir, 'examples', 'emc-flyback', 'emc-flyback.kicad_pro'));
+  const { dir, id, grants, history } = await setup(t, 'examples/emc-flyback/emc-flyback.kicad_pro');
   grants.markLocalExample(id);
-  const history = new ProjectHistory(dir, grants);
-  t.after(async () => {
-    history.close();
-    await rm(dir, { recursive: true, force: true });
-  });
   const project = exampleProject();
   const native = projectNativeFiles(project, 'emc-flyback.kicad_pro');
   const snapshot = prepareExampleSnapshot(native);
@@ -113,12 +115,8 @@ test('unchanged example seeds verify in two Git processes while preserving priva
 });
 
 test('a truncated seed import publishes nothing and a retry can initialize history', async (t) => {
-  const { dir, id, grants, history } = await setup();
+  const { id, grants, history } = await setup(t);
   grants.markLocalExample(id);
-  t.after(async () => {
-    history.close();
-    await rm(dir, { recursive: true, force: true });
-  });
   const snapshot = prepareExampleSnapshot(projectNativeFiles(exampleProject()));
   const run = history.run.bind(history);
   history.run = async (...args: Parameters<typeof run>) => {
@@ -140,12 +138,8 @@ test('a truncated seed import publishes nothing and a retry can initialize histo
 });
 
 test('a concurrent personal ref wins before seed publication and the import leaves no branch', async (t) => {
-  const { dir, id, grants, history } = await setup();
+  const { id, grants, history } = await setup(t);
   grants.markLocalExample(id);
-  t.after(async () => {
-    history.close();
-    await rm(dir, { recursive: true, force: true });
-  });
   const project = exampleProject();
   project.schematic.parts[0].value = 'Ω 中文 🛠';
   const snapshot = prepareExampleSnapshot(projectNativeFiles(project));
@@ -173,12 +167,8 @@ test('a concurrent personal ref wins before seed publication and the import leav
 });
 
 test('example opening preserves a sole version with a retired automatic subject', async (t) => {
-  const { dir, id, history, grants } = await setup();
+  const { id, history, grants } = await setup(t);
   grants.markLocalExample(id);
-  t.after(async () => {
-    history.close();
-    await rm(dir, { recursive: true, force: true });
-  });
   const project = exampleProject();
   const source = serializeProject(project);
   const version = await history.create(id, source, 'Initial example');
@@ -192,8 +182,8 @@ test('example opening preserves a sole version with a retired automatic subject'
   assert.equal(await history.read(id, version.id), source);
 });
 
-test('real Git snapshots preserve complete projects and restart history without writing design files', async () => {
-  const { dir, file, id, history, grants } = await setup();
+test('real Git snapshots preserve complete projects and restart history without writing design files', async (t) => {
+  const { dir, file, id, history, open } = await setup(t);
   const project = exampleProject();
   project.extensions.historyTest = { note: 'Ω 中文', enabled: true };
   const source = serializeProject(project);
@@ -214,7 +204,7 @@ test('real Git snapshots preserve complete projects and restart history without 
     'Version creation never writes the destination.',
   );
   history.close();
-  const reopened = new ProjectHistory(dir, grants);
+  const reopened = open();
   const page = await reopened.list(id);
   assert.match(page.version, /^git version/);
   assert.deepEqual(
@@ -230,11 +220,10 @@ test('real Git snapshots preserve complete projects and restart history without 
   await assert.rejects(reopened.create(id, edited, 'Duplicate'), /matches the latest/);
   assert.equal((await reopened.list(id)).commits.length, 2);
   assert.equal((await readdir(dir)).includes('.git'), false);
-  reopened.close();
 });
 
-test('native grants isolate histories and reject paths, revisions, invalid data and unavailable Git', async () => {
-  const { id, history, grants, dir } = await setup();
+test('native grants isolate histories and reject paths, revisions, invalid data and unavailable Git', async (t) => {
+  const { id, history, grants, dir, open } = await setup(t);
   const source = serializeProject(exampleProject());
   await assert.rejects(history.list('C:\\arbitrary.kicad_pro'), /grant/);
   assert.equal((await history.list(grants.create())).needsSave, true);
@@ -256,15 +245,14 @@ test('native grants isolate histories and reject paths, revisions, invalid data 
   );
   grants.release(other);
   await assert.rejects(history.list(other), /grant/);
-  const missing = new ProjectHistory(dir, grants, { executable: path.join(dir, 'missing-git') });
+  const missing = open(path.join(dir, 'missing-git'));
   await assert.rejects(missing.list(id), /Install Git and restart OpenPE/);
-  missing.close();
   history.close();
   await assert.rejects(history.create(id, source, 'Shutdown'), /shutting down/);
 });
 
-test('history operations reject overlap, preserve prior commits on invalid snapshots and ignore inherited Git configuration', async () => {
-  const { history, id, dir } = await setup();
+test('history operations reject overlap, preserve prior commits on invalid snapshots and ignore inherited Git configuration', async (t) => {
+  const { history, id, dir } = await setup(t);
   const oldConfig = process.env.GIT_CONFIG_COUNT;
   process.env.GIT_CONFIG_COUNT = 'invalid';
   try {
@@ -301,7 +289,6 @@ test('history operations reject overlap, preserve prior commits on invalid snaps
   } finally {
     if (oldConfig === undefined) delete process.env.GIT_CONFIG_COUNT;
     else process.env.GIT_CONFIG_COUNT = oldConfig;
-    history.close();
   }
 });
 

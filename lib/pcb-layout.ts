@@ -1,3 +1,4 @@
+import { emptyBounds, type GeometryBounds, includePoint } from './point-bounds';
 import type { Point } from './circuit';
 import { isOwnedPCB } from './immutable-project';
 import type { SchematicSymbols } from './schematic-hierarchy';
@@ -33,7 +34,6 @@ export type PCBSelection = {
   kind: 'footprint' | 'track' | 'via' | 'graphic' | 'zone';
   id: string;
 };
-export type PCBBounds = { minX: number; minY: number; maxX: number; maxY: number };
 type Selection = PCBSelection | readonly PCBSelection[];
 
 // Canonicalize signed zero when transforming native coordinates.
@@ -1227,10 +1227,9 @@ export function closestTrackPoints(
   ).sort((p, q) => squaredDistance(...p) - squaredDistance(...q))[0];
 }
 
-export function pcbBounds(board: PCB): PCBBounds {
-  const points: Point[] = [];
-  const add = (p: Point, radius = 0) =>
-    points.push({ x: p.x - radius, y: p.y - radius }, { x: p.x + radius, y: p.y + radius });
+export function pcbBounds(board: PCB): GeometryBounds {
+  const bounds = emptyBounds();
+  const add = (p: Point, radius = 0) => includePoint(bounds, p, radius);
   for (const f of board.footprints) {
     add(f);
     for (const source of f.pads) {
@@ -1240,11 +1239,10 @@ export function pcbBounds(board: PCB): PCBBounds {
       for (const pad of pads) {
         const center = padPosition(f, pad);
         const radians = (-padRotation(f, pad) * Math.PI) / 180;
+        const c = Math.cos(radians);
+        const s = Math.sin(radians);
         for (const { x, y } of padBoundPoints(pad))
-          add({
-            x: center.x + x * Math.cos(radians) - y * Math.sin(radians),
-            y: center.y + x * Math.sin(radians) + y * Math.cos(radians),
-          });
+          add({ x: center.x + x * c - y * s, y: center.y + x * s + y * c });
       }
     }
     for (const g of f.graphics) {
@@ -1254,8 +1252,8 @@ export function pcbBounds(board: PCB): PCBBounds {
       } else {
         for (const p of pcbGraphicPoints(g)) add(footprintPoint(f, p), g.width / 2);
       }
-      for (const point of f.referencePoints ?? []) add(footprintPoint(f, point), point.size / 2);
     }
+    for (const point of f.referencePoints ?? []) add(footprintPoint(f, point), point.size / 2);
   }
   for (const item of board.tracks) {
     add(item.start, item.width / 2);
@@ -1266,14 +1264,5 @@ export function pcbBounds(board: PCB): PCBBounds {
   for (const g of board.graphics) for (const p of pcbGraphicPoints(g)) add(p, g.width / 2);
   for (const v of board.vias) add(v, Math.max(v.diameter, pcbViaOpeningDiameter(v)) / 2);
   for (const zone of board.zones) for (const p of pcbZoneOutlineBoundsPoints(zone)) add(p);
-  if (!points.length) return { minX: 0, minY: 0, maxX: 80, maxY: 60 };
-  return points.reduce(
-    (b, p) => ({
-      minX: Math.min(b.minX, p.x),
-      minY: Math.min(b.minY, p.y),
-      maxX: Math.max(b.maxX, p.x),
-      maxY: Math.max(b.maxY, p.y),
-    }),
-    { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity },
-  );
+  return bounds.minX === Infinity ? { minX: 0, minY: 0, maxX: 80, maxY: 60 } : bounds;
 }

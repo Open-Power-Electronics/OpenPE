@@ -1,6 +1,6 @@
+import type { GeometryBounds } from '../lib/point-bounds';
 import type { BoardLayer, Footprint, Pad, PCB } from '../lib/pcb';
 import type { Point } from '../lib/circuit';
-import type { GeometryBounds } from '../lib/pcb-collision';
 import { footprintPoint } from '../lib/pcb-layout';
 import { padCopperLayers } from '../lib/pcb-connectivity';
 import { isOwnedProjectNode } from '../lib/immutable-project';

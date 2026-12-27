@@ -1,3 +1,4 @@
+import { type GeometryBounds, pointBounds } from '../../../lib/point-bounds';
 import type { Point } from '../../../lib/circuit';
 import type { CopperLayer, PCB } from '../../../lib/pcb';
 import {
@@ -9,7 +10,6 @@ import {
   queryBoundsIndex,
   squaredDistance,
   type BoundsIndex,
-  type GeometryBounds,
 } from '../../../lib/pcb-collision';
 import {
   borrowFilledCopperPolygons,
@@ -19,7 +19,6 @@ import {
   polygonArea,
   polygonResolution,
   prepareCopperSweep,
-  ringBounds,
   strokePolygon,
   subtractPolygons,
   unionCopperPolygons,
@@ -210,7 +209,7 @@ function onPolygonBoundary(point: Point, polygon: Polygon, spend: () => void) {
 
 function indexedPolygon(polygon: Polygon): IndexedPolygon {
   return {
-    ...ringBounds(polygon.outer),
+    ...pointBounds(polygon.outer),
     polygon,
     vertices: rings(polygon).reduce((sum, ring) => sum + ring.length, 0),
   };
@@ -339,7 +338,7 @@ export function prepareCopperSheets(
           // A redundant trace inside a pour must not change its discretization.
           spend(savedWork);
           const fill =
-            savedSweep && stroke.length === 1 ? savedSweep(ringBounds(stroke[0].outer)) : saved;
+            savedSweep && stroke.length === 1 ? savedSweep(pointBounds(stroke[0].outer)) : saved;
           if (!fill.length || subtractPolygons(stroke, fill).length) target = track.width / 2;
         }
         return stroke;

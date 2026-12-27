@@ -1,7 +1,12 @@
-import { pinPositions, snap, type Circuit, type Point, type SchematicSymbolPose } from './circuit';
-import { unitGraphics } from './library';
+import {
+  partPinGeometry,
+  snap,
+  type Circuit,
+  type Point,
+  type SchematicSymbolPose,
+} from './circuit';
 import { edgeBounds, makeBoundsIndex, queryBoundsIndex } from './pcb-collision';
-import { child, children, val, type SExpr } from './sexpr';
+import { child, val, type SExpr } from './sexpr';
 import { schematicInterfaceAnchors } from './schematic-hierarchy';
 
 /** Visible terminal geometry with original pin indexes retained for probing. */
@@ -9,8 +14,7 @@ export function visibleSchematicPins(
   part: SchematicSymbolPose,
   library: SExpr,
 ): { point: Point; index: number }[] {
-  const positions = pinPositions(part, library),
-    definitions = unitGraphics(library, part.unit || 1).flatMap((group) => children(group, 'pin'));
+  const { definitions, positions } = partPinGeometry(part, library);
   return definitions.flatMap((pin, index) =>
     pin.includes('hide') || val(child(pin, 'hide')) === 'yes'
       ? []

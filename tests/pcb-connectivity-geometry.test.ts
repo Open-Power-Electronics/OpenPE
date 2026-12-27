@@ -1,13 +1,46 @@
+import { pointBounds } from '../lib/point-bounds';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createEmptyPCB } from '../lib/pcb-layout';
 import { analyzePCBConnectivity } from '../lib/pcb-connectivity';
 import { ownProjectData } from '../lib/immutable-project';
+import { bodyEdges } from '../lib/pcb-collision';
 import type { Footprint, PCB } from '../lib/pcb';
 
 type Track = PCB['tracks'][number];
 type Via = PCB['vias'][number];
 const netId = 'copper';
+
+test('copper bounds accept a large saved contour and keep open edges distinct from holes', () => {
+  const start = { x: -0.02, y: 1.5 };
+  const end = { x: 4, y: -3 };
+  const points = Array(400_000).fill(start);
+  points[points.length - 1] = end;
+  assert.deepEqual(pointBounds(points, 0.25), {
+    minX: -0.27,
+    minY: -3.25,
+    maxX: 4.25,
+    maxY: 1.75,
+  });
+  const outer = [start, { x: 0, y: 2 }, end];
+  const hole = [
+    { x: 0.1, y: 1.5 },
+    { x: 0.1, y: 1.6 },
+    { x: 0.2, y: 1.5 },
+  ];
+  assert.deepEqual(bodyEdges([start]), [[start, start]]);
+  const open = bodyEdges(outer);
+  assert.deepEqual(open, [
+    [start, outer[1]],
+    [outer[1], end],
+  ]);
+  assert.deepEqual(bodyEdges(outer, { outer, holes: [hole] }), [
+    ...open,
+    [end, start],
+    ...bodyEdges(hole),
+    [hole[2], hole[0]],
+  ]);
+});
 function footprint(id: string, x: number, side: Footprint['side'] = 'front'): Footprint {
   return {
     id,

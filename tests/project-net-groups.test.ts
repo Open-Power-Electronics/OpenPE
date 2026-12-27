@@ -3,6 +3,32 @@ import assert from 'node:assert/strict';
 import { createPart, emptyCircuit, pinPositions, uid } from '../lib/circuit';
 import { ownProjectData } from '../lib/immutable-project';
 import { projectNetGroups } from '../lib/project-net-groups';
+import { schematicConnectivity } from '../lib/schematic-connectivity';
+
+test('long and local wires meet only at anchors and trace each contact in sheet order', () => {
+  const circuit = emptyCircuit();
+  circuit.wires = [
+    { id: 'horizontal', a: { x: -3000, y: 0 }, b: { x: 3000, y: 0 } },
+    { id: 'vertical', a: { x: 0, y: -2 }, b: { x: 0, y: 2 } },
+    { id: 'diagonal', a: { x: -250, y: 250 }, b: { x: 250, y: -250 } },
+  ];
+  assert.equal(projectNetGroups(circuit).length, 3);
+  circuit.junctions = [{ id: 'J', x: 0, y: 0 }];
+  circuit.labels = [{ id: 'L', text: 'N', x: 0, y: 0 }];
+  assert.deepEqual(projectNetGroups(circuit), [
+    { wires: [0, 1, 2], junctions: [0], labels: [0], pins: [] },
+  ]);
+  const hits: string[] = [];
+  schematicConnectivity([{ circuit, name: 'Root' }], undefined, {
+    link() {},
+    coincident() {},
+    contact(wire, index) {
+      if (index >= 2 * circuit.wires.length) hits.push(wire.id);
+    },
+  });
+  const ids = circuit.wires.map((wire) => wire.id);
+  assert.deepEqual(hits, [...ids, ...ids]);
+});
 
 function fixture() {
   const circuit = emptyCircuit();

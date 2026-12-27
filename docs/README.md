@@ -21,7 +21,8 @@ Read the [v0.3.0 upgrade notes](releases/v0.3.0.md#before-upgrading) before open
 | --- | --- |
 | Set up a checkout | [Desktop](DEVELOPMENT.md#run-from-source) · [Browser](DEVELOPMENT.md#browser-development) · [Local artifacts](DEVELOPMENT.md#workspace-artifacts) |
 | Extend the workbench | [Architecture](ARCHITECTURE.md) · [Core](CORE.md) · [API](API.md) · [Plugins](PLUGINS.md) |
-| Work on rendering and geometry | [2D WebGPU and SVG](ARCHITECTURE.md#shared-2d-drawing) · [Assembly](LAYOUT.md#assembly-rendering-and-lifetime) · [Rust and WebAssembly builds](DEVELOPMENT.md#checks-and-generation) |
+| Work on rendering and geometry | [2D WebGPU and SVG](ARCHITECTURE.md#shared-2d-drawing) · [Airwires](LAYOUT.md#airwires-and-copper-display) · [Assembly](LAYOUT.md#assembly-rendering-and-lifetime) · [Rust module and workers](ARCHITECTURE.md#process-and-trust-boundaries) |
+| Measure performance and size | [Build and compare](DEVELOPMENT.md#performance-and-size-checks) · [Interaction latency](LAYOUT.md#interaction-latency-measurements) · [Generated files](ARCHITECTURE.md#storage-and-build-boundaries) |
 | Maintain examples | [Home thumbnails](EXAMPLES.md#thumbnail-and-project-data) · [Native projects](EXAMPLES.md#original-project-directories-and-portable-assets) · [Regeneration](EXAMPLES.md#regeneration-and-resource-preparation) |
 | Verify changes | [Commands](DEVELOPMENT.md#checks-and-generation) · [Focused checks](ARCHITECTURE.md#verification) · [Fixtures](../tests/fixtures/README.md) · [Contributing](../CONTRIBUTING.md) |
 | Build and release | [Package contents](ARCHITECTURE.md#storage-and-build-boundaries) · [Host installers](DEVELOPMENT.md#packaging) · [Release candidates](DEVELOPMENT.md#release-candidates) |

@@ -10,6 +10,7 @@ import { MAX_NATIVE_PCB_NODES } from '../lib/project-size-limits';
 import test from 'node:test';
 import { emptyCircuit, uid, type Point } from '../lib/circuit';
 import { installPCBGeometry, pcbGeometry } from '../lib/pcb-geometry-kernel';
+import { linkPCBPadGroups } from '../lib/pcb-connectivity';
 import { insidePolygon, polygonEdges, segmentDistance } from '../lib/pcb-collision';
 import { createPCBInteractiveDrag } from '../lib/pcb-interactive-drag';
 import { createPCBRouteBudget, createPCBRouter, createPCBRouterSession } from '../lib/pcb-routing';
@@ -143,7 +144,24 @@ function exercise(board: ReturnType<typeof fixture>) {
   };
 }
 
-test('the compiled module preserves routing, work, plated contacts, priority pours, native bytes and holes', () => {
+// Run both reference calculations before installing the module in this realm.
+function airwireTrees() {
+  return Array.from({ length: 48 }, (_, seed) => {
+    const islands = Array.from({ length: 40 + seed }, (_, i) =>
+      Array.from({ length: 1 + ((i + seed) % 4) }, (_, j) => ({
+        id: `${i}.${j}`,
+        x: ((i * 13 + j * 7) % (1 + seed)) - 10,
+        y: ((i * 17 + j) % 8) / (seed % 2 ? 3 : 1),
+      })),
+    );
+    let work = 0;
+    const edges = linkPCBPadGroups('gnd', islands, (n = 1) => (work += n));
+    assert.equal(edges.length, islands.length - 1);
+    return { edges, work };
+  });
+}
+
+test('the compiled module preserves airwire ties, routing, work, plated contacts, priority pours, native bytes and holes', () => {
   const original = fixture(),
     before = structuredClone(original);
   const cases: Polygon[] = Array.from({ length: 64 }, (_, i) => ({
@@ -156,11 +174,13 @@ test('the compiled module preserves routing, work, plated contacts, priority pou
     holes: [rect(5, 2, 2, 2), rect(1, 2, 1.1, 1.5).reverse(), rect(5, 6, 1, 1)],
   }));
   const expected = exercise(original);
+  const trees = airwireTrees();
   const contours = cases.map(copperFillContour);
   assert.deepEqual(WebAssembly.Module.imports(kernel), []);
   installPCBGeometry(kernel);
   const geometry = pcbGeometry!;
   assert.ok(geometry);
+  assert.deepEqual(airwireTrees(), trees);
   assert.deepEqual(exercise(original), expected);
   assert.deepEqual(original, before);
   assert.deepEqual(cases.map(copperFillContour), contours);
@@ -174,6 +194,45 @@ test('the compiled module preserves routing, work, plated contacts, priority pou
     /Invalid PCB/,
   );
   assert.equal(pcbGeometry, geometry);
+});
+
+test('large airwire batches charge the exact cross-island work before returning any edges', () => {
+  installPCBGeometry(kernel);
+  const pads = (length: number) => Array.from({ length }, (_, x) => ({ id: String(x), x, y: 1 }));
+  const islands = [pads(1000), pads(2000)];
+  let charged = 0;
+  assert.throws(
+    () =>
+      linkPCBPadGroups('gnd', islands, (n = 1) => {
+        charged += n;
+        if (charged > 1_999_999) throw new Error('Exceeded net budget.');
+      }),
+    /Exceeded net budget/,
+  );
+  assert.equal(charged, 2_000_000);
+  const [edge] = linkPCBPadGroups('gnd', islands, (n) => assert.equal(n, 2_000_000));
+  assert.equal(edge.start, islands[0][0]);
+  assert.equal(edge.end, islands[1][0]);
+  const reject = () => assert.fail('Unexpected partial tree');
+  assert.equal(pcbGeometry!.airwires([pads(1000), pads(2001)], reject, reject), false);
+  assert.equal(pcbGeometry!.airwires([pads(1), pads(5)], reject, reject), false);
+  const chain = pads(36).map((pad) => [pad]);
+  const nested = pads(64).map((pad, i) => [{ ...pad, x: (i * 17) % 64 }]);
+  const links: number[][] = [];
+  pcbGeometry!.airwires(
+    chain,
+    () => {},
+    (a, b) => {
+      links.push([a.x, b.x]);
+      if (links.length === 1) linkPCBPadGroups('nested', nested, () => {});
+    },
+  );
+  assert.deepEqual(
+    links,
+    Array.from({ length: 35 }, (_, i) => [i, i + 1]),
+  );
+  islands[0][1].y = NaN;
+  assert.throws(() => pcbGeometry!.airwires(islands, () => {}, reject), /Invalid PCB/);
 });
 
 test('Rust checks every board ring in order with the same signed work through holes and ties', () => {

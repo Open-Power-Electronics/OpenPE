@@ -1,3 +1,4 @@
+import { pointBounds } from './point-bounds';
 import type { Point } from './circuit';
 import type { PCB } from './pcb';
 import type { PCBDisplay } from './pcb-display';
@@ -13,7 +14,7 @@ import {
   worldZones,
   type Polygon,
 } from './pcb-polygons';
-import { insidePolygon, polygonEdges, segmentDistance } from './pcb-collision';
+import { bodyEdges, insidePolygon, segmentDistance } from './pcb-collision';
 
 type Body = {
   kind: 'track' | 'via' | 'pad' | 'fill';
@@ -49,15 +50,8 @@ function makeBody(
     layers,
     polygon,
     selection,
-    edges: polygon
-      ? polygonEdges(polygon)
-      : points.length === 1
-        ? [[points[0], points[0]]]
-        : points.slice(1).map((p, i) => [points[i], p]),
-    minX: Math.min(...points.map((p) => p.x)) - radius,
-    maxX: Math.max(...points.map((p) => p.x)) + radius,
-    minY: Math.min(...points.map((p) => p.y)) - radius,
-    maxY: Math.max(...points.map((p) => p.y)) + radius,
+    edges: bodyEdges(points, polygon),
+    ...pointBounds(points, radius),
   };
 }
 function touches(a: Body, b: Body, spend: () => void): boolean {

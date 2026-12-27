@@ -14,6 +14,7 @@ type Kernel = WebAssembly.Exports & {
   reserve(words: number): number;
   output(): number;
   coordinates(): number;
+  airwire_tree(): number;
   footprint_leads(): number;
   prepare_outline(): number;
   check_outline(ax: number, ay: number, bx: number, by: number, margin: number): number;
@@ -76,6 +77,7 @@ function createPCBGeometry(module: WebAssembly.Module) {
         'reserve',
         'output',
         'coordinates',
+        'airwire_tree',
         'footprint_leads',
         'prepare_outline',
         'check_outline',
@@ -100,6 +102,43 @@ function createPCBGeometry(module: WebAssembly.Module) {
     const at = wasm.output();
     if (actual !== expected || !at) throw invalid();
     return new Int32Array(wasm.memory.buffer, at, actual);
+  }
+
+  // Every cross-island pair is visited exactly once. Charge that work before
+  // packing, keeping small trees and larger tag searches in TypeScript.
+  function airwires<T extends Point>(
+    islands: readonly T[][],
+    spend: (units: number) => void,
+    link: (a: T, b: T) => void,
+  ) {
+    let count = 0;
+    let work = 0;
+    for (const island of islands) {
+      work += count * island.length;
+      count += island.length;
+    }
+    if (work < 512 || work > 2_000_000 || count > 15_000) return false;
+    spend(work);
+    const pads: T[] = [];
+    const data = input(islands.length + 2 * count);
+    let at = 0;
+    for (const island of islands) {
+      data[at++] = island.length;
+      for (const pad of island) {
+        pads.push(pad);
+        data[at++] = pad.x;
+        data[at++] = pad.y;
+      }
+    }
+    // A link callback can run another query on this instance's shared scratch.
+    const pairs = result(wasm.airwire_tree(), 2 * (islands.length - 1)).slice();
+    for (let i = 0; i < pairs.length; i += 2) {
+      const a = pads[pairs[i]];
+      const b = pads[pairs[i + 1]];
+      if (!a || !b) throw invalid();
+      link(a, b);
+    }
+    return true;
   }
 
   // Group pads by net, but keep the exact order of tracks, endpoints and pads.
@@ -263,7 +302,15 @@ function createPCBGeometry(module: WebAssembly.Module) {
     return true;
   }
   installSExprParser(wasm);
-  return { leads, outline, filter, contour, crossings, segmentDistance: wasm.segment_distance };
+  return {
+    airwires,
+    leads,
+    outline,
+    filter,
+    contour,
+    crossings,
+    segmentDistance: wasm.segment_distance,
+  };
 }
 
 export let pcbGeometry: ReturnType<typeof createPCBGeometry> | undefined;

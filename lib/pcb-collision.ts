@@ -1,12 +1,22 @@
 import type { Point } from './circuit';
 import type { Polygon } from './pcb-polygons';
+import type { GeometryBounds } from './point-bounds';
 
-export type GeometryBounds = { minX: number; minY: number; maxX: number; maxY: number };
 export type BoundsIndex<T> = GeometryBounds & {
   items?: T[];
   left?: BoundsIndex<T>;
   right?: BoundsIndex<T>;
 };
+
+/** Closed copper includes every hole. A point has a zero-length edge, while
+ * open tracks and tessellated arcs have no implicit closing segment. */
+export function bodyEdges(points: readonly Point[], polygon?: Polygon): [Point, Point][] {
+  if (polygon) return polygonEdges(polygon);
+  if (points.length === 1) return [[points[0], points[0]]];
+  const edges: [Point, Point][] = [];
+  for (let i = 1; i < points.length; i++) edges.push([points[i - 1], points[i]]);
+  return edges;
+}
 
 export const overlapsBounds = (a: GeometryBounds, b: GeometryBounds, margin: number) =>
   a.minX <= b.maxX + margin &&
@@ -131,10 +141,12 @@ function insideRing(p: Point, ring: Point[], spend: () => void = () => {}): bool
 export const insidePolygon = (p: Point, polygon: Polygon, spend?: () => void) =>
   insideRing(p, polygon.outer, spend) && !polygon.holes.some((hole) => insideRing(p, hole, spend));
 
-export const polygonEdges = (polygon: Polygon): [Point, Point][] =>
-  [polygon.outer, ...polygon.holes].flatMap((ring) =>
-    ring.map((p, i): [Point, Point] => [p, ring[(i + 1) % ring.length]]),
-  );
+export function polygonEdges(polygon: Polygon): [Point, Point][] {
+  const edges: [Point, Point][] = [];
+  for (const ring of [polygon.outer, ...polygon.holes])
+    for (let i = 0; i < ring.length; i++) edges.push([ring[i], ring[(i + 1) % ring.length]]);
+  return edges;
+}
 
 /** Copper contact includes the track radius and charges polygon work to its caller. */
 export function trackTouchesPolygon(

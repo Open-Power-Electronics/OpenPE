@@ -1,6 +1,7 @@
 import { child, children, num, val, quote, parseSExpr, type SExpr } from './sexpr';
 import { type Circuit, type Part, snap, uid } from './circuit';
 import { isOwnedProjectNode } from './immutable-project';
+import { emptyBounds, includePoint } from './point-bounds';
 import { commonSymbolMatches } from './common-symbols';
 import {
   defaultSimulationParticipation,
@@ -318,34 +319,53 @@ export function symbolUnits(library: SExpr) {
     ...children(library, 'symbol').map((s) => Number(val(s).match(/_(\d+)_\d+$/)?.[1] || 0)),
   );
 }
-const ownedUnitGraphics = new WeakMap<SExpr, Map<number, SExpr[]>>();
-export function unitGraphics(library: SExpr, unit = 1): SExpr[] {
+type SymbolUnit = { graphics: SExpr[]; pins?: readonly SExpr[] };
+const ownedUnits = new WeakMap<SExpr, Map<number, SymbolUnit>>();
+function symbolUnit(library: SExpr, unit: number): SymbolUnit {
   const owned = isOwnedProjectNode(library);
-  const variants = owned ? ownedUnitGraphics.get(library) : undefined;
+  const variants = owned ? ownedUnits.get(library) : undefined;
   const cached = variants?.get(unit);
-  if (cached) return [...cached];
+  if (cached) return cached;
   const graphics = children(library, 'symbol').filter((s) => {
     const match = val(s).match(/_(\d+)_(\d+)$/);
     return (
       !match || ((Number(match[1]) === 0 || Number(match[1]) === unit) && Number(match[2]) <= 1)
     );
   });
+  const result = { graphics };
   if (owned) {
-    const next = variants ?? new Map<number, SExpr[]>();
-    next.set(unit, graphics);
+    const next = variants ?? new Map<number, SymbolUnit>();
+    next.set(unit, result);
     while (next.size > 3) next.delete(next.keys().next().value!);
-    ownedUnitGraphics.set(library, next);
-    return [...graphics];
+    ownedUnits.set(library, next);
   }
-  return graphics;
+  return result;
+}
+
+export function unitGraphics(library: SExpr, unit = 1): SExpr[] {
+  return [...symbolUnit(library, unit).graphics];
+}
+
+/** Preserve native order, including shared bodies and repeated physical pins. */
+export function unitPins(library: SExpr, unit = 1): readonly SExpr[] {
+  const selected = symbolUnit(library, unit);
+  if (selected.pins) return selected.pins;
+  const pins: SExpr[] = [];
+  for (const body of selected.graphics) {
+    for (const item of body) {
+      if (Array.isArray(item) && item[0] === 'pin') pins.push(item);
+    }
+  }
+  if (isOwnedProjectNode(library)) selected.pins = Object.freeze(pins);
+  return pins;
 }
 
 export function symbolPinCount(symbol: SExpr, unit?: number): number {
-  const graphics = unit === undefined ? children(symbol, 'symbol') : unitGraphics(symbol, unit);
-  return new Set(
-    graphics.flatMap((node) => children(node, 'pin').map((pin) => val(child(pin, 'number'))))
-      .filter(Boolean),
-  ).size;
+  const pins =
+    unit === undefined
+      ? children(symbol, 'symbol').flatMap((node) => children(node, 'pin'))
+      : unitPins(symbol, unit);
+  return new Set(pins.map((pin) => val(child(pin, 'number'))).filter(Boolean)).size;
 }
 
 export function componentPinCount(circuit?: Circuit, part?: Part) {
@@ -457,14 +477,15 @@ export function partFields(part: Pick<Part, 'raw' | 'fields'>): Record<string, s
   const owned = isOwnedProjectNode(part);
   const cached = owned ? ownedPartFields.get(part) : undefined;
   if (cached) return { ...cached };
-  const fields = {
-    ...Object.fromEntries(
-      children(part.raw || [], 'property')
-        .filter((p) => !['Reference', 'Value'].includes(val(p)))
-        .map((p) => [val(p), val(p, 2)]),
-    ),
-    ...part.fields,
-  };
+  // Decode each native name once. Treat arbitrary field names (including
+  // "__proto__") as data and preserve the last native value before overrides.
+  const raw: [string, string][] = [];
+  for (const item of part.raw ?? []) {
+    if (!Array.isArray(item) || item[0] !== 'property') continue;
+    const name = val(item);
+    if (name !== 'Reference' && name !== 'Value') raw.push([name, val(item, 2)]);
+  }
+  const fields = { ...Object.fromEntries(raw), ...part.fields };
   if (owned) {
     ownedPartFields.set(part, fields);
     return { ...fields };
@@ -576,11 +597,13 @@ export function symbolAnnotation(
   // example). Like schematic placement, arrange upright fields outside the body.
   // This affects instance annotations only; upstream library geometry is untouched.
   if (val(child(property!, 'do_not_autoplace')) !== 'yes') {
-    const points: { x: number; y: number }[] = [];
+    const bounds = emptyBounds();
+    const cosine = Math.cos(angle);
+    const sine = Math.sin(angle);
     const add = (px: number, py: number) =>
-      points.push({
-        x: part.x + (part.mirror === 'y' ? -1 : 1) * (px * Math.cos(angle) + py * Math.sin(angle)),
-        y: part.y + (part.mirror === 'x' ? -1 : 1) * (px * Math.sin(angle) - py * Math.cos(angle)),
+      includePoint(bounds, {
+        x: part.x + (part.mirror === 'y' ? -1 : 1) * (px * cosine + py * sine),
+        y: part.y + (part.mirror === 'x' ? -1 : 1) * (px * sine - py * cosine),
       });
     for (const unit of unitGraphics(library, part.unit || 1)) {
       for (const primitive of unit.filter((n): n is SExpr => Array.isArray(n))) {
@@ -602,11 +625,8 @@ export function symbolAnnotation(
         }
       }
     }
-    if (points.length) {
-      const left = Math.min(...points.map((p) => p.x)),
-        right = Math.max(...points.map((p) => p.x));
-      const top = Math.min(...points.map((p) => p.y)),
-        bottom = Math.max(...points.map((p) => p.y));
+    if (bounds.minX !== Infinity) {
+      const { minX: left, maxX: right, minY: top, maxY: bottom } = bounds;
       if (child(library, 'power'))
         return { x: part.x, y: bottom + 2.54, anchor: 'middle' as const };
       if (right - left > (bottom - top) * 1.1)

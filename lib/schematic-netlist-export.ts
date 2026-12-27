@@ -4,10 +4,10 @@ import {
   projectNativeFiles,
   projectSchematicPages,
   projectSchematicSymbols,
-} from './kicad-project';
-import { partFields, propertyValue, unitGraphics } from './library';
+  type Project,
+} from './project';
+import { partFields, propertyValue, unitPins } from './library';
 import { pcbPinKey, schematicPCBNets } from './pcb-sync';
-import type { Project } from './project';
 import { child, children, val, type SExpr } from './sexpr';
 import { participatesInSimulation } from './simulation-participation';
 import { symbolRole } from './symbol-role';
@@ -175,9 +175,7 @@ export function exportSchematicNetlist(project: Project): string {
       throw new Error(`${ref}: schematic netlist requires distinct units with matching metadata.`);
     const marker = ref.startsWith('#') || symbolRole(definition, first) === 'marker';
     for (const part of units) {
-      const pins = unitGraphics(definition, part.unit ?? 1).flatMap((group) =>
-        children(group, 'pin'),
-      );
+      const pins = unitPins(definition, part.unit ?? 1);
       if (children(part.raw ?? [], 'pin').some((pin) => child(pin, 'alternate')))
         throw new Error(`${ref}: schematic netlist does not support alternate pin functions.`);
       for (const pin of pins) {

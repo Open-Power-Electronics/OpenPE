@@ -1,3 +1,4 @@
+import { type GeometryBounds, pointBounds } from './point-bounds';
 import Clipper from 'clipper-lib';
 import { pcbGeometry } from './pcb-geometry-kernel';
 import { expandClearance, sweepCopper } from './pcb-clearance-sweep';
@@ -54,7 +55,6 @@ import {
 import { loadKiCadPCBDesignRuleLimits, workbenchPCBDesignRules } from './design-rule-checks';
 import {
   edgeBounds,
-  type GeometryBounds,
   insidePolygon,
   makeBoundsIndex,
   pointSegmentDistance,
@@ -1186,27 +1186,13 @@ function clearanceOffset(polygons: Polygon[], gap: number): Polygon[] {
   return fromTree(tree);
 }
 
-export function ringBounds(points: readonly Point[]): GeometryBounds {
-  let minX = Infinity,
-    minY = Infinity,
-    maxX = -Infinity,
-    maxY = -Infinity;
-  for (const { x, y } of points) {
-    minX = Math.min(minX, x);
-    minY = Math.min(minY, y);
-    maxX = Math.max(maxX, x);
-    maxY = Math.max(maxY, y);
-  }
-  return { minX, minY, maxX, maxY };
-}
-
 const sweepMargin = 8 * polygonResolution;
 
 /** Repeated local clips within one calculation. Keep every scanline at
  * the probe's height, even for holes far to its left or right. */
 export function prepareCopperSweep(polygons: Polygon[]) {
   if (!polygons.some((polygon) => polygon.holes.length)) return () => polygons;
-  const bounds = polygons.map(({ holes }) => holes.map(ringBounds));
+  const bounds = polygons.map(({ holes }) => holes.map((hole) => pointBounds(hole)));
   return ({ minY, maxY }: Pick<GeometryBounds, 'minY' | 'maxY'>) =>
     polygons.map((polygon, i) => {
       if (!polygon.holes.length) return polygon;
@@ -1227,13 +1213,13 @@ function pourObstacles(region: Polygon[], obstacles: Polygon[]) {
   let minY = Infinity,
     maxY = -Infinity;
   for (const { outer } of region) {
-    const bounds = ringBounds(outer);
+    const bounds = pointBounds(outer);
     minY = Math.min(minY, bounds.minY - sweepMargin);
     maxY = Math.max(maxY, bounds.maxY + sweepMargin);
   }
   if (pcbGeometry) return pcbGeometry.filter(obstacles, minY, maxY, 0);
   return obstacles.filter(({ outer }) => {
-    const bounds = ringBounds(outer);
+    const bounds = pointBounds(outer);
     return bounds.maxY >= minY && bounds.minY <= maxY;
   });
 }
@@ -1241,7 +1227,7 @@ function pourObstacles(region: Polygon[], obstacles: Polygon[]) {
 function pruneCopperCores(cores: Polygon[], thickness: number) {
   if (pcbGeometry) return pcbGeometry.filter(cores, -Number.MAX_VALUE, Number.MAX_VALUE, thickness);
   return cores.filter(({ outer }) => {
-    const { minX, minY, maxX, maxY } = ringBounds(outer);
+    const { minX, minY, maxX, maxY } = pointBounds(outer);
     return Math.max(maxX - minX, maxY - minY) + polygonResolution >= thickness;
   });
 }

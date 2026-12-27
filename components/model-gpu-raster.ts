@@ -184,33 +184,71 @@ export async function createModelRaster(
     let currentMap: GPUBindGroup | undefined;
     let currentGeometry: ReturnType<typeof resources.mesh> | undefined;
     let currentIndex: GPUBuffer | undefined;
-    let triangles = 0;
+    let triangles = 0,
+      calls = 0,
+      first = 0;
+    // The vertex shader indexes the ordered paint table by instance. Points
+    // already use instancing for their billboards and keep one draw per range.
+    const flush = (end: number) => {
+      if (first === end) return;
+      const { primitive, start, count } = items[first];
+      if (primitive === 'points') pass.draw(6, count, first * 6, start);
+      else if (currentIndex) pass.drawIndexed(count, end - first, start, 0, first);
+      else pass.draw(count, end - first, start, first);
+      calls++;
+      first = end;
+    };
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
       const { object, material, primitive, start, count } = item;
+      writeModelPaint(slotData, i * modelPaintWords, item, normalMatrix);
+      if (primitive === 'triangles') triangles += Math.floor(count / 3);
+      const head = items[first];
+      const sameRange =
+        first !== i &&
+        primitive !== 'points' &&
+        primitive === head.primitive &&
+        start === head.start &&
+        count === head.count;
+      const loop = object instanceof THREE.LineLoop;
+      if (
+        sameRange &&
+        object.geometry === head.object.geometry &&
+        loop === (head.object instanceof THREE.LineLoop) &&
+        material === head.material &&
+        item.mirrored === head.mirrored
+      )
+        continue;
       const pipeline = pipelines.get(kind, primitive, material, item.mirrored);
-      const geometry = resources.mesh(object.geometry, object instanceof THREE.LineLoop);
+      const geometry = resources.mesh(object.geometry);
+      const indices = primitive === 'wireframe' ? geometry.wireframe() : geometry.indices(loop);
       const maps = resources.maps(
         material.map,
         kind === 'live' && material instanceof THREE.MeshStandardMaterial
           ? material.normalMap
           : null,
       );
-      writeModelPaint(slotData, i * modelPaintWords, item, normalMatrix);
+      // Different colours or transforms can share bindings. Never reorder
+      // transparent draws or cross a change of pipeline, range or buffers.
+      if (
+        sameRange &&
+        currentPipeline === pipeline &&
+        currentGeometry === geometry &&
+        currentIndex === indices &&
+        currentMap === maps
+      )
+        continue;
+      flush(i);
       if (currentPipeline !== pipeline) pass.setPipeline((currentPipeline = pipeline));
       if (currentMap !== maps) pass.setBindGroup(1, (currentMap = maps));
       if (currentGeometry !== geometry) {
         currentGeometry = geometry;
         pass.setVertexBuffer(0, geometry.vertex);
       }
-      const indices = primitive === 'wireframe' ? geometry.wireframe() : geometry.indices;
-      if (indices && indices !== currentIndex)
-        pass.setIndexBuffer((currentIndex = indices), 'uint32');
-      if (primitive === 'points') pass.draw(6, count, i * 6, start);
-      else if (indices) pass.drawIndexed(count, 1, start, 0, i);
-      else pass.draw(count, 1, start, i);
-      if (primitive === 'triangles') triangles += Math.floor(count / 3);
+      if (indices && indices !== currentIndex) pass.setIndexBuffer(indices, 'uint32');
+      currentIndex = indices;
     }
+    flush(items.length);
     pass.end();
     if (items.length)
       device.queue.writeBuffer(slots!, 0, slotData, 0, items.length * modelPaintWords);
@@ -223,7 +261,7 @@ export async function createModelRaster(
       ]);
     }
     device.queue.submit([encoder.finish()]);
-    return { calls: items.length, triangles };
+    return { calls, triangles };
   }
   return {
     resize,

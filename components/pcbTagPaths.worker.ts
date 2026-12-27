@@ -1,8 +1,11 @@
 import type { PCB } from '../lib/pcb';
+import { installPCBGeometry } from '../lib/pcb-geometry-kernel';
 import { pcbTagPaths, type PCBRouteGroup } from '../lib/pcb-tag-paths';
 
 // An isolated read of the accepted board. No edits, previews or refill requests.
-self.onmessage = ({ data }: MessageEvent<{ board: PCB; group: PCBRouteGroup }>) => {
+type Request = { board: PCB; group: PCBRouteGroup };
+self.onmessage = ({ data }: MessageEvent<Request | WebAssembly.Module>) => {
+  if (!('board' in data)) return installPCBGeometry(data);
   try {
     self.postMessage(pcbTagPaths(data.board, data.group));
   } catch (error) {

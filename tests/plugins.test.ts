@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, mkdir, writeFile } from 'node:fs/promises';
+import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { setTimeout as pause } from 'node:timers/promises';
 import { readPluginMetadata } from '../server/plugin-metadata.mjs';
-import os from 'node:os';
 import path from 'node:path';
+import { temporaryDirectory } from './fixtures/temporary-directory';
 import {
   createPluginService,
   normalizePlugins,
@@ -31,8 +31,8 @@ const available = {
 const fixture = path.resolve('tests/fixtures/plugin-cli.mjs');
 const signal = () => new AbortController().signal;
 
-test('marketplace display metadata stays within its package and never exposes executable configuration', async () => {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'openpe-plugin-metadata-'));
+test('marketplace display metadata stays within its package and never exposes executable configuration', async (t) => {
+  const dir = await temporaryDirectory(t, 'plugin-metadata');
   const root = path.join(dir, 'plugin');
   await mkdir(path.join(root, '.codex-plugin'), { recursive: true });
   await writeFile(path.join(dir, 'outside.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
@@ -77,8 +77,8 @@ test('marketplace display metadata stays within its package and never exposes ex
   assert.deepEqual(await readPluginMetadata(root, { provider: 'codex' }), {});
 });
 
-test('Claude listing reads the complete declared icon from each installed scope', async () => {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'openpe-claude-icons-'));
+test('Claude listing reads the complete declared icon from each installed scope', async (t) => {
+  const dir = await temporaryDirectory(t, 'claude-icons');
   const user = path.join(dir, 'user');
   const project = path.join(dir, 'project');
   const logo = `<svg xmlns="http://www.w3.org/2000/svg"><!--${'x'.repeat(1_000_000)}--></svg>`;
@@ -144,8 +144,8 @@ test('configured Codex marketplaces load independently of the online directory a
   assert.ok(!calls.some((args) => args.includes('--available')));
 });
 
-test('Pi and DeepSeek Harness display bounded, read-only configured plugin inventories', async () => {
-  const deepSeekHome = await mkdtemp(path.join(os.tmpdir(), 'openpe-dsh-profiles-'));
+test('Pi and DeepSeek Harness display bounded, read-only configured plugin inventories', async (t) => {
+  const deepSeekHome = await temporaryDirectory(t, 'dsh-profiles');
   const profile = async (name: string, content: unknown) => {
     const root = path.join(deepSeekHome, 'profiles', name);
     await mkdir(root, { recursive: true });
@@ -287,10 +287,10 @@ test('plugin catalogs expose only bounded display fields and preserve policy, sc
     assert.equal(validPluginId(id), false);
 });
 
-test('CLI capabilities govern actions, use argument arrays, and invalidate stale catalogs', async () => {
+test('CLI capabilities govern actions, use argument arrays, and invalidate stale catalogs', async (t) => {
   const calls: string[][] = [];
   const service = createPluginService('.', {
-    dataDir: await mkdtemp(path.join(os.tmpdir(), 'openpe-plugin-records-')),
+    dataDir: await temporaryDirectory(t, 'plugin-records'),
     run: async (_provider: string, args: string[]) => {
       calls.push(args);
       return {
@@ -314,10 +314,10 @@ test('CLI capabilities govern actions, use argument arrays, and invalidate stale
   await assert.rejects(service.list('powershell', signal()), /Unknown/);
 });
 
-test('older Claude exposes its limitation and still supports explicit user-scope installs', async () => {
+test('older Claude exposes its limitation and still supports explicit user-scope installs', async (t) => {
   const calls: string[][] = [];
   const service = createPluginService('.', {
-    dataDir: await mkdtemp(path.join(os.tmpdir(), 'openpe-plugin-records-')),
+    dataDir: await temporaryDirectory(t, 'plugin-records'),
     run: async (_provider: string, args: string[]) => {
       calls.push(args);
       return {
@@ -356,8 +356,8 @@ test('managed plugins cannot be changed and provider list warnings remain visibl
   );
 });
 
-test('OpenPE install origins survive restart, isolate providers and scopes, and follow successful changes only', async () => {
-  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'openpe-plugin-origins-'));
+test('OpenPE install origins survive restart, isolate providers and scopes, and follow successful changes only', async (t) => {
+  const dataDir = await temporaryDirectory(t, 'plugin-origins');
   let fail = false;
   let present = true;
   let projectScoped = false;
@@ -431,8 +431,8 @@ test('OpenPE install origins survive restart, isolate providers and scopes, and 
   assert.equal(await readFile(file, 'utf8'), '{broken');
 });
 
-test('plugin subprocess closes stdin, bounds output/time, and cancels its process tree', async () => {
-  const cwd = await mkdtemp(path.join(os.tmpdir(), 'openpe-plugins-'));
+test('plugin subprocess closes stdin, bounds output/time, and cancels its process tree', async (t) => {
+  const cwd = await temporaryDirectory(t, 'plugins');
   const options = (mode: string) => ({
     resolve: async () => ({ file: process.execPath, args: [fixture, mode], env: process.env }),
     timeoutMs: 5000,
@@ -453,7 +453,7 @@ test('plugin subprocess closes stdin, bounds output/time, and cancels its proces
     runPluginCommand('codex', ['list'], cwd, signal(), { ...options('overflow'), maxBytes: 1000 }),
     /exceeded/,
   );
-  const timeoutCwd = await mkdtemp(path.join(os.tmpdir(), 'openpe-plugin-timeout-'));
+  const timeoutCwd = await temporaryDirectory(t, 'plugin-timeout');
   const timeoutOptions = options('hang');
   const launchBeforeFixture = await timeoutOptions.resolve();
   launchBeforeFixture.args.unshift(
@@ -511,8 +511,8 @@ test('plugin subprocess closes stdin, bounds output/time, and cancels its proces
   }
 });
 
-test('plugin API enforces token, origin, bounded actions, concurrency and shutdown cancellation', async () => {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'openpe-plugin-api-'));
+test('plugin API enforces token, origin, bounded actions, concurrency and shutdown cancellation', async (t) => {
+  const dir = await temporaryDirectory(t, 'plugin-api');
   let abortSignal: AbortSignal | undefined;
   let release: (() => void) | undefined;
   const service = await startServer({
@@ -565,7 +565,7 @@ test('plugin API enforces token, origin, bounded actions, concurrency and shutdo
     await pending;
   } finally {
     release?.();
-    service.close();
+    await service.close();
   }
 });
 
@@ -627,8 +627,8 @@ test('plugin cache isolates agents, expires, refreshes and invalidates after mut
   assert.equal((await service.list('claude', signal())).plugins[0].enabled, false);
 });
 
-test('Codex plugin switches use a narrow config RPC and reject overridden, failed or interactive writes', async () => {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'openpe-plugin-switch-'));
+test('Codex plugin switches use a narrow config RPC and reject overridden, failed or interactive writes', async (t) => {
+  const dir = await temporaryDirectory(t, 'plugin-switch');
   const fixture = path.resolve('tests/fixtures/plugin-toggle.mjs');
   const options = (mode: string) => ({
     resolve: async () => ({ file: process.execPath, args: [fixture, mode], env: process.env }),

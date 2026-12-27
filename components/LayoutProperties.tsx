@@ -1,3 +1,4 @@
+import type { GeometryBounds } from '@/lib/point-bounds';
 import { memo, useMemo } from 'react';
 import {
   CircuitBoard,
@@ -19,7 +20,7 @@ import {
   type BoardLayer,
 } from '@/lib/pcb';
 import { defaultPCBIslandAreaMin, maxPCBZonePriority } from '@/lib/pcb-zone-settings';
-import { replacePCBGraphic, type PCBBounds } from '@/lib/pcb-layout';
+import { replacePCBGraphic } from '@/lib/pcb-layout';
 import { pcbPadShapeLabel, pcbPadTypeLabel } from '@/lib/pcb-display';
 import { padApertureLayers } from '@/lib/pcb-pad-role';
 import {
@@ -99,7 +100,7 @@ type Props = {
     locked?: boolean;
   }) => LayoutCommit;
   onZone: (zone: PCB['zones'][number]) => LayoutCommit;
-  onRectangle: (bounds: PCBBounds) => LayoutCommit;
+  onRectangle: (bounds: GeometryBounds) => LayoutCommit;
   onError: (message: string) => void;
   onInspectFootprint: (id: string) => void;
 };

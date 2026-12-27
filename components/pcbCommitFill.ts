@@ -18,7 +18,7 @@ export type CopperResult = { contours: PCBFillContours; display?: CalculatedDisp
  * stops synchronous polygon clipping when the operation is cancelled. */
 async function calculate<T>(start: () => Worker, input: { board: PCB }, signal: AbortSignal) {
   signal.throwIfAborted();
-  const worker = start();
+  const worker = configurePCBGeometry(start());
   try {
     return await exchange<T>(worker, input, signal);
   } finally {
@@ -120,7 +120,9 @@ export function createPCBDisplaySession(
       try {
         const request = packDisplayBoard(board);
         if (!request) return;
-        current = { worker: start(), basis: board, stop: new AbortController(), busy: false };
+        const worker = start();
+        if ('board' in request.message) configurePCBGeometry(worker);
+        current = { worker, basis: board, stop: new AbortController(), busy: false };
         await prepare(current, board, request.message, signal, request.transfer);
       } catch {
         // Worker startup failure leaves the ordinary local analysis available.
@@ -143,12 +145,10 @@ const calculateCopper: PCBFillSolver = async (plan, signal) => {
   await awaitPCBGeometry(signal);
   const result = await calculate<CopperResult>(
     () =>
-      configurePCBGeometry(
-        new Worker(new URL('./pcbCommitFill.worker.ts', import.meta.url), {
-          type: 'module',
-          name: 'OpenPE copper transaction',
-        }),
-      ),
+      new Worker(new URL('./pcbCommitFill.worker.ts', import.meta.url), {
+        type: 'module',
+        name: 'OpenPE copper transaction',
+      }),
     plan,
     signal,
   );

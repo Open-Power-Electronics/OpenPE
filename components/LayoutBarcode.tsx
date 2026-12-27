@@ -3,6 +3,7 @@ import qrcode from 'qrcode-generator';
 import type { PCBBarcode } from '@/lib/pcb-barcode';
 import { pcbLayerColor } from '@/lib/pcb-display';
 import { pcbStrokeText } from '@/lib/pcb-stroke-text';
+import { emptyBounds, includePoint } from '@/lib/point-bounds';
 
 type Matrix = { columns: number; rows: number; path: string };
 
@@ -65,11 +66,9 @@ function barcodeCaption(barcode: PCBBarcode) {
     { x: 0, y: 0 },
   );
   if ('unsupported' in stroke || !stroke.paths.length) return;
-  const points = stroke.paths.flat();
-  const minX = Math.min(...points.map(({ x }) => x));
-  const maxX = Math.max(...points.map(({ x }) => x));
-  const minY = Math.min(...points.map(({ y }) => y));
-  const maxY = Math.max(...points.map(({ y }) => y));
+  const bounds = emptyBounds();
+  for (const line of stroke.paths) for (const point of line) includePoint(bounds, point);
+  const { minX, minY, maxX, maxY } = bounds;
   const x = -(minX + maxX) / 2;
   const y = barcode.height / 2 + 1 - minY + stroke.width / 2;
   const path = stroke.paths

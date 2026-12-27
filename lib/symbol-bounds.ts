@@ -1,4 +1,5 @@
 import { unitGraphics } from './library';
+import { boundsRect, emptyBounds, includePoint } from './point-bounds';
 import { child, children, num, type SExpr } from './sexpr';
 import type { Part, Point } from './circuit';
 
@@ -14,25 +15,26 @@ export function symbolPointOnSheet(part: Part, point: Point): Point {
 
 /** Local SVG bounds of the symbol body, excluding pins, names and instance fields. */
 export function symbolBodyBounds(library: SExpr, unit = 1) {
-  const points: { x: number; y: number }[] = [];
-  const add = (x: number, y: number) => points.push({ x, y });
+  const bounds = emptyBounds();
   const point = (node: SExpr) => ({ x: num(node), y: -num(node, 2) });
   for (const group of unitGraphics(library, unit)) {
     for (const graphic of group.filter((v): v is SExpr => Array.isArray(v))) {
       if (graphic[0] === 'rectangle') {
-        for (const key of ['start', 'end']) points.push(point(child(graphic, key)!));
+        for (const key of ['start', 'end']) includePoint(bounds, point(child(graphic, key)!));
       } else if (graphic[0] === 'polyline') {
-        points.push(...children(child(graphic, 'pts') || [], 'xy').map(point));
+        for (const xy of children(child(graphic, 'pts') || [], 'xy'))
+          includePoint(bounds, point(xy));
       } else if (graphic[0] === 'circle') {
         const c = point(child(graphic, 'center')!),
           r = num(child(graphic, 'radius'));
-        add(c.x - r, c.y - r);
-        add(c.x + r, c.y + r);
+        includePoint(bounds, c, Math.abs(r));
       } else if (graphic[0] === 'arc') {
         const a = point(child(graphic, 'start')!),
           b = point(child(graphic, 'mid')!),
           c = point(child(graphic, 'end')!);
-        points.push(a, b, c);
+        includePoint(bounds, a);
+        includePoint(bounds, b);
+        includePoint(bounds, c);
         const det = 2 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y));
         if (Math.abs(det) < 1e-8) continue;
         const aa = a.x * a.x + a.y * a.y,
@@ -49,18 +51,14 @@ export function symbolBodyBounds(library: SExpr, unit = 1) {
           radius = Math.hypot(a.x - x, a.y - y);
         for (const angle of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) {
           if ((forward ? positive(angle - start) : positive(start - angle)) <= span + 1e-8)
-            add(x + radius * Math.cos(angle), y + radius * Math.sin(angle));
+            includePoint(bounds, {
+              x: x + radius * Math.cos(angle),
+              y: y + radius * Math.sin(angle),
+            });
         }
       }
     }
   }
-  if (!points.length) return null; // Pin-only symbols retain their visible pin targets.
-  const x = Math.min(...points.map((p) => p.x)),
-    y = Math.min(...points.map((p) => p.y));
-  return {
-    x,
-    y,
-    width: Math.max(...points.map((p) => p.x)) - x,
-    height: Math.max(...points.map((p) => p.y)) - y,
-  };
+  // Pin-only symbols retain their visible pin targets.
+  return bounds.minX === Infinity ? null : boundsRect(bounds);
 }

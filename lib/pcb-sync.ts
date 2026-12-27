@@ -1,6 +1,6 @@
 import { uid, type Circuit, type Part } from './circuit';
-import { partFields, unitGraphics } from './library';
-import { child, children, val, type SExpr } from './sexpr';
+import { partFields, unitPins } from './library';
+import { child, val, type SExpr } from './sexpr';
 import { invalidatePCBFill, type PCB, type Footprint, type Pad } from './pcb';
 import { createEmptyPCB, createPCBFootprint, flipPCBFootprint, pcbBounds } from './pcb-layout';
 import { isOwnedCircuit, isOwnedPCB } from './immutable-project';
@@ -125,12 +125,10 @@ export function schematicPCBPhysicalNets(
 ): SchematicNet[] {
   const pins = new Set(
     pcbIncludedParts(circuit).flatMap((part) =>
-      unitGraphics(
+      unitPins(
         circuit.symbolLibrary?.(part.id) ?? circuit.libraries[part.libId],
         part.unit || 1,
-      ).flatMap((unit) =>
-        children(unit, 'pin').map((pin) => pcbPinKey(part.ref, val(child(pin, 'number')))),
-      ),
+      ).map((pin) => pcbPinKey(part.ref, val(child(pin, 'number')))),
     ),
   );
   return schematicPCBNets(circuit, pages)

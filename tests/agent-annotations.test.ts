@@ -1,9 +1,9 @@
 import { createHomeExample } from '../scripts/read-example-project';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile } from 'node:fs/promises';
-import os from 'node:os';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { temporaryDirectory } from './fixtures/temporary-directory';
 import { annotationFixture } from './fixtures/annotation';
 import {
   validateAnnotations,
@@ -416,10 +416,10 @@ test('file attachments validate at both boundaries, recover and replay only meta
   assert.throws(() => restoreSessions(state));
 });
 
-test('Codex and Claude transports receive real image blocks with the matching comment and selected properties', async () => {
+test('Codex and Claude transports receive real image blocks with the matching comment and selected properties', async (t) => {
   const annotation = annotationFixture();
   for (const provider of ['codex', 'claude'] as const) {
-    const cwd = await mkdtemp(path.join(os.tmpdir(), 'openpe-annotations-'));
+    const cwd = await temporaryDirectory(t, 'annotations');
     const events: any[] = [];
     const result = await runAgent(
       provider,
@@ -583,9 +583,9 @@ test('Layout coordinate capture strips browser point serialization before freeha
   }
 });
 
-test('HTTP rejects invalid attachments before starting any agent and forwards valid snapshots', async () => {
+test('HTTP rejects invalid attachments before starting any agent and forwards valid snapshots', async (t) => {
   const received: any[] = [];
-  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'openpe-annotation-http-'));
+  const dataDir = await temporaryDirectory(t, 'annotation-http');
   const service = await startServer({
     dataDir,
     agentRunner: async (_provider, request) => {
@@ -648,6 +648,6 @@ test('HTTP rejects invalid attachments before starting any agent and forwards va
     assert.deepEqual(received[1].context.layout, layout);
     assert.deepEqual(received[1].annotations, [pcbAnnotation]);
   } finally {
-    service.close();
+    await service.close();
   }
 });

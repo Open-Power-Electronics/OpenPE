@@ -196,7 +196,7 @@ hosted Windows full run.
 | `npm run typecheck`        | Check architecture boundaries and TypeScript                      |
 | `npm test`                 | Prepare geometry and formats, check architecture and run tests    |
 | `npm run build:geometry`   | Compile or verify the local PCB WebAssembly module                |
-| `npm run build:format`     | Generate schemas, validators, services, Home previews and packs   |
+| `npm run build:format`     | Generate schemas, validators, services, math CSS and Home data    |
 | `npm run examples:prepare` | Prepare portable Home assets and verify original projects         |
 | `npm run build`            | Prepare resources and build the renderer                          |
 | `npm run package`          | Build and check the host installer                                |
@@ -222,6 +222,42 @@ the native projects and pinned KiCad versions.
 Before a standalone typecheck on a fresh checkout, run `npx next typegen` to
 generate the ignored `next-env.d.ts` and route types. `npm run dev` and
 `npm run build` generate these files through Next.js startup/build.
+
+### Performance and size checks
+
+Use the same toolchain, inputs and build mode on both revisions. Keep the
+results for the renderer, host services and WebAssembly module separate.
+
+- Run `node scripts/check-startup-ui.mjs --bundle-only` without a browser.
+  Compare **afterBytes** across revisions. It counts minified esbuild chunks
+  reachable at startup once each. **startupValidatorBytes** reports the
+  validator's share of that total. **beforeBytes** adds deferred editors to
+  the same revision. The check also keeps full projects out of the thumbnail
+  and project loader imports. These figures measure the import graph only.
+- Run `npm run build:format` and `npm run build:geometry` before comparing
+  generated files. Count the validator inside the renderer or the service
+  that bundles it only once. Measure installer size from a packaged build.
+- After format generation, `node scripts/check-agent-math-ui.mjs` loads all
+  local KaTeX faces in a browser and checks formula layout, MathML and
+  keyboard scrolling. Run it separately from other browser checks.
+- Set `OPENPE_SCREENSHOT_DIR` to a fresh directory per run to keep earlier
+  evidence from the math, streaming Markdown, model compositing and model
+  Render browser checks. Each script uses its usual directory when unset.
+- After `npm run build`, run
+  `node --import tsx scripts/check-pcb-fill-worker-bundle.mjs` to exercise
+  the emitted workers and verify their use of the compiled module in Node.
+  See [Layout verification](LAYOUT.md#examples-and-verification) for coverage.
+- With [explicit approval](../AGENTS.md#verification-and-delivery), run
+  `node scripts/check-drawing-gpu.mjs` alone. It compares SVG and WebGPU
+  in a browser and checks compact copper against general instances with and
+  without a mask. Pixel comparisons use in-memory captures. In the two-zone
+  fixture, changing all four color channels of the second zone must produce
+  one 16-byte uniform write and no vertex writes for both solid and mixed
+  layers. Replaying a masked frame writes zero bytes. Changing one blocker
+  radius or panning horizontally writes four bytes each. Returning to the
+  original view and removing the mask writes 20 bytes.
+- Use the [offline contact and airwire benchmark](LAYOUT.md#offline-contact-and-airwire-benchmark)
+  to compare TypeScript and Rust independently of [interaction timing](LAYOUT.md#interaction-latency-measurements).
 
 ## Packaging
 
@@ -301,6 +337,7 @@ separate maintainer rebuild and reviewed pin update before a candidate can ship.
 | `out/`, `release/`, `release-*/` | Exported renderer, packages and maintainer solver archives                                                 |
 | `lib/home-preview-sheets.json`, `lib/home-project-data/` | [Vector thumbnails and per-project native browser packs](EXAMPLES.md#thumbnail-and-project-data) |
 | `tmp/`                       | Local experiments                                                                                              |
+| `app/katex.generated.css`   | Local [math stylesheet](ARCHITECTURE.md#storage-and-build-boundaries) prepared before the renderer build       |
 
 Follow the [build retention rule](../AGENTS.md#verification-and-delivery) after
 verification. Cleanup can include unused builds from earlier runs, temporary

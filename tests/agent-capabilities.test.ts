@@ -7,6 +7,7 @@ import { mkdtemp, readFile, rmdir, writeFile } from 'node:fs/promises';
 import { createTurnAccess, turnAccess } from '../server/agent-turn.mjs';
 import os from 'node:os';
 import path from 'node:path';
+import { temporaryDirectory } from './fixtures/temporary-directory';
 import {
   createAgentCapabilityBridge,
   agentQuestionConnection,
@@ -573,8 +574,8 @@ test('Claude MCP adapter has a fixed ephemeral loopback target and exposes only 
   }
 });
 
-test('authenticated HTTP relays Pi capability results once and revokes CLI and renderer tokens at turn completion', async () => {
-  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'openpe-tools-http-'));
+test('authenticated HTTP relays Pi capability results once and revokes CLI and renderer tokens at turn completion', async (t) => {
+  const dataDir = await temporaryDirectory(t, 'tools-http');
   let endpoint = '',
     cliToken = '';
   const server = await startServer({
@@ -651,12 +652,12 @@ test('authenticated HTTP relays Pi capability results once and revokes CLI and r
     );
     assert.ok(received.some((value: any) => value.type === 'text' && value.text.includes('8')));
   } finally {
-    server.close();
+    await server.close();
   }
 });
 
-test('Codex dynamic-tool protocol exposes shared runtime capabilities and rejects cross-thread calls', async () => {
-  const cwd = await mkdtemp(path.join(os.tmpdir(), 'openpe-tools-protocol-'));
+test('Codex dynamic-tool protocol exposes shared runtime capabilities and rejects cross-thread calls', async (t) => {
+  const cwd = await temporaryDirectory(t, 'tools-protocol');
   const calls: unknown[] = [],
     events: any[] = [];
   const result = await runAgent(
@@ -698,8 +699,8 @@ test('Codex dynamic-tool protocol exposes shared runtime capabilities and reject
   );
 });
 
-test('Claude launch uses the scoped stdio MCP helper through the authenticated renderer bridge', async () => {
-  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'openpe-claude-tools-'));
+test('Claude launch uses the scoped stdio MCP helper through the authenticated renderer bridge', async (t) => {
+  const dataDir = await temporaryDirectory(t, 'claude-tools');
   let revision = '8';
   const executed: unknown[] = [];
   const host: AgentCapabilities = {
@@ -778,6 +779,6 @@ test('Claude launch uses the scoped stdio MCP helper through the authenticated r
       ),
     );
   } finally {
-    server.close();
+    await server.close();
   }
 });

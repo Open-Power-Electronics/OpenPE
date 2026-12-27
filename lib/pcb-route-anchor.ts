@@ -1,3 +1,4 @@
+import { type GeometryBounds as Bounds, pointBounds } from './point-bounds';
 import type { Point } from './circuit';
 import type { CopperLayer, Footprint, Pad, PCB } from './pcb';
 import { requireSupportedPCBCopper } from './pcb';
@@ -36,7 +37,6 @@ export type PCBRouteAnchorOptions = {
   gridPoint: Point;
   objectSnap?: boolean;
 };
-type Bounds = { minX: number; minY: number; maxX: number; maxY: number };
 type Body = Bounds &
   (
     | {
@@ -70,17 +70,6 @@ const finitePoint = (point: Point) =>
   Number.isFinite(point.y) &&
   Math.abs(point.x) <= 100000 &&
   Math.abs(point.y) <= 100000;
-function bounds(points: Point[], radius = 0): Bounds {
-  return points.reduce(
-    (result, point) => ({
-      minX: Math.min(result.minX, point.x - radius),
-      minY: Math.min(result.minY, point.y - radius),
-      maxX: Math.max(result.maxX, point.x + radius),
-      maxY: Math.max(result.maxY, point.y + radius),
-    }),
-    { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity },
-  );
-}
 function boxDistance(point: Point, body: Bounds) {
   return squaredDistance(point, {
     x: Math.max(body.minX, Math.min(body.maxX, point.x)),
@@ -122,7 +111,7 @@ export function createPCBRouteAnchorResolver(
           vertices += polygon.outer.length;
           if (vertices > 120000) throw new Error(limitMessage);
           bodies.push({
-            ...bounds(polygon.outer),
+            ...pointBounds(polygon.outer),
             kind: 'pad',
             pad,
             footprint,
@@ -136,13 +125,17 @@ export function createPCBRouteAnchorResolver(
     if (board.layers.some((layer) => display[layer]))
       for (const via of board.vias) {
         if (++vertices > 120000) throw new Error(limitMessage);
-        bodies.push({ ...bounds([via], via.diameter / 2), kind: 'via', via });
+        bodies.push({ ...pointBounds([via], via.diameter / 2), kind: 'via', via });
       }
     for (const track of board.tracks)
       if (display[track.layer]) {
         vertices += 2;
         if (vertices > 120000) throw new Error(limitMessage);
-        bodies.push({ ...bounds([track.start, track.end], track.width / 2), kind: 'track', track });
+        bodies.push({
+          ...pointBounds([track.start, track.end], track.width / 2),
+          kind: 'track',
+          track,
+        });
       }
   } catch (error) {
     preparationError = (error as Error).message;

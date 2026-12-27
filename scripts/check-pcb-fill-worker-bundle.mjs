@@ -15,6 +15,7 @@ import {
 import { applyPCBFillContours } from '../lib/pcb-fill-preparation.ts';
 import { packDisplayBoard } from '../components/pcbDisplayInput.ts';
 import { analyzePCBConnectivity } from '../lib/pcb-connectivity.ts';
+import { pcbTagPaths } from '../lib/pcb-tag-paths.ts';
 import { checkPCBGeometry } from '../lib/pcb-rule-check.ts';
 import { defaultPCBDesignRules } from '../lib/design-rule-checks.ts';
 import { uid } from '../lib/circuit.ts';
@@ -95,7 +96,7 @@ async function request(name, ...messages) {
       );
     });
     for (const input of messages) {
-      if (name === 'OpenPE saved copper display') {
+      if (input !== geometry && name === 'OpenPE saved copper display') {
         const { message, transfer } = packDisplayBoard(input);
         worker.postMessage(message, transfer);
         assert.ok(transfer.length && transfer.every((buffer) => buffer.detached));
@@ -105,7 +106,9 @@ async function request(name, ...messages) {
     assert.equal(result.error, undefined);
     if (messages[0] === geometry) {
       assert.ok(
-        calls.filter_copper > 0 && (name === 'OpenPE copper zone' || calls.join_contour > 0),
+        name.startsWith('OpenPE copper ')
+          ? calls.filter_copper > 0 && (name === 'OpenPE copper zone' || calls.join_contour > 0)
+          : calls.airwire_tree > 0,
         name + ' did not use the installed PCB module.',
       );
     } else assert.deepEqual(Object.keys(calls), []);
@@ -238,6 +241,44 @@ assert.deepEqual(rules.result, checkPCBGeometry(input));
 assert.deepEqual(rules.result.clearanceSources.netClasses, [
   { key: 'class:Default', label: 'Default', clearance: 0.2 },
 ]);
+
+// Equal distances stress the original ordering in all three read-only workers.
+const islands = structuredClone(basis);
+const netId = islands.nets[1].id;
+islands.footprints = Array.from({ length: 36 }, (_, i) => ({
+  id: uid(),
+  reference: 'R' + (i + 1),
+  symbolId: null,
+  value: '',
+  libraryId: 'Test:Pad',
+  x: 2 + 3 * (i % 6),
+  y: 2 + 3 * Math.floor(i / 6),
+  rotation: 0,
+  side: 'back',
+  graphics: [],
+  pads: [
+    {
+      id: uid(),
+      netId,
+      number: '1',
+      type: 'smd',
+      shape: 'rect',
+      x: 0,
+      y: 0,
+      rotation: 0,
+      size: { x: 1, y: 1 },
+    },
+  ],
+}));
+const display = await request('OpenPE saved copper display', geometry, islands);
+assert.equal(display.result.connectivity.edges.length, 35);
+checkDisplay(display.result, islands);
+const inspection = { ...input, board: islands };
+const checked = await request('OpenPE layout checks', geometry, inspection);
+assert.deepEqual(checked.result, checkPCBGeometry(inspection));
+const group = { netId };
+const tags = await request('OpenPE tag connections', geometry, { board: islands, group });
+assert.deepEqual(tags, pcbTagPaths(islands, group));
 const surfaces = { board: solved, silkGraphics: [], surfaceVertices: 50_000 };
 const assembly = await request('OpenPE Assembly board', surfaces);
 assert.equal(assembly.type, 'complete');

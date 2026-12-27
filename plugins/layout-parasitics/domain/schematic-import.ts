@@ -9,7 +9,7 @@ import {
   type Part,
   type Point,
 } from '../../../lib/circuit';
-import { symbolAnnotation, unitGraphics } from '../../../lib/library';
+import { symbolAnnotation, unitPins } from '../../../lib/library';
 import type { PCB } from '../../../lib/pcb';
 import { findSchematic, replaceSchematic, type Project } from '../../../lib/project';
 import {
@@ -20,7 +20,7 @@ import {
 } from '../../../lib/kicad-project';
 import { maxSchematicPages, type SheetPage } from '../../../lib/schematic-hierarchy';
 import { prepareSchematicSection } from '../../../lib/schematic-section';
-import { child, children, val } from '../../../lib/sexpr';
+import { child, val } from '../../../lib/sexpr';
 import { symbolBodyBounds } from '../../../lib/symbol-bounds';
 import { type CopperConnectionBranch, reduceCopperNetwork } from './connection-simplification';
 import { measureLayoutParasitics, type ParasiticsMeasurementInput } from './measurement';
@@ -192,7 +192,7 @@ function terminalImport(
 function importPart(schematic: Circuit, kind: 'R' | 'L', valueLength: number) {
   const part = createPart(schematic, kind, 0, 0);
   const library = schematic.libraries[part.libId];
-  const definitions = unitGraphics(library, 1).flatMap((body) => children(body, 'pin'));
+  const definitions = unitPins(library, 1);
   const numberSet = new Set(definitions.map((pin) => val(child(pin, 'number'))));
   const template: Part = {
     ...part,

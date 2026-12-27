@@ -1,3 +1,4 @@
+import { pointBounds } from '../lib/point-bounds';
 import { createHomeExample } from '../scripts/read-example-project';
 import { referenceExamples } from '../lib/reference-catalog';
 import test from 'node:test';
@@ -23,7 +24,6 @@ import {
   copperFillContour,
   intersectPolygons,
   prepareCopperSweep,
-  ringBounds,
   subtractPolygons,
   offsetPolygons,
   type Polygon,
@@ -53,7 +53,7 @@ test('local copper clips retain lateral scanlines and nearby holes without chang
   const source = ownProjectData([polygon]);
   const probe = { outer: rectangle(0.5, 5, 3, 1), holes: [] };
   const sweep = prepareCopperSweep(source);
-  const local = sweep(ringBounds(probe.outer));
+  const local = sweep(pointBounds(probe.outer));
   assert.deepEqual(local[0].holes, [cut, across, near]);
   assert.deepEqual(intersectPolygons(local, [probe]), intersectPolygons(source, [probe]));
   assert.deepEqual(subtractPolygons([probe], local), subtractPolygons([probe], source));

@@ -1,8 +1,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter, once } from 'node:events';
-import { mkdtemp, readFile } from 'node:fs/promises';
-import os from 'node:os';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import childProcess, {
   type ChildProcess,
@@ -11,6 +10,7 @@ import childProcess, {
 } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 import { PassThrough } from 'node:stream';
+import { temporaryDirectory } from './fixtures/temporary-directory';
 import { createEventNormalizer } from '../server/agent-events.mjs';
 import { runAgent } from '../server/agents.mjs';
 import { listAgentModels } from '../server/agent-models.mjs';
@@ -333,12 +333,12 @@ function observeModelDiscoveryChildren(t: TestContext) {
   };
 }
 
-test('real child transport streams before completion, sends effort and records ordered milestones', async () => {
+test('real child transport streams before completion, sends effort and records ordered milestones', async (t) => {
   for (const [provider, mode] of [
     ['codex', 'codex'],
     ['claude', 'claude'],
   ] as const) {
-    const cwd = await mkdtemp(path.join(os.tmpdir(), 'openpe-stream-'));
+    const cwd = await temporaryDirectory(t, 'stream');
     const events: any[] = [];
     const result = await runAgent(
       provider,
@@ -354,21 +354,23 @@ test('real child transport streams before completion, sends effort and records o
       .map((e) => e.delta)
       .join('');
     assert.equal(text, '电感 ripple.');
-    const t = events.filter((e) => e.type === 'timing').at(-1).timings;
+    const timing = events.filter((e) => e.type === 'timing').at(-1).timings;
     assert.ok(
-      t.firstTextMs < t.completedMs,
+      timing.firstTextMs < timing.completedMs,
       'First text must arrive before the delayed completion',
     );
     assert.ok(
-      t.resolvedMs <= t.spawnedMs && t.spawnedMs <= t.readyMs && t.readyMs <= t.firstTextMs,
+      timing.resolvedMs <= timing.spawnedMs &&
+        timing.spawnedMs <= timing.readyMs &&
+        timing.readyMs <= timing.firstTextMs,
     );
     assert.equal(events.filter((e) => e.stage === 'receiving').length, 1);
     await assertStopped(cwd);
   }
 });
 
-test('large Codex input and tool result echoes stay out of the response stream', async () => {
-  const cwd = await mkdtemp(path.join(os.tmpdir(), 'openpe-codex-echo-'));
+test('large Codex input and tool result echoes stay out of the response stream', async (t) => {
+  const cwd = await temporaryDirectory(t, 'codex-echo');
   const events: ChatEvent[] = [];
   const result = await runAgent(
     'codex',
@@ -390,8 +392,8 @@ test('large Codex input and tool result echoes stay out of the response stream',
   await assertStopped(cwd);
 });
 
-test('the Codex adapter still rejects oversized assistant output events', async () => {
-  const cwd = await mkdtemp(path.join(os.tmpdir(), 'openpe-codex-output-limit-'));
+test('the Codex adapter still rejects oversized assistant output events', async (t) => {
+  const cwd = await temporaryDirectory(t, 'codex-output-limit');
   const events: ChatEvent[] = [];
   const result = await runAgent(
     'codex',
@@ -413,13 +415,13 @@ test('the Codex adapter still rejects oversized assistant output events', async 
   await assertStopped(cwd);
 });
 
-test('native reasoning levels reach Codex and Claude unchanged', async () => {
+test('native reasoning levels reach Codex and Claude unchanged', async (t) => {
   for (const [provider, efforts] of [
     ['codex', ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']],
     ['claude', ['low', 'medium', 'high', 'xhigh', 'max']],
   ] as const) {
     for (const effort of efforts) {
-      const cwd = await mkdtemp(path.join(os.tmpdir(), 'openpe-effort-'));
+      const cwd = await temporaryDirectory(t, 'effort');
       const events: any[] = [];
       const result = await runAgent(
         provider,
@@ -439,8 +441,8 @@ test('native reasoning levels reach Codex and Claude unchanged', async () => {
   }
 });
 
-test('explicit Claude effort overrides only the child environment without claiming an effective level', async () => {
-  const cwd = await mkdtemp(path.join(os.tmpdir(), 'openpe-claude-env-effort-'));
+test('explicit Claude effort overrides only the child environment without claiming an effective level', async (t) => {
+  const cwd = await temporaryDirectory(t, 'claude-env-effort');
   const launch = await resolver('claude-effort-medium')();
   launch.env = { ...launch.env, CLAUDE_CODE_EFFORT_LEVEL: 'high' };
   const events: any[] = [];
@@ -461,8 +463,8 @@ test('explicit Claude effort overrides only the child environment without claimi
   await assertStopped(cwd);
 });
 
-test('Claude passes a concrete provider-qualified model and context suffix unchanged with omitted effort', async () => {
-  const cwd = await mkdtemp(path.join(os.tmpdir(), 'openpe-claude-concrete-model-'));
+test('Claude passes a concrete provider-qualified model and context suffix unchanged with omitted effort', async (t) => {
+  const cwd = await temporaryDirectory(t, 'claude-concrete-model');
   const events: any[] = [];
   const result = await runAgent(
     'claude',
@@ -480,12 +482,12 @@ test('Claude passes a concrete provider-qualified model and context suffix uncha
   await assertStopped(cwd);
 });
 
-test('Codex leaves omitted effort to the native provider for both model choices', async () => {
+test('Codex leaves omitted effort to the native provider for both model choices', async (t) => {
   for (const [mode, model] of [
     ['default-effort', undefined],
     ['codex-model-default', 'fixture-model'],
   ] as const) {
-    const cwd = await mkdtemp(path.join(os.tmpdir(), 'openpe-default-effort-'));
+    const cwd = await temporaryDirectory(t, 'default-effort');
     const events: any[] = [];
     const result = await runAgent(
       'codex',
@@ -501,8 +503,8 @@ test('Codex leaves omitted effort to the native provider for both model choices'
   }
 });
 
-test('Codex rejects a changed reasoning effort before submitting its prompt', async () => {
-  const cwd = await mkdtemp(path.join(os.tmpdir(), 'openpe-clamped-effort-'));
+test('Codex rejects a changed reasoning effort before submitting its prompt', async (t) => {
+  const cwd = await temporaryDirectory(t, 'clamped-effort');
   const events: any[] = [];
   const result = await runAgent(
     'codex',
@@ -578,7 +580,7 @@ test('cancellation, startup timeout, CLI failure, unexpected close and approval 
       'approval',
       'timeout-before-pid',
     ]) {
-      const cwd = await mkdtemp(path.join(os.tmpdir(), 'openpe-stop-'));
+      const cwd = await temporaryDirectory(t, 'stop');
       const launch = await resolver(mode === 'timeout-before-pid' ? 'handshake-hang' : mode)();
       if (mode === 'timeout-before-pid')
         launch.args.unshift(
@@ -667,8 +669,8 @@ test('cancellation, startup timeout, CLI failure, unexpected close and approval 
   }
 });
 
-test('local SSE sends increments immediately, validates model/effort and aborts on client disconnect', async () => {
-  const cwd = await mkdtemp(path.join(os.tmpdir(), 'openpe-http-'));
+test('local SSE sends increments immediately, validates model/effort and aborts on client disconnect', async (t) => {
+  const cwd = await temporaryDirectory(t, 'http');
   let requestSeen: any;
   let aborted!: () => void;
   const disconnected = new Promise<void>((resolve) => {
@@ -755,12 +757,12 @@ test('local SSE sends increments immediately, validates model/effort and aborts 
       }),
     ]);
   } finally {
-    server.close();
+    await server.close();
   }
 });
 
-test('session streams run independently, reject duplicates and all stop at shutdown', async () => {
-  const cwd = await mkdtemp(path.join(os.tmpdir(), 'openpe-sessions-'));
+test('session streams run independently, reject duplicates and all stop at shutdown', async (t) => {
+  const cwd = await temporaryDirectory(t, 'sessions');
   const stopped = new Set<string>();
   const lifecycle = new EventEmitter();
   const firstRequest = new AbortController();
@@ -802,14 +804,14 @@ test('session streams run independently, reject duplicates and all stop at shutd
     assert.deepEqual(await cancelled, ['one']);
     assert.deepEqual([...stopped], ['one'], 'Cancelling one session preserves the others.');
   } finally {
-    server.close();
+    await server.close();
     await Promise.all(responses.slice(1).map((response) => response.text()));
   }
   assert.deepEqual([...stopped].sort(), ['four', 'one', 'three', 'two']);
 });
 
-test('Codex discovery keeps hidden and new models across pages and describes input support', async () => {
-  const cwd = await mkdtemp(path.join(os.tmpdir(), 'openpe-models-'));
+test('Codex discovery keeps hidden and new models across pages and describes input support', async (t) => {
+  const cwd = await temporaryDirectory(t, 'models');
   const result = await listAgentModels('codex', cwd, new AbortController().signal, {
     resolve: resolver('catalog'),
   });
@@ -832,8 +834,8 @@ test('Codex discovery keeps hidden and new models across pages and describes inp
   await assertStopped(cwd);
 });
 
-test('Claude discovers concrete models, deduplicates resolutions and preserves effort capabilities without account metadata', async () => {
-  const cwd = await mkdtemp(path.join(os.tmpdir(), 'openpe-claude-models-'));
+test('Claude discovers concrete models, deduplicates resolutions and preserves effort capabilities without account metadata', async (t) => {
+  const cwd = await temporaryDirectory(t, 'claude-models');
   const result = await listAgentModels('claude', cwd, new AbortController().signal, {
     resolve: resolver('claude-catalog'),
   });
@@ -879,7 +881,7 @@ test('Claude discovers concrete models, deduplicates resolutions and preserves e
   await assertStopped(cwd);
 });
 
-test('Claude concrete model discovery rejects malformed resolutions, missing models and conflicting effort metadata', async () => {
+test('Claude concrete model discovery rejects malformed resolutions, missing models and conflicting effort metadata', async (t) => {
   for (const [mode, expected] of [
     ['claude-catalog-unresolved-only', /no concrete model IDs/],
     ['claude-catalog-default-only', /no concrete model IDs/],
@@ -888,7 +890,7 @@ test('Claude concrete model discovery rejects malformed resolutions, missing mod
     ['claude-catalog-conflicting-effort', /conflicting model effort metadata/],
     ['claude-catalog-conflicting-unknown-effort', /conflicting model effort metadata/],
   ] as const) {
-    const cwd = await mkdtemp(path.join(os.tmpdir(), 'openpe-claude-model-resolution-'));
+    const cwd = await temporaryDirectory(t, 'claude-model-resolution');
     await assert.rejects(
       listAgentModels('claude', cwd, new AbortController().signal, {
         resolve: resolver(mode),
@@ -909,7 +911,7 @@ test('Claude model discovery rejects interactive requests, failures and timeouts
       ['claude-catalog-array', /invalid model response/],
       ['claude-catalog-hang', /timed out/],
     ] as const) {
-      const cwd = await mkdtemp(path.join(os.tmpdir(), 'openpe-claude-model-failure-'));
+      const cwd = await temporaryDirectory(t, 'claude-model-failure');
       const timesOut = mode === 'claude-catalog-hang';
       if (timesOut) children.watch(cwd);
       await assert.rejects(
@@ -932,13 +934,13 @@ test('Claude model discovery rejects interactive requests, failures and timeouts
   }
 });
 
-test('Codex discovery uses the native recommendation when config has no model', async () => {
+test('Codex discovery uses the native recommendation when config has no model', async (t) => {
   for (const [mode, expected] of [
     ['catalog-config-error', null],
     ['catalog-no-default', null],
     ['catalog-recommended', 'fixture-model'],
   ] as const) {
-    const cwd = await mkdtemp(path.join(os.tmpdir(), 'openpe-model-config-'));
+    const cwd = await temporaryDirectory(t, 'model-config');
     const result = await listAgentModels('codex', cwd, new AbortController().signal, {
       resolve: resolver(mode),
     });
@@ -958,7 +960,7 @@ test('model discovery errors, approval requests, timeout and cancellation never 
       'cancel',
       'timeout-before-pid',
     ]) {
-      const cwd = await mkdtemp(path.join(os.tmpdir(), 'openpe-model-stop-'));
+      const cwd = await temporaryDirectory(t, 'model-stop');
       const launch = await resolver(
         mode === 'cancel' || mode === 'timeout-before-pid' ? 'catalog-hang' : mode,
       )();
@@ -1016,7 +1018,7 @@ for (const transport of ['model discovery', 'agent transport'] as const) {
         skip: process.platform !== 'win32',
       },
       async (t) => {
-        const cwd = await mkdtemp(path.join(os.tmpdir(), 'openpe-model-kill-fallback-'));
+        const cwd = await temporaryDirectory(t, 'model-kill-fallback');
         const spawn = childProcess.spawn;
         let child: ChildProcess | undefined;
         let exited: Promise<void> | undefined;
@@ -1219,8 +1221,8 @@ for (const transport of ['model discovery', 'agent transport'] as const) {
   );
 }
 
-test('stopped sessions accept a successor before delayed cleanup without releasing the successor slot', async () => {
-  const cwd = await mkdtemp(path.join(os.tmpdir(), 'openpe-session-restart-'));
+test('stopped sessions accept a successor before delayed cleanup without releasing the successor slot', async (t) => {
+  const cwd = await temporaryDirectory(t, 'session-restart');
   let firstAborted!: () => void;
   const disconnected = new Promise<void>((resolve) => (firstAborted = resolve));
   let releaseFirstCleanup!: () => void;
@@ -1292,7 +1294,7 @@ test('stopped sessions accept a successor before delayed cleanup without releasi
     assert.equal((await send('independent', 'other duplicate')).status, 409);
   } finally {
     releaseFirstCleanup();
-    server.close();
+    await server.close();
     await Promise.all(responses.map((response) => response.body!.cancel().catch(() => {})));
   }
 });

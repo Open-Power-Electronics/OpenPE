@@ -118,7 +118,9 @@ Local JavaScript plugins declare inputs and can request project read access. See
 
 Download OpenPE for Windows x64, macOS arm64 or Linux x64 from [GitHub Releases](https://github.com/Open-Power-Electronics/OpenPE/releases). See the [installation guide](docs/DEVELOPMENT.md#install-the-app) for requirements and first launch.
 
-OpenPE includes [offline KiCad libraries](docs/LIBRARIES.md#resources-and-preparation). Its Rust/WebAssembly module parses the nested structure of larger KiCad schematics and PCB files. It also checks PCB contacts and routing clearances and computes copper fill contours. Schematic and Layout use [WebGPU](docs/ARCHITECTURE.md#shared-2d-drawing) or SVG. Assembly and STEP previews require WebGPU.
+OpenPE includes [offline KiCad libraries](docs/LIBRARIES.md#resources-and-preparation). Its Rust/WebAssembly module parses the nested structure of larger KiCad schematics and PCB files, checks PCB contacts and routing clearances, computes copper fill contours and connects separate copper islands with [airwires](docs/LAYOUT.md#airwires-and-copper-display).
+
+Schematic and Layout use [WebGPU or SVG](docs/ARCHITECTURE.md#shared-2d-drawing). On supported copper layers, WebGPU can change highlights without rebuilding the triangles. Assembly and STEP previews require WebGPU.
 
 ### Run from source
 

@@ -1,3 +1,4 @@
+import { type GeometryBounds as Bounds, pointBounds } from './point-bounds';
 import type { Circuit, Point } from './circuit';
 import {
   componentRuleFootprints,
@@ -69,6 +70,7 @@ import {
   type Polygon,
 } from './pcb-polygons';
 import {
+  bodyEdges,
   edgeBounds,
   insidePolygon,
   makeBoundsIndex as makeIndex,
@@ -79,7 +81,6 @@ import {
   segmentDistance,
   squaredDistance,
   type BoundsIndex,
-  type GeometryBounds as Bounds,
 } from './pcb-collision';
 
 export { defaultPCBDesignRules, type PCBDesignRuleConfig } from './design-rule-checks';
@@ -178,19 +179,6 @@ function silkOutlineStrokes(board: PCB, spend: (count: number) => void) {
     }
   }
   return strokes.length ? { index: makeIndex(strokes), precision } : undefined;
-}
-function pointBounds(points: Point[], radius = 0): Bounds {
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (const point of points) {
-    minX = Math.min(minX, point.x - radius);
-    minY = Math.min(minY, point.y - radius);
-    maxX = Math.max(maxX, point.x + radius);
-    maxY = Math.max(maxY, point.y + radius);
-  }
-  return { minX, minY, maxX, maxY };
 }
 
 function placementEnvelope(
@@ -634,11 +622,7 @@ export function runPCBDesignRules(
       points,
       radius,
       polygon,
-      edges: polygon
-        ? polygonEdges(polygon)
-        : points.length === 1
-          ? [[points[0], points[0]]]
-          : points.slice(1).map((p, i) => [points[i], p]),
+      edges: bodyEdges(points, polygon),
       at: points[0],
       ...pointBounds(points, radius),
     };

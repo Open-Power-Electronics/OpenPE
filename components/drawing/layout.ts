@@ -8,6 +8,7 @@ import type { Polygon } from '@/lib/pcb-polygons';
 import { netOpacity, pcbDisplayInk } from '../PCBSelectionPaint';
 import type { LayoutPadPass, layoutTrackLayerPasses } from '../layoutLayerPasses';
 import { createCopperTriangles } from './copper';
+import { copperGeometryKey } from '../pcbPresentationAnalysis';
 import { padLabelBand } from './labels';
 import type { DrawingBatch } from './batch';
 import { drawingArcFits, fade, type PlanePaint } from './geometry';
@@ -231,12 +232,12 @@ export function createFillGeometry(
   fills: ReadonlyMap<string, Polygon[]>,
   tessellate = createCopperTriangles(),
 ) {
-  const triangles = new Map<string, Float64Array[]>();
+  const triangles = new Map<string, { contours: Float64Array[]; key?: object }>();
   return (id: string) => {
     let result = triangles.get(id);
     if (!result) {
       const polygons = fills.get(id) ?? [];
-      result = tessellate(polygons);
+      result = { contours: tessellate(polygons), key: copperGeometryKey(polygons) };
       triangles.set(id, result);
     }
     return result;
@@ -255,7 +256,6 @@ export function fillPlanes(
     if (!layer.endsWith('.Cu')) continue;
     passes.set(layer, (batch) => {
       const runs = [];
-      let count = 0;
       for (const [index, zone] of entries.entries()) {
         const owner = owners.get(zone.id) ?? zone.id;
         if (state.hidden?.footprints.has(owner)) continue;
@@ -267,14 +267,12 @@ export function fillPlanes(
           color,
           copperFillOpacity * netOpacity(zone.netId, state.highlighted, selected),
         );
-        const contours = geometry(zone.id);
-        for (const triangles of contours) count += triangles.length / 6;
+        const { contours, key } = geometry(zone.id);
+        if (!contours.length) continue;
         // A hidden zone still owns its original slot in the ordered mask.
-        runs.push({ contours, ink, slot: index + 1 });
+        runs.push({ contours, key, ink, slot: index + 1 });
       }
-      batch.reserve(count);
-      for (const { contours, ink, slot } of runs)
-        for (const triangles of contours) batch.triangles(triangles, ink, slot);
+      batch.fills(runs);
     });
   }
   return passes;

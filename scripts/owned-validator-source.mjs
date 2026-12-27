@@ -97,6 +97,55 @@ function schemaEdits(parsed) {
   }));
 }
 
+// Only literal, flat params can be copied from a shared template. In particular
+// enum arrays, missing property names and input-dependent messages stay local.
+function literalParameter(field) {
+  if (
+    !ts.isPropertyAssignment(field) ||
+    !ts.isIdentifier(field.name) ||
+    field.name.text === '__proto__'
+  )
+    return false;
+  const value = field.initializer;
+  return (
+    ts.isStringLiteral(value) ||
+    ts.isNumericLiteral(value) ||
+    (ts.isPrefixUnaryExpression(value) &&
+      value.operator === ts.SyntaxKind.MinusToken &&
+      ts.isNumericLiteral(value.operand))
+  );
+}
+
+function intern(table, value) {
+  if (!table.has(value)) table.set(value, table.size);
+  return table.get(value);
+}
+
+// Only combine a single diagnostic assignment and its immediate false return.
+// Temporary failures in anyOf branches can still be followed by success.
+function rejectionBlock(issue, validator, parsed) {
+  const array = issue.parent;
+  if (!ts.isArrayLiteralExpression(array) || array.elements.length !== 1) return;
+  const assignment = array.parent;
+  if (
+    !ts.isBinaryExpression(assignment) ||
+    assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken ||
+    assignment.right !== array ||
+    assignment.left.getText(parsed) !== validator + '.errors' ||
+    !ts.isExpressionStatement(assignment.parent)
+  )
+    return;
+  const block = assignment.parent.parent;
+  if (!ts.isBlock(block) || block.statements.length !== 2) return;
+  const [write, result] = block.statements;
+  if (
+    write === assignment.parent &&
+    ts.isReturnStatement(result) &&
+    result.expression?.kind === ts.SyntaxKind.FalseKeyword
+  )
+    return block;
+}
+
 /** Prune standalone Ajv schemas and add success reuse in one parse. Reject
  * unfamiliar or context-sensitive code before emitting any changes. */
 export function ownedValidatorSource(source) {
@@ -111,6 +160,8 @@ export function ownedValidatorSource(source) {
     throw new Error('Generated schema validator has syntax errors.');
   const edits = schemaEdits(parsed);
   const fields = ['instancePath', 'schemaPath', 'keyword', 'params', 'message'];
+  const paths = new Map();
+  const issues = new Map();
   let validators = 0;
   for (const node of parsed.statements) {
     if (!ts.isFunctionDeclaration(node) || !/^validate\d+$/.test(node.name?.text ?? '')) continue;
@@ -130,24 +181,50 @@ export function ownedValidatorSource(source) {
         throw new Error(`Context-sensitive generated validation requires review: ${name}.`);
       if (ts.isThis(child))
         throw new Error(`Context-sensitive generated validation requires review: ${name}.`);
-      // Share the repeated keys of complete Ajv errors. Keep every expression
-      // in its original scope and order, including per-failure params objects.
+      // Share literal diagnostics across both roots. Preserve the full schema
+      // path, the order of dynamic expressions and fresh params on every error.
       if (
         ts.isObjectLiteralExpression(child) &&
         child.properties.length === fields.length &&
         child.properties.every(
           (field, i) =>
-            ts.isPropertyAssignment(field) &&
+            (ts.isPropertyAssignment(field) ||
+              (i === 0 &&
+                ts.isShorthandPropertyAssignment(field) &&
+                !field.objectAssignmentInitializer)) &&
             ts.isIdentifier(field.name) &&
             field.name.text === fields[i],
         )
       ) {
-        const args = child.properties.map((field) => field.initializer.getText(parsed));
-        edits.push({
-          start: child.getStart(parsed),
-          end: child.getEnd(),
-          text: `__openpeIssue(${args.join(',')})`,
-        });
+        const values = child.properties.map((field) =>
+          ts.isShorthandPropertyAssignment(field) ? field.name : field.initializer,
+        );
+        const [, path, keyword, params, message] = values;
+        const args = values.map((value) => value.getText(parsed));
+        const rejection = rejectionBlock(child, name, parsed);
+        if (
+          rejection &&
+          ts.isStringLiteral(path) &&
+          ts.isStringLiteral(keyword) &&
+          path.text.endsWith('/' + keyword.text) &&
+          ts.isObjectLiteralExpression(params) &&
+          params.properties.every(literalParameter) &&
+          ts.isStringLiteral(message)
+        ) {
+          const prefix = intern(paths, path.text.slice(0, -keyword.text.length - 1));
+          const issue = intern(issues, `[${args.slice(2).join(',')}]`);
+          edits.push({
+            start: rejection.getStart(parsed),
+            end: rejection.getEnd(),
+            text: `{return __openpeReject(${name},${args[0]},${prefix},${issue});}`,
+          });
+        } else {
+          edits.push({
+            start: child.getStart(parsed),
+            end: child.getEnd(),
+            text: `__openpeIssue(${args.join(',')})`,
+          });
+        }
       }
       if (
         ts.isReturnStatement(child) &&
@@ -181,6 +258,12 @@ export function ownedValidatorSource(source) {
   const output = [
     'import {wasValidatedOwned as __openpeWasValidatedOwned,rememberValidatedOwned as __openpeRememberValidatedOwned} from "./immutable-project-ownership.mjs";\n',
     `function __openpeIssue(${fields}){return {${fields}}}\n`,
+    `const __openpePaths=${JSON.stringify([...paths.keys()])},__openpeIssues=[${[...issues.keys()]}];\n`,
+    `function __openpeReject(validator,instancePath,prefix,index){
+      const [keyword,params,message]=__openpeIssues[index];
+      validator.errors=[__openpeIssue(instancePath,__openpePaths[prefix]+"/"+keyword,keyword,{...params},message)];
+      return false;
+    }\n`,
   ];
   let offset = 0;
   for (const { start, end, text } of edits.sort((a, b) => a.start - b.start)) {

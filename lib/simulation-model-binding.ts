@@ -1,5 +1,5 @@
 import type { Circuit, Part } from './circuit';
-import { partFields, unitGraphics } from './library';
+import { partFields, unitPins } from './library';
 import { child, children, val } from './sexpr';
 import { reviewedSimulationDevice, reviewedSimulationPins } from './simulation-model-source';
 
@@ -121,9 +121,7 @@ function physicalPins(circuit: Circuit, part: Part): SymbolModelPin[] {
   const library = circuit.libraries[part.libId];
   if (!library) throw new Error('The component symbol is unavailable.');
   const pins = new Map<string, SymbolModelPin>();
-  for (const pin of unitGraphics(library, part.unit || 1).flatMap((unit) =>
-    children(unit, 'pin'),
-  )) {
+  for (const pin of unitPins(library, part.unit || 1)) {
     const number = val(child(pin, 'number')),
       name = val(child(pin, 'name'));
     if (!token.test(number)) throw new Error('The component has an unsupported pin identifier.');

@@ -236,7 +236,7 @@ test('operand wireframes draw triangle edges from the original indexed or uninde
   assert.deepEqual([...g.index!.array], original);
 });
 
-test('wireframe indices are lazy and follow the shared vertex and index buffer lifetime', (t) => {
+test('ordinary, loop and wireframe indices share live vertices and expire with the geometry', (t) => {
   for (const key of ['GPUTextureUsage', 'GPUBufferUsage']) {
     if (key in globalThis) continue;
     Object.defineProperty(globalThis, key, {
@@ -248,6 +248,7 @@ test('wireframe indices are lazy and follow the shared vertex and index buffer l
     });
   }
   const live = new Set<object>();
+  const uploads = new Map<object, number[]>();
   const device = {
     limits: { maxBufferSize: 1024 },
     createSampler: () => ({}),
@@ -261,26 +262,52 @@ test('wireframe indices are lazy and follow the shared vertex and index buffer l
       live.add(buffer);
       return buffer;
     },
-    queue: { writeTexture() {}, writeBuffer() {} },
+    queue: {
+      writeTexture() {},
+      writeBuffer(buffer: object, offset: number, data: Uint32Array) {
+        assert.equal(offset, 0);
+        if (data instanceof Uint32Array) uploads.set(buffer, [...data]);
+      },
+    },
   } as unknown as GPUDevice;
   const pipeline = {} as GPURenderPipeline;
   const resources = createModelGPUResources(device, pipeline, pipeline, {} as GPUBindGroupLayout);
   const g = new THREE.PlaneGeometry();
-  const base = resources.mesh(g, false);
+  const base = resources.mesh(g);
+  assert.equal(live.size, 1);
+  const indices = base.indices(false)!;
+  assert.deepEqual(uploads.get(indices), [...g.index!.array]);
   assert.equal(live.size, 2);
+  const loop = base.indices(true)!;
+  assert.deepEqual(uploads.get(loop), [...g.index!.array, g.index!.array[0]]);
+  assert.equal(resources.mesh(g).indices(true), loop);
+  assert.equal(resources.mesh(g).indices(false), indices);
   const edges = base.wireframe();
-  assert.equal(live.size, 3);
-  assert.notEqual(edges, base.indices);
-  assert.equal(resources.mesh(g, false).wireframe(), edges);
-  assert.equal(resources.mesh(g, false).vertex, base.vertex);
+  assert.equal(live.size, 4);
+  assert.notEqual(edges, indices);
+  assert.equal(resources.mesh(g).wireframe(), edges);
+  assert.equal(resources.mesh(g).vertex, base.vertex);
   g.index!.needsUpdate = true;
-  const updated = resources.mesh(g, false);
-  assert.ok(!live.has(edges));
-  assert.equal(live.size, 2);
+  const updated = resources.mesh(g);
+  for (const buffer of [base.vertex, indices, loop, edges]) assert.ok(!live.has(buffer));
+  assert.equal(live.size, 1);
   assert.notEqual(updated.wireframe(), edges);
   g.dispose();
   assert.equal(live.size, 0);
+  const strip = new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(),
+    new THREE.Vector3(1, 0, 0),
+    new THREE.Vector3(0, 1, 0),
+  ]);
+  const open = resources.mesh(strip);
+  assert.equal(open.indices(false), undefined);
+  assert.deepEqual(uploads.get(open.indices(true)!), [0, 1, 2, 0]);
+  assert.equal(resources.mesh(strip), open);
+  assert.equal(open.indices(false), undefined);
+  assert.equal(live.size, 2);
   resources.dispose();
+  assert.equal(live.size, 0);
+  strip.dispose();
 });
 
 test('unhandled colours, skinning shaders and optical maps require viewport fallback', () => {

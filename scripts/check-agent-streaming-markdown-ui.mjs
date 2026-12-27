@@ -1,6 +1,6 @@
 // Controlled 40 ms text updates through the lazy reply component, without a service or provider.
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { prepareMathPage } from './agent-math-fixture.mjs';
 import { join } from 'node:path';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
@@ -103,24 +103,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 620, height: 800 } });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.route('**/*', async (route) => {
-    const { pathname } = new URL(route.request().url());
-    if (/^\/fonts\/[A-Za-z0-9_-]+\.woff2$/.test(pathname))
-      return route.fulfill({ body: await readFile('node_modules/katex/dist' + pathname) });
-    if (pathname === '/')
-      return route.fulfill({
-        contentType: 'text/html',
-        body: '<main class="chat-panel"><div id="root"></div></main>',
-      });
-    return route.abort();
-  });
-  await page.goto('http://localhost/');
-  for (const file of [
-    'node_modules/katex/dist/katex.min.css',
-    'app/globals.css',
-    'app/workspace.css',
-  ])
-    await page.addStyleTag({ content: await readFile(file, 'utf8') });
+  await prepareMathPage(page);
   await page.addStyleTag({
     content:
       'html,body{height:auto;overflow:auto}.chat-panel{width:100%;padding:20px}.message.assistant[hidden]{display:none}',

@@ -1,6 +1,6 @@
 import type { Circuit, Part } from './circuit';
-import { partFields, unitGraphics } from './library';
-import { child, children, val } from './sexpr';
+import { partFields, unitPins } from './library';
+import { child, val } from './sexpr';
 import references from './reference-simulation.json';
 
 type SimulationModelSource = 'basic' | 'external';
@@ -79,7 +79,7 @@ export function canSelectPassiveSimulationModel(
     return false;
   if (!circuit) return true;
   const library = circuit.libraries[part.libId];
-  const pins = library ? unitGraphics(library, 1).flatMap((unit) => children(unit, 'pin')) : [];
+  const pins = library ? unitPins(library, 1) : [];
   return (
     pins.length === 2 &&
     pins

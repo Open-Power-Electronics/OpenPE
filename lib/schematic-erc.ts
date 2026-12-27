@@ -1,4 +1,5 @@
-import { pinPositions, type Circuit, type Part, type Point, type Wire } from './circuit';
+import { partPinGeometry, type Circuit, type Part, type Point } from './circuit';
+import { indexSchematicWires, schematicCoordinate, touchesSegment } from './schematic-contacts';
 import {
   schematicRuleDefinitions,
   schematicRuleIds,
@@ -6,7 +7,6 @@ import {
   type SchematicRuleId,
   type SchematicRuleSeverities,
 } from './design-rule-checks';
-import { unitGraphics } from './library';
 import { documentPinKey } from './project-net-groups';
 import { conflictingSchematicReferences, pcbPinKey, schematicConnectivity } from './schematic-connectivity';
 import {
@@ -15,7 +15,7 @@ import {
   schematicSheetPorts,
   type SheetPage,
 } from './schematic-hierarchy';
-import { child, children, val } from './sexpr';
+import { child, val } from './sexpr';
 
 const pinTypes = new Set([
   'input',
@@ -50,21 +50,8 @@ const driverConflicts = [
   ['tri_state', 'open_collector'],
   ['tri_state', 'open_emitter'],
 ] as const;
-const coordinate = (p: Point) => `${p.x.toFixed(4)},${p.y.toFixed(4)}`;
 const pointTolerance = 0.0001;
 const same = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y) < pointTolerance;
-const onSegment = (p: Point, w: Wire) => {
-  const length = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y);
-  return (
-    length > 0 &&
-    Math.abs((p.x - w.a.x) * (w.b.y - w.a.y) - (p.y - w.a.y) * (w.b.x - w.a.x)) / length <
-      0.00005 &&
-    p.x >= Math.min(w.a.x, w.b.x) - 0.00005 &&
-    p.x <= Math.max(w.a.x, w.b.x) + 0.00005 &&
-    p.y >= Math.min(w.a.y, w.b.y) - 0.00005 &&
-    p.y <= Math.max(w.a.y, w.b.y) + 0.00005
-  );
-};
 type Pin = {
   part: Part;
   number: string;
@@ -135,7 +122,7 @@ export function runSchematicERC(
       result.complete = false;
     }
     result.issues.push({
-      id: `${ruleId}:${objectIds.join(',')}:${location ? coordinate(location) : ''}:${token}`,
+      id: `${ruleId}:${objectIds.join(',')}:${location ? schematicCoordinate(location) : ''}:${token}`,
       ruleId,
       severity: override ?? schematicRuleDefinitions[ruleId][1],
       message: message.slice(0, 2048),
@@ -212,10 +199,7 @@ export function runSchematicERC(
     for (const part of circuit.parts) {
       const library = circuit.libraries[part.libId];
       if (!library) throw new Error(`ERC cannot find embedded symbol ${part.libId}.`);
-      const definitions = unitGraphics(library, part.unit || 1).flatMap((unit) =>
-        children(unit, 'pin'),
-      );
-      const positions = pinPositions(part, library);
+      const { definitions, positions } = partPinGeometry(part, library);
       const power = child(library, 'power');
       const marker = Boolean(power);
       for (let pinIndex = 0; pinIndex < definitions.length; pinIndex++) {
@@ -322,35 +306,17 @@ export function runSchematicERC(
   const connected = (index: number) => networks.get(index)!.connected;
   for (const { circuit } of pages) {
     const pins = pinsBySheet.get(circuit.id)!;
-    const wireBuckets = new Map<string, number[]>(),
-      longWires: number[] = [];
-    circuit.wires.forEach((wire, index) => {
-      assertPoint(wire.a);
-      assertPoint(wire.b);
-      const minX = Math.floor((Math.min(wire.a.x, wire.b.x) - 0.0001) / 10);
-      const maxX = Math.floor((Math.max(wire.a.x, wire.b.x) + 0.0001) / 10);
-      const minY = Math.floor((Math.min(wire.a.y, wire.b.y) - 0.0001) / 10);
-      const maxY = Math.floor((Math.max(wire.a.y, wire.b.y) + 0.0001) / 10);
-      if ((maxX - minX + 1) * (maxY - minY + 1) > 256) {
-        longWires.push(index);
-        return;
-      }
-      for (let x = minX; x <= maxX; x++)
-        for (let y = minY; y <= maxY; y++) {
-          spend();
-          const key = `${x},${y}`,
-            entries = wireBuckets.get(key) ?? [];
-          entries.push(index);
-          wireBuckets.set(key, entries);
-        }
-    });
+    const { nearby, long, segments } = indexSchematicWires(
+      circuit.wires,
+      pointTolerance,
+      spend,
+      assertPoint,
+    );
     const hasTouchingWire = (point: Point, except = -1) => {
-      const local = wireBuckets.get(`${Math.floor(point.x / 10)},${Math.floor(point.y / 10)}`);
-      for (const candidates of [local, longWires]) {
-        if (!candidates) continue;
+      for (const candidates of [nearby(point), long]) {
         for (const index of candidates) {
           spend();
-          if (index !== except && onSegment(point, circuit.wires[index])) return true;
+          if (index !== except && touchesSegment(point.x, point.y, segments[index])) return true;
         }
       }
       return false;

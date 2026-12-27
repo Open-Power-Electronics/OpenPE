@@ -1,10 +1,11 @@
+import { emptyBounds, type GeometryBounds, includePoint } from './point-bounds';
 import type { PCB, BoardLayer, CopperLayer, Footprint, Pad } from './pcb';
 import { pcbCopperLayers, pcbCopperStacks } from './pcb-layer-stack';
 import { pcbViaCopperLayers } from './pcb-native-via';
 import { pcbPadOnLayer, pcbViaDiameter } from './pcb-padstack';
 import { nativeCustomPadLabelBox } from './pcb-native-custom-pad';
 import { padCopperLayers } from './pcb-connectivity';
-import { footprintPoint, pcbBounds, type PCBBounds } from './pcb-layout';
+import { footprintPoint, pcbBounds } from './pcb-layout';
 import { pcbGraphicPoints } from './pcb-geometry';
 import { boardPolygons } from './pcb-polygons';
 import { padBoundPoints, padExtent } from './pcb-custom-pad';
@@ -247,48 +248,33 @@ export function pcbFootprintBodyBounds(
   board: Pick<PCB, 'layers'>,
   footprint: Footprint,
   visible: PCBDisplay,
-): PCBBounds | null {
+): GeometryBounds | null {
   if (!visible.footprints) return null;
-  const points = [];
+  const bounds = emptyBounds();
   for (const pad of footprint.pads) {
     const layers = pcbPadDisplayLayers(board, footprint, pad).filter((layer) => visible[layer]);
     if (!layers.length) continue;
     const geometry = pad.padstack ? layers.map((layer) => pcbPadOnLayer(pad, layer)) : [pad];
     for (const shape of geometry)
-      for (const point of padBoundPoints(shape)) points.push(footprintPoint(shape, point));
+      for (const point of padBoundPoints(shape)) includePoint(bounds, footprintPoint(shape, point));
   }
   for (const graphic of footprint.graphics) {
     if (!visible[graphic.layer] || graphic.kind === 'text' || graphic.kind === 'dimension')
       continue;
-    for (const p of pcbGraphicPoints(graphic)) {
-      const margin = graphic.width / 2;
-      points.push({ x: p.x - margin, y: p.y - margin }, { x: p.x + margin, y: p.y + margin });
-    }
+    for (const p of pcbGraphicPoints(graphic)) includePoint(bounds, p, graphic.width / 2);
   }
-  if (!points.length) return null;
-  return points.reduce(
-    (bounds, p) => ({
-      minX: Math.min(bounds.minX, p.x),
-      minY: Math.min(bounds.minY, p.y),
-      maxX: Math.max(bounds.maxX, p.x),
-      maxY: Math.max(bounds.maxY, p.y),
-    }),
-    { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity },
-  );
+  return bounds.minX === Infinity ? null : bounds;
 }
 export function pcbDisplayBounds(
   board: PCB,
   mode: 'board' | 'all',
   visible: PCBDisplay,
-): PCBBounds {
+): GeometryBounds {
   if (mode === 'board') {
-    const points = boardPolygons(board).flatMap((p) => p.outer);
-    return {
-      minX: Math.min(...points.map((p) => p.x)),
-      minY: Math.min(...points.map((p) => p.y)),
-      maxX: Math.max(...points.map((p) => p.x)),
-      maxY: Math.max(...points.map((p) => p.y)),
-    };
+    const bounds = emptyBounds();
+    for (const polygon of boardPolygons(board))
+      for (const point of polygon.outer) includePoint(bounds, point);
+    return bounds;
   }
   const bounds = pcbBounds({
     ...board,

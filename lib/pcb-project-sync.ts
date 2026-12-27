@@ -3,9 +3,9 @@ import type { Circuit } from './circuit';
 import { serializeProject } from './project';
 import { withModelCadBoard } from './model-cad';
 import { isOwnedProject, ownProject } from './immutable-project';
-import { onlineFootprintLibrary, partFields, unitGraphics } from './library';
+import { onlineFootprintLibrary, partFields, unitPins } from './library';
 import { toProjectDocument } from './project-document';
-import { child, children, val } from './sexpr';
+import { child, val } from './sexpr';
 import { partSchematicSection } from './schematic-section';
 import { projectSchematicPages, projectSchematicSymbols } from './kicad-project';
 import { attachOnlineFootprint, projectFootprintSource } from './library-project-assets';
@@ -101,8 +101,8 @@ function physicalSourceFingerprint(project: Project): string | null {
       symbols.parts
         .filter((part) => included.has(part.id))
         .flatMap((part) =>
-          unitGraphics(library(part), part.unit || 1).flatMap((unit) =>
-            children(unit, 'pin').map((pin) => pcbPinKey(part.ref, val(child(pin, 'number')))),
+          unitPins(library(part), part.unit || 1).map((pin) =>
+            pcbPinKey(part.ref, val(child(pin, 'number'))),
           ),
         ),
     );

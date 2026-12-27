@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { isOwnedCircuit } from '@/lib/immutable-project';
+import { boundsRect, pointBounds } from '@/lib/point-bounds';
 import { flushLayoutCamera } from '@/lib/layout-camera-presentation';
 import { schematicViewportBounds, useSchematicViewport } from './drawing/useSchematicViewport';
 import type { RuleCheckFocus } from '@/lib/design-rule-checks';
@@ -1938,14 +1939,7 @@ export default function Canvas({
         new DOMPoint(box.x, box.y + box.height),
         new DOMPoint(box.x + box.width, box.y + box.height),
       ].map((point) => point.matrixTransform(transform));
-      const x = Math.min(...corners.map((point) => point.x));
-      const y = Math.min(...corners.map((point) => point.y));
-      const bounds = {
-        x,
-        y,
-        width: Math.max(...corners.map((point) => point.x)) - x,
-        height: Math.max(...corners.map((point) => point.y)) - y,
-      };
+      const bounds = boundsRect(pointBounds(corners));
       if (sheetId) {
         const captions = sheetCaptions.get(sheetId) ?? [];
         captions.push(bounds);

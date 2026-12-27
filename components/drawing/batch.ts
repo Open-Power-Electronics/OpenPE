@@ -2,6 +2,8 @@ import { Earcut } from 'three/src/extras/Earcut.js';
 import type { Point } from '@/lib/circuit';
 import {
   instanceFloats,
+  maskRows,
+  triangleFloats,
   zoneDashLength,
   zoneDashPeriod,
   zoneOutlineWidth,
@@ -21,6 +23,8 @@ import {
 const maxInstances = 1_000_000;
 const empty = new Float32Array(0);
 
+type FillRun = { contours: Float64Array[]; ink: Ink; slot: number; key?: object };
+
 /** Coordinates are relative to the first primitive to keep boards with a large
  * offset precise. Panning only updates the camera, never the instance buffer. */
 export class DrawingBatch {
@@ -39,10 +43,12 @@ export class DrawingBatch {
     padId: string;
   }[] = [];
   private nativeLabels = false;
+  private fill?: DrawingData['fill'];
 
   constructor(
     readonly color: Palette,
     private readonly lookup?: (text: string) => LabelCell | undefined,
+    private readonly previous?: DrawingData,
   ) {}
 
   /** One native fallback decision per plane. A full atlas must never turn a
@@ -73,6 +79,7 @@ export class DrawingBatch {
   // A track, contour or label run already knows its size. Grow once for the run
   // instead of repeatedly copying the packed prefix as each instance arrives.
   reserve(count: number) {
+    if (this.fill) throw new RangeError('Copper fills require their own drawing plane.');
     if (!Number.isSafeInteger(count) || count < 0) throw new RangeError('Invalid drawing count.');
     const needed = this.length + count * instanceFloats;
     if (needed <= this.values.length) return;
@@ -267,26 +274,95 @@ export class DrawingBatch {
     this.triangles(triangulateDrawing(points), ink);
   }
 
+  /** One exclusive copper pass. Slots are one-based in native layer order,
+   * including gaps for hidden zones. Only private display keys can reuse a mesh. */
+  fills(runs: readonly FillRun[]) {
+    let count = 0;
+    let last = 0;
+    for (const { slot, contours } of runs) {
+      if (!Number.isSafeInteger(slot) || slot <= last) throw new RangeError('Invalid fill slot.');
+      last = slot;
+      for (const triangles of contours) {
+        if (triangles.length % 6) throw new RangeError('Incomplete drawing triangle.');
+        count += triangles.length / 6;
+      }
+    }
+    if (!count) return;
+    if (this.length || this.lettering.length || count > maxInstances)
+      throw new RangeError('Invalid drawing fill count.');
+    const first = runs[0].ink;
+    const uniform = runs.every(({ ink }) => ink.every((v, i) => v === first[i]));
+    if (uniform || last < maskRows) {
+      // Row zero is the plain fill. A masked draw addresses the same slot in
+      // both tables. Oversized stacks cannot receive a GPU mask.
+      const rows = last < maskRows ? last + 1 : 1;
+      const colors = new Float32Array(4 * rows);
+      colors.set(first);
+      const sources =
+        rows > 1 && runs.every((run) => run.key)
+          ? new Array<object | undefined>(rows).fill(undefined)
+          : undefined;
+      if (rows > 1) {
+        for (const { slot, ink, key } of runs) {
+          colors.set(ink, 4 * slot);
+          if (sources) sources[slot] = key;
+        }
+      }
+      if (!colors.every(Number.isFinite)) throw new RangeError('Non-finite drawing color.');
+      this.fill = { colors, uniform, sources };
+      const saved = this.previous?.fill?.sources;
+      if (
+        this.previous?.instances.length === count * triangleFloats &&
+        sources &&
+        saved?.length === rows &&
+        sources.every((key, slot) => key === saved[slot])
+      ) {
+        this.values = this.previous.instances;
+        this.length = this.values.length;
+        return;
+      }
+      this.values = new Float32Array(count * triangleFloats);
+    } else this.reserve(count);
+    for (const { contours, ink, slot } of runs)
+      for (const triangles of contours) this.appendTriangles(triangles, ink, slot);
+  }
+
   triangles(triangles: Float64Array, ink: Ink, maskSlot = 0) {
     if (!triangles.length) return;
     if (triangles.length % 6) throw new RangeError('Incomplete drawing triangle.');
     this.reserve(triangles.length / 6);
+    this.appendTriangles(triangles, ink, maskSlot);
+  }
+
+  private appendTriangles(triangles: Float64Array, ink: Ink, maskSlot: number) {
+    if (!triangles.length) return;
     const origin = (this.origin ??= { x: triangles[0], y: triangles[1] });
-    for (let i = 0; i < triangles.length; i += 6)
-      this.add(
-        triangles[i] - origin.x,
-        triangles[i + 1] - origin.y,
-        triangles[i + 2] - origin.x,
-        triangles[i + 3] - origin.y,
-        triangles[i + 4] - origin.x,
-        triangles[i + 5] - origin.y,
-        maskSlot,
-        -1,
-        ink,
-      );
+    const data = this.values;
+    let at = this.length;
+    for (let i = 0; i < triangles.length; i += 6) {
+      data[at++] = triangles[i] - origin.x;
+      data[at++] = triangles[i + 1] - origin.y;
+      data[at++] = triangles[i + 2] - origin.x;
+      data[at++] = triangles[i + 3] - origin.y;
+      data[at++] = triangles[i + 4] - origin.x;
+      data[at++] = triangles[i + 5] - origin.y;
+      data[at++] = maskSlot;
+      if (!this.fill) {
+        data[at++] = -1;
+        data[at++] = ink[0];
+        data[at++] = ink[1];
+        data[at++] = ink[2];
+        data[at++] = ink[3];
+      }
+    }
+    this.length = at;
   }
 
   finish(): DrawingData {
+    if (this.fill && this.lettering.length)
+      throw new RangeError('Copper fills require their own drawing plane.');
+    if (this.fill && this.previous?.instances === this.values)
+      return { ...this.previous, fill: this.fill };
     if (this.dots && this.length !== instanceFloats)
       throw new Error('The grid requires its own viewport.');
     // A caption-only plane has no body to establish the local origin.
@@ -347,7 +423,8 @@ export class DrawingBatch {
     // Keep individual extents for small passes. Large passes share one box
     // per consecutive group in paint order, at most 192 boxes (6 KiB).
     // Label bands draw variable prefixes and use the whole-pass bounds.
-    const count = instances.length / instanceFloats;
+    const stride = this.fill ? triangleFloats : instanceFloats;
+    const count = instances.length / stride;
     const regionSize = count <= 512 ? 1 : Math.max(32, Math.ceil(count / 192));
     const regions =
       !labels && count > 1 ? new Float64Array(Math.ceil(count / regionSize) * 4) : undefined;
@@ -356,8 +433,8 @@ export class DrawingBatch {
     let verticesPerInstance: 3 | 4 = 3;
     // Measure the packed float32 primitives consumed by both shaders, including
     // square caps, rotations, outline thickness and the round ends of arcs.
-    for (let i = 0; i < instances.length; i += instanceFloats) {
-      for (let j = i; j < i + instanceFloats; j++)
+    for (let i = 0; i < instances.length; i += stride) {
+      for (let j = i; j < i + stride; j++)
         if (!Number.isFinite(instances[j])) throw new RangeError('Non-finite drawing geometry.');
       const x = instances[i],
         y = instances[i + 1],
@@ -365,7 +442,7 @@ export class DrawingBatch {
         b = instances[i + 3];
       const c = instances[i + 4],
         d = instances[i + 5],
-        stroke = instances[i + 7];
+        stroke = this.fill ? -1 : instances[i + 7];
       let minX: number, minY: number, maxX: number, maxY: number;
       if (stroke === -1) {
         minX = Math.min(x, a, c);
@@ -400,7 +477,7 @@ export class DrawingBatch {
       if (regions) {
         if (i === nextRegion) {
           region += 4;
-          nextRegion += regionSize * instanceFloats;
+          nextRegion += regionSize * stride;
           regions[region] = minX + origin.x;
           regions[region + 1] = minY + origin.y;
           regions[region + 2] = maxX + origin.x;
@@ -423,6 +500,7 @@ export class DrawingBatch {
     }
     return {
       instances,
+      fill: this.fill,
       verticesPerInstance,
       origin,
       grid: this.dots,

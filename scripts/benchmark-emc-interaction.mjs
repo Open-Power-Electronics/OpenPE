@@ -168,6 +168,9 @@ try {
   await page.mouse.wheel(0, 600);
   await result('2 wheel zoom');
   assert.equal(await page.evaluate(() => window.state.undoDepth), 0);
+  // Fit belongs to the canvas menu. The selection probe left a part selected.
+  await page.evaluate(() => window.select([]));
+  await page.waitForFunction(() => window.state.selection.length === 0);
   await runCanvasAction(page, 'Fit to canvas');
   const part = project.schematic.parts.find((p) => p.ref === 'R1');
   await page.evaluate((id) => window.select([id]), part.id);

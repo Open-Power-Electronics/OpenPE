@@ -4,6 +4,7 @@ import { DrawingBatch } from './batch';
 import {
   changedRange,
   instanceFloats,
+  triangleFloats,
   maskRows,
   samplingFringe,
   type DrawingData,
@@ -14,6 +15,7 @@ import { vectorWGSL } from './shaders';
 type Floats = Float32Array<ArrayBuffer>;
 type DrawingLayer = (pass: GPURenderPassEncoder) => void;
 export type DrawingTarget = {
+  readonly previous?: DrawingData;
   /** Return true when the draw count or the retained instance bytes changed. */
   upload: (drawing: DrawingData) => boolean;
   layer: (camera: Floats, count: number, mask?: Floats) => DrawingLayer;
@@ -31,16 +33,14 @@ export type DrawingBackend = {
 const stride = instanceFloats * Float32Array.BYTES_PER_ELEMENT;
 const clearMask = new Float32Array(4);
 const inkOffset = 32 + maskRows * 16;
-const triangleFloats = 7;
-
-// A uniform fill needs only three vertices and its native mask slot for each
-// triangle. Keep the four exact color floats once per layer. A recolor can
-// then update just the uniform, leaving the vertex buffer untouched.
-function retainDrawing(drawing: DrawingData): DrawingData & { ink?: Floats } {
+// An ordinary artwork pass can also turn out to be all triangles. Copper
+// arrives in its final layout and never needs this conversion.
+function retainDrawing(drawing: DrawingData): DrawingData {
   const src = drawing.instances;
-  if (drawing.verticesPerInstance !== 3 || !src.length) return drawing;
-  for (let i = instanceFloats; i < src.length; i += instanceFloats) {
+  if (drawing.fill || drawing.verticesPerInstance !== 3 || !src.length) return drawing;
+  for (let i = 0; i < src.length; i += instanceFloats) {
     if (
+      src[i + 6] !== 0 ||
       src[i + 8] !== src[8] ||
       src[i + 9] !== src[9] ||
       src[i + 10] !== src[10] ||
@@ -51,7 +51,7 @@ function retainDrawing(drawing: DrawingData): DrawingData & { ink?: Floats } {
   const instances = new Float32Array((src.length / instanceFloats) * triangleFloats);
   for (let i = 0, j = 0; i < src.length; i += instanceFloats)
     for (let k = 0; k < triangleFloats; k++) instances[j++] = src[i + k];
-  return { ...drawing, instances, ink: src.slice(8, 12) };
+  return { ...drawing, instances, fill: { colors: src.slice(8, 12), uniform: true } };
 }
 
 // Clip against the physical raster, including the pan margin and any shared
@@ -207,27 +207,41 @@ export async function openWebGPU(fail: (deviceLost: boolean) => void): Promise<D
         if (!context) throw new Error('WebGPU presentation is unavailable.');
         context.configure({ device, format, alphaMode: 'premultiplied' });
         const camera = device.createBuffer({
-          size: inkOffset + 16,
+          size: inkOffset + maskRows * 16,
           usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
         });
         let boundView: GPUTextureView | undefined;
         let group: GPUBindGroup;
         const fillGroups: { solid?: GPUBindGroup; masked?: GPUBindGroup } = {};
         let buffer: GPUBuffer | undefined;
-        let previous: ReturnType<typeof retainDrawing> | undefined;
-        let masked = false;
+        let previous: DrawingData | undefined;
+        // Keep private copies. A caller may reuse a mutable view or preview
+        // array, and a fresh array may contain exactly the last frame.
+        let lastPose: Floats | undefined;
+        let lastMask: Floats | undefined;
+        const updateUniform = (at: number, saved: Floats | undefined, data: Floats) => {
+          const { start, end } = changedRange(saved, data);
+          if (start === end) return saved;
+          device.queue.writeBuffer(camera, at + start * 4, data, start, end - start);
+          if (!saved || saved.length < data.length) return data.slice();
+          saved.set(data);
+          return saved;
+        };
         // A shared pass still uses each layer's own local origin and buffers.
         const layer = (pose: Floats, count: number, mask?: Floats): DrawingLayer => {
           if (!buffer || !previous?.instances.length) throw new Error('Missing drawing batch.');
           const drawing = previous;
           const vertices = buffer;
-          device.queue.writeBuffer(camera, 0, pose);
-          if (mask || masked) device.queue.writeBuffer(camera, 32, mask ?? clearMask);
-          masked = !!mask;
+          lastPose = updateUniform(0, lastPose, pose);
+          if (mask) lastMask = updateUniform(32, lastMask, mask);
+          else if (lastMask) {
+            device.queue.writeBuffer(camera, 32, clearMask);
+            lastMask = undefined;
+          }
           return (pass) => {
-            if (drawing.ink) {
-              const fill = mask ? maskedPipeline : solidPipeline;
-              const key = mask ? 'masked' : 'solid';
+            if (drawing.fill) {
+              const key = mask || !drawing.fill.uniform ? 'masked' : 'solid';
+              const fill = key === 'masked' ? maskedPipeline : solidPipeline;
               fillGroups[key] ??= device.createBindGroup({
                 layout: fill.getBindGroupLayout(0),
                 entries: [{ binding: 0, resource: { buffer: camera } }],
@@ -255,6 +269,9 @@ export async function openWebGPU(fail: (deviceLost: boolean) => void): Promise<D
         };
         return {
           layer,
+          get previous() {
+            return previous;
+          },
           upload(drawing) {
             const retained = retainDrawing(drawing);
             const data = retained.instances;
@@ -271,10 +288,16 @@ export async function openWebGPU(fail: (deviceLost: boolean) => void): Promise<D
               });
               previous = undefined;
             }
-            const switched = !!retained.ink !== !!previous?.ink;
-            const recolored = retained.ink?.some((v, i) => v !== previous?.ink?.[i]) ?? false;
-            if (recolored && retained.ink)
-              device.queue.writeBuffer(camera, inkOffset, retained.ink);
+            const switched = !!retained.fill !== !!previous?.fill;
+            const colors = retained.fill?.colors;
+            let recolored = retained.fill?.uniform !== previous?.fill?.uniform;
+            if (colors) {
+              const { start, end } = changedRange(previous?.fill?.colors, colors);
+              if (end > start) {
+                device.queue.writeBuffer(camera, inkOffset + start * 4, colors, start, end - start);
+                recolored = true;
+              }
+            }
             const { start, end } = changedRange(switched ? undefined : previous?.instances, data);
             if (end > start) device.queue.writeBuffer(buffer, start * 4, data, start, end - start);
             const changed = recolored || end > start || previous?.instances.length !== data.length;

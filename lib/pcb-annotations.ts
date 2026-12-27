@@ -1,3 +1,4 @@
+import { pointBounds } from './point-bounds';
 import type { Circuit } from './circuit';
 import type { PCB } from './pcb';
 import type { ModelCAD } from './model-cad';
@@ -222,12 +223,7 @@ export function capturePCBAnnotationSelection(
           'Net ID': zone.netId || '',
           Net: (zone.netId && nets.get(zone.netId)) || '',
           'Outline vertex count': String(zone.outline.length),
-          'Outline bounds (mm)': JSON.stringify({
-            minX: Math.min(...zone.outline.map((point) => point.x)),
-            minY: Math.min(...zone.outline.map((point) => point.y)),
-            maxX: Math.max(...zone.outline.map((point) => point.x)),
-            maxY: Math.max(...zone.outline.map((point) => point.y)),
-          }),
+          'Outline bounds (mm)': JSON.stringify(pointBounds(zone.outline)),
           'Clearance (mm)': String(zone.clearance),
           'Minimum thickness (mm)': String(zone.minThickness),
           'Thermal gap (mm)': String(zone.thermalGap),

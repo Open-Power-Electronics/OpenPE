@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
+import { temporaryDirectory } from './fixtures/temporary-directory';
 import {
   resolveSymbol,
   createLibraryPart,
@@ -1204,7 +1205,7 @@ test('library category discovery separates local namespaces and the authenticate
     assert.equal(remoteBodies.length, 2, 'Unavailable categories never reach product search.');
   } finally {
     service.close();
-    server.close();
+    await server.close();
     await rm(root, { recursive: true, force: true });
   }
 });
@@ -1350,8 +1351,8 @@ test('wire routing splits T connections, preserves crossing isolation, UUIDs and
   assert.equal(repeated.wires.length, 3);
 });
 
-test('bundled library service indexes unpacked KiCad 10 symbols, rejects unknown IDs and enforces HTTP access', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'openpe-libraries-'));
+test('bundled library service indexes unpacked KiCad 10 symbols, rejects unknown IDs and enforces HTTP access', async (t) => {
+  const root = await temporaryDirectory(t, 'libraries');
   await mkdir(path.join(root, 'symbols', 'Test.kicad_symdir'), { recursive: true });
   await mkdir(path.join(root, 'footprints', 'Test.pretty'), { recursive: true });
   await writeFile(
@@ -1397,7 +1398,7 @@ test('bundled library service indexes unpacked KiCad 10 symbols, rejects unknown
     assert.equal((await fetch(server.base + '/api/libraries/unknown', { headers })).status, 400);
   } finally {
     service.close();
-    server.close();
+    await server.close();
   }
 });
 

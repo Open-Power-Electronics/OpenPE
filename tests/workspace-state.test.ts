@@ -1,9 +1,9 @@
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdtemp, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
+import { temporaryDirectory } from './fixtures/temporary-directory';
 import { createProject, parseProject, serializeProject } from '../lib/project';
 import { createPart, emptyCircuit } from '../lib/circuit';
 import {
@@ -609,8 +609,8 @@ test('grant cleanup tolerates retries and revoked IDs without weakening save aut
   assert.throws(() => grants.get(saved), /no file access grant/);
 });
 
-test('multi-project recovery validates every project before atomic writes and removes only the closed project', async () => {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'openpe-workspace-'));
+test('multi-project recovery validates every project before atomic writes and removes only the closed project', async (t) => {
+  const dir = await temporaryDirectory(t, 'workspace');
   const service = await startServer({ dataDir: dir });
   const headers = {
     'X-OpenPE-Token': service.token,

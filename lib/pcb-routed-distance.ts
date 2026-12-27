@@ -1,3 +1,4 @@
+import { type GeometryBounds, pointBounds } from './point-bounds';
 import { PCBPathQueue } from './pcb-path-queue';
 import type { Point } from './circuit';
 import type { Footprint, Pad, PCB } from './pcb';
@@ -7,7 +8,6 @@ import {
   queryBoundsIndex,
   segmentDistance,
   squaredDistance,
-  type GeometryBounds,
 } from './pcb-collision';
 import { padCopperLayers } from './pcb-connectivity';
 import { pcbArc, pcbArcBoundsPoints } from './pcb-geometry';
@@ -58,18 +58,6 @@ const clamp = (parameter: number) => Math.min(1, Math.max(0, parameter));
 const subtract = (a: Point, b: Point): Point => ({ x: a.x - b.x, y: a.y - b.y });
 const dot = (a: Point, b: Point) => a.x * b.x + a.y * b.y;
 const cross = (a: Point, b: Point) => a.x * b.y - a.y * b.x;
-
-function bounds(points: Point[], margin = 0): GeometryBounds {
-  return points.reduce(
-    (box, point) => ({
-      minX: Math.min(box.minX, point.x - margin),
-      minY: Math.min(box.minY, point.y - margin),
-      maxX: Math.max(box.maxX, point.x + margin),
-      maxY: Math.max(box.maxY, point.y + margin),
-    }),
-    { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity },
-  );
-}
 
 function tracePoint(trace: Pick<Trace, 'arc' | 'start' | 'end'>, at: number): Point {
   if (at === 0) return trace.start;
@@ -223,7 +211,7 @@ function prepareGraph(board: PCB, net: NetInput, spend: Spend): NetGraph {
     tolerance: number,
   ) => {
     spend(polygon.outer.length + polygon.holes.reduce((count, ring) => count + ring.length, 0));
-    const land = { ...bounds(polygon.outer, tolerance), center, node, polygon, tolerance };
+    const land = { ...pointBounds(polygon.outer, tolerance), center, node, polygon, tolerance };
     for (const layer of layers) {
       spend();
       const entries = lands.get(layer) ?? [];
@@ -292,7 +280,7 @@ function prepareGraph(board: PCB, net: NetInput, spend: Spend): NetGraph {
     const entries = tracks.get(track.layer) ?? [];
     entries.push({
       ...track,
-      ...bounds(
+      ...pointBounds(
         track.mid ? pcbArcBoundsPoints(track) : chords,
         track.width / 2 + coordinateTolerance,
       ),

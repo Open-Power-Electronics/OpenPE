@@ -632,7 +632,8 @@ checked, so All items starts checked and reports a mixed state only when their
 eligibility differs. Locked items defaults unchecked, independently gates picking
 locked footprints, pads, tracks, vias, graphics, text, dimensions, zones and rule areas without unlocking them, and is excluded from All items.
 [Native Source](FORMAT.md#document-ownership)
-retains fabrication reference points. Point picking works through disabled
+retains fabrication reference points. Fitting all visible elements includes
+these points even when a footprint has no other artwork. Point picking works through disabled
 categories and footprint overlays. Explicit inspection reveals a collapsed dock.
 
 Place footprint opens an independent centered component/library chooser with
@@ -806,9 +807,21 @@ tracks stay fixed during canvas edits/Shove until explicitly unlocked.
 
 ### Airwires and copper display
 
-Airwires are bounded geometric connectivity observations, not DRC. The Filled zones
-control shows saved fills independently of zone outlines; selected fills retain their
-layer hues. Display/highlight changes never refill, rewrite nets or dirty data.
+Airwires show gaps between physical groups of pads on a net. Connectivity
+uses the saved copper, including hidden layers. The **Filled zones** control
+shows saved fills independently of the outlines. Selected fills retain their
+layer hues. Changing visibility or highlights never refills a zone, rewrites
+a net or marks the design dirty. Use [DRC](DESIGN-RULES.md) for rule checks.
+
+The normal view, [tags](#tag-connections) and whole-net inspection share a
+minimum spanning tree. Each step joins the closest remaining island by
+squared pad-center distance. Equal distances keep the first pad pair found
+and the original island order. For 512 through 2,000,000 cross-island pairs
+and up to 15,000 pads, the available [Rust module](ARCHITECTURE.md#process-and-trust-boundaries)
+receives island sizes and ordered centers. It returns pairs of indices.
+TypeScript owns pad identities and computes the tree outside that range or
+before module installation. Both paths charge each cross-island pair once
+against the caller's existing work limit. A limit failure produces no partial tree.
 
 ### Tag connections
 
@@ -816,10 +829,9 @@ layer hues. Display/highlight changes never refill, rewrite nets or dirty data.
 One tag can be highlighted across the three editors. Selecting a different
 tag replaces the highlight. Selecting the active tag again clears it.
 Only pads from at least two distinct tagged footprints on the same net qualify.
-The airwire connectivity analysis partitions those pads by physical copper.
-Dashed airwires connect separate islands with a minimum spanning tree using
-distances between tagged pad centers. The normal airwire and net visibility
-controls apply.
+The [airwire analysis](#airwires-and-copper-display) partitions those pads by
+physical copper. Dashed lines connect separate islands using the tagged pad
+centers. The normal airwire and net visibility controls apply.
 
 Within each physical island, the search connects tagged footprints in a tree.
 [Assembly Nets](#assembly-tag-inspection) uses the same search with each pad
@@ -1560,6 +1572,15 @@ feedback on the same surface. The shared camera supplies exact CPU ray
 queries. A point pick tests conservative world boxes first, then intersects
 the remaining candidates in order of possible depth. Equal depths keep
 scene order. Measurements still use all hits.
+
+After sorting, the rasterizer submits consecutive ranges as one instanced
+draw when primitive, range, pipeline, geometry, indices and texture bindings
+match. Each instance reads its own transform and material. Points already
+use instances for billboards and keep separate draws. Draw counts measure
+actual submissions to the render pass. Triangle counts include every instance.
+Open strips and closed loops can share a vertex buffer. Their index buffers
+are created on demand and remain live together until the geometry changes
+or is disposed.
 
 The editing view outlines translucent PMMA solids and previews with
 depth-tested lines along mesh boundaries and creases of at least 30°.
@@ -2718,10 +2739,10 @@ Passing the bundled PCB directly compares against its saved contours.
 | `node scripts/check-component-delete-ui.mjs`, `node scripts/check-model-cad-ui.mjs --delete-actions`                                                                                                                             | Shared upper-right actions; Assembly component/CAD removal, Agent parity, IME/Source/draft gates and native undo                                                                                                                                     |
 | `node scripts/check-copper-fill-ui.mjs`                                                                                                                                                                                          | Properties fill, selected-zone Core/native clearance, Source and undo                                                                                                                                                                             |
 | `tests/pcb-fill-preview.test.ts`, `tests/pcb-fill-worker.test.ts`, `tests/pcb-fill-worker-client.test.ts`, `tests/layout-copper-retention.test.ts`                                                                               | Bounded real copper preview, continuous Worker progress, stale/cancelled results, temporary gap masks and retained drawing frames                                                                                                                 |
-| `node --import tsx scripts/check-pcb-fill-worker-bundle.mjs` after `npm run build`                                                                                                                                               | Production workers verify display data, preview paths, committed contours, rule checks, Assembly surfaces and component meshes in isolated Node workers                                                                                           |
+| `node --import tsx scripts/check-pcb-fill-worker-bundle.mjs` after `npm run build`                                                                                                                                               | Node loads production workers and checks Wasm usage, airwires, display data, preview paths, committed contours, DRC, Assembly surfaces and component meshes                                                                                           |
 | `tests/pcb-track-drag.test.ts`, `tests/pcb-track-drag-copper-key.test.ts`, `tests/pcb-track-shove.test.ts`, `tests/pcb-track-joint-drag.test.ts`                                                                                 | Connected/free-angle geometry, contacts, owned-key reuse and bounds                                                                                                                                                                               |
 | `tests/layout-camera-frame-reserve.test.ts`, `node scripts/check-layout-compositor-ui.mjs`, `node scripts/check-layout-frame-reserve-ui.mjs`                                                                                     | Camera scheduling, finite frame coverage, exact rebase, picking, captures and pixels                                                                                                                                                              |
-| `tests/model-camera-clipping.test.ts`, `node scripts/check-model-compositing-ui.mjs`                                                                                                                                             | Assembly depth precision, transparent assembly compositing and native opacity preservation                                                                                                                                                           |
+| `tests/model-gpu-viewport.test.ts`, `tests/model-camera-clipping.test.ts`, `node scripts/check-model-compositing-ui.mjs`                                                                                                         | Assembly depth, shared buffer lifetime, indexed and non-indexed instance counts, transparent order and pixel parity                                                                                                                                  |
 | `tests/model-cad.test.ts`, `tests/model-cad-emc.test.ts`, `tests/model-cad-step.test.ts`, `tests/model-cad-kernel.test.ts`, `tests/model-cad-host.test.ts`, `tests/model-cad-scene.test.ts`, `tests/model-picking.test.ts`       | CAD schemas/proof gates/EMC construction/native round trips/STEP/kernel transport/retained meshes/picking                                                                                                                                         |
 | `$env:OPENPE_TEST_MODEL_CAD = '1'; npm test -- tests/model-cad-kernel-native.test.ts`                                                                                                                                            | Opt-in real bundled CAD kernel preview/STEP agreement and empty-result rejection                                                                                                                                                                  |
 | `tests/model-cad-selection.test.ts`, `tests/model-cad-faces.test.ts`, `tests/model-cad-operand-ghosts.test.ts`                                                                                                                   | Typed selection, analytic face hits/paint and selectable operand resource ownership                                                                                                                                                               |
@@ -2835,6 +2856,30 @@ and native undo. The `--sketch-boolean` check also drags a circular pattern
 on rotated stock and applies an array of four-corner XZ windows. Set
 `OPENPE_TEST_MODEL_CAD=1` to use the bundled CAD kernel in either check.
 The default isolated browser checks substitute geometry.
+
+### Offline contact and airwire benchmark
+
+With [approval](../AGENTS.md#verification-and-delivery) and the
+[source toolchain](DEVELOPMENT.md#run-from-source), run
+`node --import tsx scripts/benchmark-footprint-contacts.mjs` to test and
+compile the dependency-free crate in `rust/pcb-geometry/`. Node compares
+track and endpoint contact decisions and work counts with
+`trackTouchesPolygon` on native example pad contours. The benchmark checks
+malformed input, work exhaustion and a separate sweep of 512 rotations near
+tangency on outer edges and holes. It measures the scalar TypeScript test,
+the drag path with precomputed anchor bounds, and WebAssembly batches with
+and without input packing. WebAssembly computes bounds once per group in
+both timings and includes the memory copies. A distant miss still charges
+the two outer-ring scans and all edges. These batch timings exclude event
+delivery, routing and painting.
+
+The same command reports **airwires** for synthetic networks with 256 or
+1,500 single-pad islands, 16 islands of 80 pads and 128 islands of eight
+pads. It runs the TypeScript path first and then installs the compiled
+module. Each reported median covers 12 runs after three warm-ups, including
+input packing and edge creation. Every run must preserve the ordered edges
+and exact comparison count. A separate check verifies that the compiled
+path charges the full work in one call.
 
 ### Interaction latency measurements
 
@@ -2972,22 +3017,10 @@ plane submissions for each and identifies unmatched inputs. These times
 exclude physical screen scanout. It also checks the renderer kernel,
 worker module handoff, packed contour hashes, the parsed native PCB, and all
 original files after Undo. Worker reply time and click-to-dirty time are
-separate. Observer setup is included in the latter. The emitted worker check
-in `scripts/check-pcb-fill-worker-bundle.mjs` counts kernel calls before any
-preview or transaction message is processed.
-
-For an offline comparison with the [source toolchain](DEVELOPMENT.md#run-from-source), run
-`node --import tsx scripts/benchmark-footprint-contacts.mjs` to test and
-compile the dependency-free crate in `rust/pcb-geometry/`. Node compares
-track and endpoint contact decisions and work counts with
-`trackTouchesPolygon` on native example pad contours. The benchmark checks
-malformed input, work exhaustion and a separate sweep of 512 rotations near
-tangency on outer edges and holes. It measures the scalar TypeScript test,
-the drag path with precomputed anchor bounds, and WebAssembly batches with
-and without input packing. WebAssembly computes bounds once per group in
-both timings and includes the memory copies. A distant miss still charges
-the two outer-ring scans and all edges. These batch timings exclude event
-delivery, routing and painting.
+separate. Observer setup is included in the latter. The
+[production worker check](DEVELOPMENT.md#performance-and-size-checks)
+counts calls into the installed module and compares airwire results for
+saved display, DRC and tag inspection with TypeScript on the same board.
 
 DOM markers, second RAF and callback cadence are separate renderer measurements,
 not physical-device latency or GPU/display presentation. The bundled Chromium's

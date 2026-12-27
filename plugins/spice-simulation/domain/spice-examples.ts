@@ -22,12 +22,13 @@ import {
   simulationParameterValue,
 } from '../../../lib/simulation-parameters';
 import { libraries, type Circuit, type Part } from '../../../lib/circuit';
-import { displayPartValue, partFields, unitGraphics } from '../../../lib/library';
-import { child, children, val } from '../../../lib/sexpr';
+import { displayPartValue, partFields, unitPins } from '../../../lib/library';
+import { children, val } from '../../../lib/sexpr';
 import { schematicTexts } from '../../../lib/schematic-text';
 import {
   spiceHasNoConnects,
   spiceLibrary,
+  spicePinSignature,
   spiceNets,
   type SpiceCircuit,
   type SpiceDeck,
@@ -82,18 +83,7 @@ const profiles: Profile[] = referenceSnapshot.profiles.map((profile) => ({
 function signature(d: Circuit, p: Part) {
   const definition = spiceLibrary(d, p);
   if (!definition) return '';
-  return unitGraphics(definition, p.unit || 1)
-    .flatMap((s) => children(s, 'pin'))
-    .map((pin) =>
-      JSON.stringify([
-        val(child(pin, 'number')),
-        child(pin, 'at')?.slice(1),
-        child(pin, 'length')?.slice(1),
-        pin[1],
-      ]),
-    )
-    .sort()
-    .join('|');
+  return spicePinSignature(unitPins(definition, p.unit || 1));
 }
 function fields(
   d: Circuit,
@@ -296,18 +286,7 @@ function validate(d: SpiceCircuit, profile: Profile) {
       throw new Error(`${p.ref}: the example requires its original simulation device.`);
     if (def.kind === 'unsupported')
       throw new Error(`${p.ref}: unsupported model identity or simulation field for ${p.libId}.`);
-    const signature = unitGraphics(spiceLibrary(d, p), p.unit || 1)
-      .flatMap((s) => children(s, 'pin'))
-      .map((pin) =>
-        JSON.stringify([
-          val(child(pin, 'number')),
-          child(pin, 'at')?.slice(1),
-          child(pin, 'length')?.slice(1),
-          pin[1],
-        ]),
-      )
-      .sort()
-      .join('|');
+    const signature = spicePinSignature(unitPins(spiceLibrary(d, p), p.unit || 1));
     if ((p.unit || 1) !== 1 || def.signature !== signature)
       throw new Error(`${p.ref}: unsupported electrical pin definitions.`);
     if (profile.id.startsWith('reference-') && def.kind === 'X' && p.value !== def.value)

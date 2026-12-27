@@ -17,7 +17,7 @@ import {
   schematicSheetPorts,
 } from './schematic-hierarchy';
 import { child, children, copySExpr, num, val, quote, type SExpr } from './sexpr';
-import { referenceAllocator, symbolAnnotation, unitGraphics } from './library';
+import { referenceAllocator, symbolAnnotation, unitPins } from './library';
 import {
   isSchematicNoteStrokeType,
   schematicOutlineBounds,
@@ -109,9 +109,7 @@ function connectionNetIdentities(
   });
   for (const part of source.parts) {
     const library = source.libraries[part.libId],
-      definitions = unitGraphics(library, part.unit || 1).flatMap((group) =>
-        children(group, 'pin'),
-      ),
+      definitions = unitPins(library, part.unit || 1),
       positions = partPins.get(part.id)!;
     positions.forEach((point, index) => {
       const definition = definitions[index];

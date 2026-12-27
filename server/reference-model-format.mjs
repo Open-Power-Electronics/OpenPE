@@ -15,9 +15,8 @@ f44492",modelSha256:"802dbf3123708b701ba9286c11cd9542d4d469ff51b138654e3c552af69
 https://www.ti.com/product/LMR70503",archive:"snvm973",file:"LMR70503_PSPICE_TRANS/LMR70503_TRANS.lib",subcircuit:"LMR70503_TRANS",sha256:"4c298112fe82f9991b11f\
 87010b97653a75df109fb6e7209fc3b9268429ea4bc",modelSha256:"1d661a243a8a44cab8f6e67448dfdafcc96249dea54f35927b25283e01e7aba9"},{id:"reference-lm2598-adj",chip:"LM\
 2598-ADJ",productUrl:"https://www.ti.com/product/LM2598",archive:"snvmae2",file:"LM2598_ADJ_TRANS.LIB",subcircuit:"LM2598_ADJ_TRANS",sha256:"6f1f62763a4495f5d7b\
-5562e179308d3f1527c70cc94f6c7be88108f10298e10",modelSha256:"b9c26b0f67ed3d7ad6e9f3375a1d7c55d068d5bc3c6298091a2a5e2699613e2f"}]};var referenceModels=reference_models_lock_default.models;var lm2596SourceModel={id:"lm2596-5",archive:"snvma62",file:"LM2596_5P0_TRANS.LIB",subcircuit:"LM2596_5\
-P0_TRANS",sha256:"c8d6730cb669b577e013acd14653ef2be12035e778b3b4449e384c93bab8636f",modelSha256:"bf883d939dbdce9c9146f9fd6d6c090e7cfb7afb5aaa01b6b8391ca06dbe813\
-4"};var controllerModelSources=[lm2596SourceModel,...referenceModels];var lm2596AdjustableDerivedModel={id:"openpe-lm2596-adj",library:"OpenPE:lm2596-adj-derive\
-d",subcircuit:"OPENPE_DERIVED_LM2596_ADJ_TRANS",sourceModelId:lm2596SourceModel.id,sourceSha256:lm2596SourceModel.modelSha256,sourceSubcircuit:lm2596SourceModel.
-subcircuit,referenceVoltage:1.235,description:"OpenPE-derived adjustable model based on the official TI LM2596 5 V model; internal feedback divider removed. Not\
- a TI-issued ADJ model."};export{controllerModelSources,lm2596AdjustableDerivedModel,lm2596SourceModel,referenceModels};
+5562e179308d3f1527c70cc94f6c7be88108f10298e10",modelSha256:"b9c26b0f67ed3d7ad6e9f3375a1d7c55d068d5bc3c6298091a2a5e2699613e2f"}]};var referenceModels=reference_models_lock_default.models,lm2596SourceModel={id:"lm2596-5",archive:"snvma62",file:"LM2596_5P0_TRANS.LIB",subcircuit:"LM2596_5P0_T\
+RANS",sha256:"c8d6730cb669b577e013acd14653ef2be12035e778b3b4449e384c93bab8636f",modelSha256:"bf883d939dbdce9c9146f9fd6d6c090e7cfb7afb5aaa01b6b8391ca06dbe8134"},
+controllerModelSources=[lm2596SourceModel,...referenceModels],lm2596AdjustableDerivedModel={id:"openpe-lm2596-adj",library:"OpenPE:lm2596-adj-derived",subcircuit:"\
+OPENPE_DERIVED_LM2596_ADJ_TRANS",sourceModelId:lm2596SourceModel.id,sourceSha256:lm2596SourceModel.modelSha256,sourceSubcircuit:lm2596SourceModel.subcircuit,referenceVoltage:1.235,
+description:"OpenPE-derived adjustable model based on the official TI LM2596 5 V model; internal feedback divider removed. Not a TI-issued ADJ model."};export{controllerModelSources,lm2596AdjustableDerivedModel,lm2596SourceModel,referenceModels};

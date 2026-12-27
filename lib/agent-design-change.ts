@@ -1,3 +1,4 @@
+import type { GeometryBounds } from './point-bounds';
 import { fmt, type Circuit, type Point } from './circuit';
 import { simulationTags, componentTagGroups } from './component-tags';
 import {
@@ -14,7 +15,6 @@ import {
   footprintPoint,
   padPosition,
   pcbBounds,
-  type PCBBounds,
   type PCBSelection,
 } from './pcb-layout';
 import { findPCBRectangle } from './pcb-outline-resize';
@@ -106,11 +106,11 @@ const sharedOperations: Record<string, string> = {
   properties: 'Updated properties',
 };
 
-type Located = { label: string; location?: Point; bounds?: PCBBounds };
+type Located = { label: string; location?: Point; bounds?: GeometryBounds };
 type ChangeLocation = {
   objectIds: string[];
   location?: Point;
-  bounds?: PCBBounds;
+  bounds?: GeometryBounds;
   sheetId?: string;
   netId?: string;
 };
@@ -154,7 +154,7 @@ function schematicObject(sheet: Circuit, id: string): Located | undefined {
 }
 
 // Board-wide graphic bounds include the whole circle. Frame only the drawn sweep here.
-function arcBounds(arc: BoardLine): PCBBounds {
+function arcBounds(arc: BoardLine): GeometryBounds {
   const points = pcbArcBoundsPoints(arc);
   const xs = points.map(({ x }) => x);
   const ys = points.map(({ y }) => y);

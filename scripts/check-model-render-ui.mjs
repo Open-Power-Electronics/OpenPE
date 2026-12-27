@@ -89,7 +89,7 @@ const outputBase = lifecycleOnly
     : highDpi
       ? 'test-results/model-render-high-dpi'
       : 'test-results/model-render-ui';
-const outputDirectory = outputBase + '-webgpu';
+const outputDirectory = process.env.OPENPE_SCREENSHOT_DIR || outputBase + '-webgpu';
 const { createEmptyPCB } = await tsImport('../lib/pcb-layout.ts', import.meta.url);
 const { modelCadGeometryKey } = await tsImport('../lib/model-cad.ts', import.meta.url);
 const board = createEmptyPCB();
