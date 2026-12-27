@@ -170,7 +170,6 @@ async function windowsDownload(item, url, temporary, cache) {
     '--max-time',
     '240',
   ];
-  if (item.userAgent) options.push('--user-agent', item.userAgent);
   const request = (file, size, range) =>
     exec(
       curl,
@@ -257,7 +256,6 @@ async function download(item, file) {
           response = await fetch(current, {
             redirect: 'manual',
             signal: AbortSignal.timeout(240000),
-            ...(item.userAgent ? { headers: { 'User-Agent': item.userAgent } } : {}),
           });
           if (![301, 302, 303, 307, 308].includes(response.status)) break;
           const destination = new URL(response.headers.get('location') ?? '', current);
