@@ -16,6 +16,7 @@ import {
   stepPreviewLockFile,
 } from '../server/step-previews.mjs';
 import { writeGeneratedFile } from './write-generated-file.mjs';
+import { prepareTasks } from './prepare-tasks.mjs';
 
 async function producerDigest() {
   const sources = await Promise.all(
@@ -64,15 +65,19 @@ export async function prepareStepPreviews({ refreshLock = false, verify = false 
     throw new Error('Invalid STEP preview directory.');
 
   const assets = {};
+  const seen = new Set();
   const pool = createStepParserPool({ timeoutMs: 180_000 });
   try {
-    for (const entry of [...library.footprints, ...emc.footprints, ...portable.footprints]) {
+    const entries = [...library.footprints, ...emc.footprints, ...portable.footprints];
+    await prepareTasks(entries, 2, async (entry) => {
       for (const model of entry.models) {
         const reference = typeof model === 'string' ? model : model.path;
         const source = await exampleModelBytes(entry.id, reference);
         if (!source) throw new Error('No pinned STEP model for ' + entry.id);
         const key = previewDigest(source);
-        if (assets[key]) continue;
+        // Claim the digest before awaiting the cache or the second parser.
+        if (seen.has(key)) continue;
+        seen.add(key);
         const expected = lock?.assets[key];
         if (lock && expected?.sourceBytes !== source.byteLength)
           throw new Error('Unrecognized pinned STEP preview for ' + entry.id);
@@ -115,7 +120,7 @@ export async function prepareStepPreviews({ refreshLock = false, verify = false 
         );
         assets[key] = record;
       }
-    }
+    });
   } finally {
     pool.close();
   }

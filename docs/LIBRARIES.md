@@ -885,7 +885,8 @@ OCCT converter. `scripts/prepare-step-meshes.mjs` resolves only the component
 links in the two pinned catalogs. `server/step-preview-lock.json` binds the
 converter, STEP source lengths and SHA-256 digests to the exact decoded mesh
 bytes. The build reuses verified Brotli files in `resources/assembly-previews/`
-and generates missing ones. Damaged files and streams with trailing data
+and uses up to two parsers for missing ones. Each source digest is assigned
+once per run. Damaged files and streams with trailing data
 fail preparation without replacement. The desktop packager selects mesh
 filenames from the lock. Other files stay in the local cache. The package
 check compares the embedded lock with the source, checks the exact file list

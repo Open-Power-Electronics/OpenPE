@@ -51,6 +51,12 @@ archive from Spack's content-addressed mirror. Both downloads must match
 the upstream size and SHA-256 in the lock. Source notices retain the
 upstream URLs.
 
+Preparation handles up to two Windows runtime archives and then up to four
+source downloads at a time. A ranged transfer probes the first part before
+starting up to twelve parallel requests. Fragments belong to one transfer
+and are discarded after assembly or failure. Only complete archives passing
+the lock checks can be reused. Preparation waits for active writers on error.
+
 Windows uses official Gmsh and Elmer nogui/nompi archives. macOS and Linux use pinned release archives; shared access, verification, rebuild toolchains and publication rules are in [solver bundle maintenance](DEVELOPMENT.md#solver-release-access).
 
 macOS/Linux builds use source-built OpenBLAS 0.3.13 and Elmer 26.1 with MPI, ElmerGUI, OpenMP and Mumps disabled and UMFPACK enabled. macOS Gmsh uses the official 4.15.2 MacOSARM SDK with OpenCASCADE 7.8.1. Linux uses the pinned official PyPI native library through `scripts/gmsh-linux.c`, disabling configuration-file reads; Python is only a build dependency. Mach-O/ELF solver dependencies use bundle-relative loader paths; Linux glibc and graphics/font libraries remain host prerequisites.

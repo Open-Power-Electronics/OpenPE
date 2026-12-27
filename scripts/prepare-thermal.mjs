@@ -19,6 +19,7 @@ import { pipeline } from 'node:stream/promises';
 import { Readable } from 'node:stream';
 import { t as listTar } from 'tar';
 import unzip from 'yauzl';
+import { prepareTasks } from './prepare-tasks.mjs';
 import {
   assertSolverPlatforms,
   hostSolverPlatform,
@@ -151,7 +152,7 @@ async function copy(from, to) {
     });
   }
 }
-async function windowsDownload(item, url, temporary, cache) {
+async function windowsDownload(item, url, temporary) {
   const curl = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'curl.exe');
   const options = [
     '--silent',
@@ -167,6 +168,9 @@ async function windowsDownload(item, url, temporary, cache) {
     '--ssl-revoke-best-effort',
     '--retry',
     '2',
+    '--retry-connrefused',
+    '--connect-timeout',
+    '20',
     '--max-time',
     '240',
   ];
@@ -188,38 +192,29 @@ async function windowsDownload(item, url, temporary, cache) {
     await request(temporary, item.size);
     return;
   }
-  const partRoot = cache + '.parts';
-  await directory(partRoot);
+  // Only the complete archive has a digest. Never reuse a previous transfer's
+  // same-length fragments. Keep curl's on-disk retry semantics for each part.
   const jobs = [];
-  for (let start = 0; start < item.size; start += 1048576)
-    jobs.push([start, Math.min(start + 1048576, item.size) - 1]);
-  const fetchPart = async ([start, end]) => {
-    const file = path.join(partRoot, String(start));
-    const info = await inspect(file);
-    if (!info || info.size !== end - start + 1)
-      await request(file, end - start + 1, `${start}-${end}`);
-    if ((await inspect(file))?.size !== end - start + 1)
+  for (let start = 0; start < item.size; start += 1048576) {
+    const size = Math.min(1048576, item.size - start);
+    jobs.push({ file: temporary + '.' + start, size, range: `${start}-${start + size - 1}` });
+  }
+  const fetchPart = async ({ file, size, range }) => {
+    await request(file, size, range);
+    if ((await inspect(file))?.size !== size)
       throw new Error('Thermal HTTP range length mismatch.');
   };
-  // Probe before concurrency: a server ignoring Range must not create many full downloads.
-  await fetchPart(jobs[0]);
-  let next = 1,
-    finished = 1;
-  await Promise.all(
-    Array.from({ length: Math.min(40, jobs.length - 1) }, async () => {
-      for (;;) {
-        const job = jobs[next++];
-        if (!job) return;
-        await fetchPart(job);
-        if (++finished % 20 === 0 || finished === jobs.length)
-          console.log(`${item.name}: ${finished}/${jobs.length} verified-size ranges.`);
-      }
-    }),
-  );
-  async function* contents() {
-    for (const [start] of jobs) yield await readFile(path.join(partRoot, String(start)));
+  try {
+    // Probe before concurrency in case the server ignores Range.
+    await fetchPart(jobs[0]);
+    await prepareTasks(jobs.slice(1), 12, fetchPart);
+    async function* contents() {
+      for (const { file } of jobs) yield await readFile(file);
+    }
+    await pipeline(Readable.from(contents()), createWriteStream(temporary, { flags: 'wx' }));
+  } finally {
+    await prepareTasks(jobs, 12, ({ file }) => rm(file, { force: true }));
   }
-  await pipeline(Readable.from(contents()), createWriteStream(temporary, { flags: 'wx' }));
 }
 async function download(item, file) {
   const url = new URL(item.mirror ?? item.url);
@@ -243,7 +238,7 @@ async function download(item, file) {
     try {
       if (process.platform === 'win32') {
         // Native curl follows the system proxy. TLS verification remains enabled.
-        await windowsDownload(item, url, temporary, cache);
+        await windowsDownload(item, url, temporary);
       } else {
         let current = url,
           response;
@@ -374,7 +369,7 @@ if (!runtimeValid) {
       });
     await extractVerifiedArchive({ archive: cached, destination: root, files: runtimeFiles });
   } else if (platformId === 'win32-x64') {
-    for (const archive of runtimeArchives) {
+    await prepareTasks(runtimeArchives, 2, async (archive) => {
       const namespace = archive.name.startsWith('gmsh-')
         ? 'gmsh'
         : archive.name.startsWith('ElmerFEM-')
@@ -413,15 +408,15 @@ if (!runtimeValid) {
           throw new Error('Refusing to remove an invalid thermal extraction directory.');
         await rm(stage, { recursive: true, force: true });
       }
-    }
+    });
   } else {
     throw new Error(`Unsupported OpenPE solver platform ${platformId}.`);
   }
 }
-for (const item of [...sources, ...sourceFiles]) {
+await prepareTasks([...sources, ...sourceFiles], 4, async (item) => {
   const destination = path.join(root, 'sources', relative(item.name));
   if (!(await matches(destination, item.sha256, item.size))) await download(item, destination);
-}
+});
 
 for (const item of sourceNotices) {
   relative(item.name);

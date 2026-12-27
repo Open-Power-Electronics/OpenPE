@@ -3,9 +3,9 @@ import { createHash } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { zstdCompressSync } from 'node:zlib';
+import { brotliCompressSync, zstdCompressSync } from 'node:zlib';
 import { restoreDependencies, saveDependencies } from '../scripts/ci-dependencies.mjs';
-import { cacheKeys } from '../scripts/ci.mjs';
+import { cacheKeys, seedStepPreviews } from '../scripts/ci.mjs';
 
 async function workspace(t: TestContext) {
   const parent = path.resolve('test-results');
@@ -41,6 +41,32 @@ test('dependency and compiler keys separate configuration changes from ordinary 
   }
   await writeFile(path.join(dir, '.npmrc'), 'omit=optional');
   assert.equal(cacheKeys(dir, null), '');
+});
+
+test('CI seeds only intact locked previews into a fresh output directory', async (t) => {
+  const dir = await workspace(t);
+  const cache = path.join(dir, 'cache');
+  const dest = path.join(dir, 'previews');
+  const record = (data: string) => ({
+    bytes: Buffer.byteLength(data),
+    sha256: createHash('sha256').update(data).digest('hex'),
+  });
+  const good = record('[1]');
+  const bad = record('[2]');
+  const entries = [bad, good, good, record('[3]')];
+  assert.equal(await seedStepPreviews(cache, dest, entries), 0);
+  await mkdir(cache);
+  const name = good.sha256 + '.br';
+  const bytes = brotliCompressSync(Buffer.from('[1]'));
+  await writeFile(path.join(cache, name), bytes);
+  await writeFile(path.join(cache, bad.sha256 + '.br'), bytes);
+  await writeFile(path.join(cache, 'unexpected.br'), bytes);
+  assert.equal(await seedStepPreviews(cache, dest, entries), 1);
+  assert.deepEqual(await readdir(dest), [name]);
+  assert.deepEqual(await readFile(path.join(dest, name)), bytes);
+  await writeFile(path.join(dest, name), 'local');
+  assert.equal(await seedStepPreviews(cache, dest, entries), 0);
+  assert.equal(await readFile(path.join(dest, name), 'utf8'), 'local');
 });
 
 test('a cached npm tree preserves shims, empty files, directories and binary bytes across frames', async (t) => {

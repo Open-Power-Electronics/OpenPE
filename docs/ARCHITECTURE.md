@@ -1221,6 +1221,14 @@ length and file body for restored and existing trees. Only successful
 `main` runs publish GitHub caches. Documentation-only runs bypass them.
 Manual and release jobs keep their own clean installs.
 
+Automatic code checks restore compressed STEP previews into
+`.openpe/ci-step-previews`, keyed by the exact preview lock. Only a job
+requiring those resources seeds an absent output directory. It copies only
+locked files that pass [bounded decompression and digest checks](LIBRARIES.md#assembly-lifetime-and-caches).
+Missing or corrupt cache entries require fresh conversion. Normal preparation
+still verifies the converter, sources and outputs. A successful main push
+can populate the cache. Solver executables and project files are excluded.
+
 Planning overlaps documentation, Next.js route type generation and independent
 Home preparation. Format and resource writers finish before the compiler
 and architecture checks start. The TypeScript cache also depends on the

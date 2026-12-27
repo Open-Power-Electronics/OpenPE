@@ -116,8 +116,11 @@ On Windows, the first code check installs the complete locked tree and keeps
 one compressed copy in `.openpe/ci-dependencies.bin`. Later runs verify the
 installed files or restore them in a fresh checkout. A changed installation,
 unusable cache or changed dependency inputs trigger a clean install. TypeScript
-uses its own incremental record in `tsconfig.tsbuildinfo`. For a cold comparison,
-use a fresh checkout without either file. The log times dependency setup,
+uses its own incremental record in `tsconfig.tsbuildinfo`. Automatic checks
+can also reuse [verified STEP previews](ARCHITECTURE.md#verification).
+For a cold comparison, run `npm run ci` in a fresh checkout without restoring
+`.openpe/`, generated resources or `tsconfig.tsbuildinfo`. Check the reported
+selection with `npm run ci -- plan` first. The log times dependency setup,
 the compiler and tests separately. GitHub also spends time provisioning the
 runner, checking out the repository and transferring caches.
 

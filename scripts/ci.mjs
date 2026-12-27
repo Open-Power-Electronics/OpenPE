@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   appendFileSync,
+  constants,
   copyFileSync,
   lstatSync,
   mkdirSync,
@@ -18,6 +19,11 @@ import { release, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ProjectLocks } from '../electron/project-locks.cjs';
+import {
+  readPreparedStep,
+  stepPreviewDirectory,
+  stepPreviewLock,
+} from '../server/step-previews.mjs';
 import pkg from '../package.json' with { type: 'json' };
 import { dependencyKey, fastInstall } from './ci-dependencies.mjs';
 import { affectedTests, changesSince, docsOnly, needsFormat } from './ci-impact.mjs';
@@ -141,6 +147,27 @@ function checkRust() {
   console.log(rust);
 }
 
+// Only seed an absent directory. Normal preparation still checks every source and output.
+export async function seedStepPreviews(cache, destination, entries) {
+  if (
+    !lstatSync(cache, { throwIfNoEntry: false })?.isDirectory() ||
+    path.relative(cache, realpathSync.native(cache)) ||
+    lstatSync(destination, { throwIfNoEntry: false })
+  )
+    return 0;
+  const parent = path.dirname(destination);
+  if (path.relative(parent, realpathSync.native(parent))) return 0;
+  mkdirSync(destination);
+  const copied = new Set();
+  for (const entry of entries) {
+    if (copied.has(entry.sha256) || !(await readPreparedStep(entry, cache))) continue;
+    const name = entry.sha256 + '.br';
+    copyFileSync(path.join(cache, name), path.join(destination, name), constants.COPYFILE_EXCL);
+    copied.add(entry.sha256);
+  }
+  return copied.size;
+}
+
 export function quickSteps(impact, platform = process.platform) {
   if (!impact) return ['docs'];
   const steps = [];
@@ -212,7 +239,7 @@ function reportChanges(changes, impact) {
 }
 
 // Only cache identifiers cross the step boundary. The actual run always
-// recomputes its selection from Git, even after both caches hit.
+// recomputes its selection from Git, even after cache hits.
 export function cacheKeys(directory, files) {
   if (docsOnly(files)) return '';
   const dependencies = dependencyKey(directory);
@@ -293,7 +320,21 @@ async function runCI(job = 'fast', argument) {
         'rust/pcb-geometry/Cargo.toml',
       ]),
     prepare: () => node(npm, 'run', 'ci:prepare'),
-    resources: () => prepareCI(process.platform, undefined, impact.resources),
+    resources: async () => {
+      if (impact.resources.has('examples')) {
+        const start = performance.now();
+        const seeded = await seedStepPreviews(
+          path.join(root, '.openpe/ci-step-previews'),
+          path.resolve(stepPreviewDirectory),
+          Object.values((await stepPreviewLock()).assets),
+        );
+        if (seeded) {
+          const seconds = ((performance.now() - start) / 1000).toFixed(1);
+          console.log(`Verified and restored ${seeded} STEP previews in ${seconds}s.`);
+        }
+      }
+      await prepareCI(process.platform, undefined, impact.resources);
+    },
     host: windowsTestHost,
     types: () => runNode('tsc --noEmit', ['node_modules/typescript/bin/tsc', '--noEmit']),
     architecture: () => runNode('Architecture', ['scripts/check-architecture.mjs']),

@@ -56,11 +56,28 @@ jobs:
           path: tsconfig.tsbuildinfo
           key: ${{ steps.keys.outputs.types }}-${{ github.sha }}
           restore-keys: ${{ steps.keys.outputs.types }}-
+      - name: Restore compressed STEP previews
+        if: steps.keys.outputs.dependencies
+        id: previews
+        uses: actions/cache/restore@v6
+        with:
+          path: .openpe/ci-step-previews
+          key: step-v1-${{ hashFiles('server/step-preview-lock.json') }}
       - name: Run fast checks and affected tests
         if: github.event_name != 'workflow_dispatch'
         run: npm run ci
       # Only a successful main run publishes caches. Never share them with
       # manual or release builds, which install and check from scratch.
+      - name: Stage newly generated STEP previews
+        if: github.event_name == 'push' && steps.keys.outputs.dependencies && steps.previews.outputs.cache-hit != 'true' && hashFiles('resources/assembly-previews/*.br')
+        id: generated
+        run: Copy-Item -LiteralPath resources/assembly-previews -Destination .openpe/ci-step-previews -Recurse
+      - name: Save compressed STEP previews
+        if: steps.generated.outcome == 'success'
+        uses: actions/cache/save@v6
+        with:
+          path: .openpe/ci-step-previews
+          key: ${{ steps.previews.outputs.cache-primary-key }}
       - name: Save locked dependencies
         if: github.event_name == 'push' && steps.keys.outputs.dependencies && steps.dependencies.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
