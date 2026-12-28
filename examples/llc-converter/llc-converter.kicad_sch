@@ -1779,4 +1779,21 @@
       (font
         (size 1.27 1.27))
       (justify right))
-    (uuid "eec31b6a-ea8c-50c3-ab69-32f4767f2899")))
+    (uuid "eec31b6a-ea8c-50c3-ab69-32f4767f2899"))
+  (text "01   /   LLC   /   ISOLATED POWER + BIAS"
+    (exclude_from_sim no)
+    (at 12.7 6.35 0)
+    (effects
+      (font
+        (size 2.8 2.8)
+        (bold yes))
+      (justify left))
+    (uuid "b373244c-e4af-5d67-a821-27e633dcc9fd"))
+  (text "J1    >    Precharge    >    Resonant tank    >    T1    >    J5"
+    (exclude_from_sim no)
+    (at 303.53 6.35 0)
+    (effects
+      (font
+        (size 1.8 1.8))
+      (justify right))
+    (uuid "553feec1-fccf-526b-a261-ef0df545a267")))

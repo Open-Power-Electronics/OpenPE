@@ -6,10 +6,10 @@ import type {
   TransientConfig,
 } from '../../spice-simulation/domain/spice';
 import { validatedSimulationResult } from '../../spice-simulation/domain/waveform';
-import type { CopperLayer, PCB } from '../../../lib/pcb';
-import type { Polygon } from '../../../lib/pcb-polygons';
+import type { CopperLayer, PCB } from '../../../lib/pcb/board';
+import type { Polygon } from '../../../lib/pcb/polygons';
 import { prepareThermalGeometry } from './thermal-geometry';
-import { MAX_BOARD_FOOTPRINTS } from '../../../lib/project-size-limits';
+import { MAX_BOARD_FOOTPRINTS } from '../../../lib/project/size-limits';
 
 export type ThermalSpiceWindow = { startS: number; endS: number };
 export type ThermalSpiceSource = ThermalSpiceWindow & {

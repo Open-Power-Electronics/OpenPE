@@ -1,4 +1,4 @@
-import { bundledWorkbenchCatalog } from '../../server/workbench-plugins.mjs';
+import { bundledWorkbenchCatalog } from '../../server/plugins/workbench.mjs';
 import { loadWorkbenchPlugins } from '../../lib/workbench-plugins';
 
 /** Confirm the real shared catalog before exercising renderer-only adapters. */

@@ -404,8 +404,8 @@ def main():
         slug = entry['id']
         file_stem = entry['file']
         netlist = output / f'{slug}.xml'
-        schematic = ROOT / 'examples' / file_stem / f'{file_stem}.kicad_sch'
-        board = ROOT / 'examples' / file_stem / f'{file_stem}.kicad_pcb'
+        schematic = ROOT / 'examples' / 'references' / file_stem / f'{file_stem}.kicad_sch'
+        board = ROOT / 'examples' / 'references' / file_stem / f'{file_stem}.kicad_pcb'
         run(['sch', 'export', 'netlist', '--format', 'kicadxml', '-o', str(netlist), str(schematic)])
         original_netlist = output / f'{slug}-source.xml'
         run(['sch', 'export', 'netlist', '--format', 'kicadxml', '-o', str(original_netlist),

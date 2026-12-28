@@ -22,7 +22,7 @@ For the separate step-up case, use a copy and set V1 to 9 V. Set the initial vol
 
 OpenPE compiles all schematic pages and the native simulation settings. The bench is excluded from manufacturing. Connectors are terminal anchors. Unused pins, unpopulated options and mechanical details have no internal conduction unless explicitly modelled. The control equivalents represent the stated operating case at nominal temperature. The waveforms do not establish manufacturer accuracy or safe operating limits.
 
-Edit source parameters and supported passive values in Properties. Duration and maximum step are in the SPICE dialog. Changes to required connections or model bindings can take the circuit outside its reviewed profile. The example uses these checked local files.
+Edit source parameters and supported passive values in Properties. Duration and maximum step are in the SPICE dialog. Changes to required connections or model bindings can take the circuit outside its reviewed profile. The project uses one verified local SPICE library.
 
 - [models/OpenPE_USB.lib](models/OpenPE_USB.lib) · SHA-256 `4a4a211afac9ef051b72b3081477d276f2fb7beb85983a7e024afad5b5d71868`
 

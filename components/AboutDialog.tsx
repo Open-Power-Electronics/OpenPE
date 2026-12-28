@@ -2,7 +2,7 @@
 
 import { version as appVersion } from '../package.json';
 import Dialog from './Dialog';
-import LibraryLicenses from './LibraryLicenses';
+import LibraryLicenses from './library/LibraryLicenses';
 import Logo from './Logo';
 import styles from './AboutDialog.module.css';
 

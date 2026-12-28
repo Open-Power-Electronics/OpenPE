@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { lm2596AdjustableDerivedModel as model } from '../../../server/reference-model-format.mjs';
+import { lm2596AdjustableDerivedModel as model } from '../../../server/generated/reference-model-format.mjs';
 
 function fail(detail) {
   throw new Error(`LM2596 adjustable derived-model preparation failed: ${detail}`);

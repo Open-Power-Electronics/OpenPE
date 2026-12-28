@@ -11,26 +11,28 @@ import {
   Unplug,
   PanelsTopLeft,
 } from 'lucide-react';
-import type { Agent } from './Chat';
+import type { Agent } from './agent/Chat';
 import AppearanceSettings, {
   ToggleSetting,
   type AppearanceSettingsHandle,
   type useAppearance,
 } from './AppearanceSettings';
-import AgentLogo from './AgentLogo';
-import { agentVersion } from './agent-version';
+import AgentLogo from './agent/AgentLogo';
+import { agentVersion } from './agent/agent-version';
 import Dialog from './Dialog';
 import FooterAction from './FooterAction';
 import LoadingSignal from './LoadingSignal';
-import { agentProviders } from '@/lib/agent-providers';
+import { agentProviders } from '@/lib/agent/providers';
 import { defaultAppearance } from '@/lib/appearance';
-import { useAgentSettings } from './AgentSettings';
-import { agentNotificationStatus } from './useAgentNotifications';
+import { useAgentSettings } from './agent/AgentSettings';
+import { agentNotificationStatus } from './agent/useAgentNotifications';
 import type { AgentNotificationStatus } from '@/lib/bridge';
 import Select from './Select';
-import type { FollowUpMode } from '@/lib/agent-settings';
-import ModelPreviewSettings, { ModelTransparencySettings } from './ModelPreviewSettings';
-import ModelRenderSettings, { type RenderSettingsHandle } from './ModelRenderSettings';
+import type { FollowUpMode } from '@/lib/agent/settings';
+import ModelPreviewSettings, { ModelTransparencySettings } from './assembly/ModelPreviewSettings';
+import ModelRenderSettings, {
+  type RenderSettingsHandle,
+} from './assembly/render/ModelRenderSettings';
 
 export default function SettingsDialog({
   appearance,

@@ -21,11 +21,12 @@ test('local full CI combines the manual checks with one clean install', () => {
     'prepare',
     'test',
   ]);
+  const shared = ['verify-kernel', 'install'];
   const release = ['prepare', 'checks', 'test'];
   for (const host of ['win32', 'darwin'] as const)
-    assert.deepEqual(ciPlan('native-release', undefined, host), ['install', ...release]);
+    assert.deepEqual(ciPlan('native-release', undefined, host), [...shared, ...release]);
   assert.deepEqual(ciPlan('native-release', undefined, 'linux'), [
-    'install',
+    ...shared,
     'linux-solvers',
     ...release,
   ]);
@@ -44,7 +45,7 @@ test('CI rejects different Node and npm versions before installation', async () 
 });
 
 test('fast CI prepares route types, docs and the test plan before checking generated inputs', async () => {
-  for (const files of [['components/view.tsx'], ['lib/project.ts'], ['package.json'], null]) {
+  for (const files of [['components/view.tsx'], ['lib/project/model.ts'], ['package.json'], null]) {
     const calls: string[] = [];
     const result = await prepareFastChecks(files, async (name: string) => {
       calls.push(name);
@@ -120,7 +121,7 @@ test('fast CI finishes typing before serial, resource or Rust tests and never ru
     { ...plain, run: [] },
     { ...plain, run: [...suite, { file: 'tests/search.serial.test.ts' }] },
     { ...plain, resources: new Set(['examples']) },
-    { ...plain, rust: true, geometry: true },
+    { ...plain, rust: true, kernel: true },
   ]) {
     const calls: string[] = [];
     await runFastChecks(
@@ -135,7 +136,7 @@ test('fast CI finishes typing before serial, resource or Rust tests and never ru
       ...(impact.resources.size ? ['resources'] : []),
       'architecture',
       'types',
-      ...('rust' in impact ? ['rust', 'geometry'] : []),
+      ...('rust' in impact ? ['rust', 'kernel'] : []),
       ...(impact.run.length ? ['selected'] : []),
     ]);
   }

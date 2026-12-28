@@ -1,0 +1,8 @@
+(sym_lib_table
+  (version 7)
+  (lib
+    (name "OpenPE_BuckBoost")
+    (type "KiCad")
+    (uri "${KIPRJMOD}/symbols/usb-c-buck-boost.kicad_sym")
+    (options "")
+    (descr "Project library")))

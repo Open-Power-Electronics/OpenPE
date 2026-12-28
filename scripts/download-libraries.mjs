@@ -8,7 +8,7 @@ const exec = promisify(execFile);
 
 // Reproducible, independent resources. No installed KiCad directories are consulted.
 const version = '10.0.0';
-const lock = JSON.parse(await readFile('resources/kicad.lock.json', 'utf8'));
+const lock = JSON.parse(await readFile('resources/kicad-lock.json', 'utf8'));
 const base = path.resolve('resources/kicad', version);
 await mkdir(base, { recursive: true });
 for (const [kind, repo] of [
@@ -22,7 +22,7 @@ for (const [kind, repo] of [
       await readFile(path.join(destination, 'openpe-source.json'), 'utf8'),
     );
     if (metadata.commit !== lock[kind].commit)
-      throw new Error('The downloaded library revision does not match resources/kicad.lock.json.');
+      throw new Error('The downloaded library revision does not match resources/kicad-lock.json.');
     console.log(`${kind}: already installed`);
     continue;
   } catch (e) {

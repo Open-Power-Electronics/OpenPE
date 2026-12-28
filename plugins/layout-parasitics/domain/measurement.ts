@@ -1,4 +1,4 @@
-import type { PCB } from '../../../lib/pcb';
+import type { PCB } from '../../../lib/pcb/board';
 import {
   parasiticsGeometry,
   prepareCopperGraph,

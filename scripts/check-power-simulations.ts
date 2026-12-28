@@ -12,9 +12,9 @@ import {
   projectNativeFiles,
   projectSchematicPages,
   type KiCadProjectFiles,
-} from '../lib/kicad-project';
+} from '../lib/kicad/project';
 import { ProjectCore } from '../core/project-core';
-import { displayPartValue, partFields } from '../lib/library';
+import { displayPartValue, partFields } from '../lib/library/catalog';
 import { preparePartProperties, simulationSourceProperties } from '../lib/part-properties';
 import {
   buildSpiceDeck,
@@ -25,12 +25,12 @@ import {
   type SpiceDeck,
 } from '../plugins/spice-simulation/domain/spice';
 import * as host from '../plugins/spice-simulation/host/spice-format.mjs';
-import * as format from '../server/project-format.mjs';
-import { createProjectSpiceStore } from '../server/project-spice-files.mjs';
+import * as format from '../server/generated/project-format.mjs';
+import { createProjectSpiceStore } from '../server/project/spice-files.mjs';
 import { prepareSimulation, runSimulation } from '../plugins/spice-simulation/host/spice.mjs';
 import { readNativeSpiceRows } from '../plugins/spice-simulation/host/spice-raw.mjs';
-import { readProjectModelFile } from '../server/project-model-files.mjs';
-import { projectSimulationModels } from '../server/project-models.mjs';
+import { readProjectModelFile } from '../server/project/model-files.mjs';
+import { projectSimulationModels } from '../server/project/models.mjs';
 
 const { readNativeProject } = createRequire(import.meta.url)('../electron/native-project.cjs');
 const digest = (bytes: string) => createHash('sha256').update(bytes).digest('hex');
@@ -244,6 +244,39 @@ function acceptance(name: string, deck: SpiceDeck, boost: boolean) {
       between('rectified current', window('outputInductorA', 'I(L2)', 0.0008), 4.4, 5.7);
       break;
     }
+    case 'lm5116-buck':
+    case 'adp1074-forward':
+    case 'lt8710-sepic': {
+      const target = name === 'adp1074-forward' ? 5 : 12;
+      const start = name === 'lt8710-sepic' ? 0.004 : 0.002;
+      const end = start + 0.0005;
+      const output = 'V(Output)';
+      const startup = window('startupV', output, 0, start);
+      between('initial output', startup, -0.5, target * 0.1, 'min');
+      between('startup peak', startup, target * 0.9, target * 1.08, 'max');
+      between(
+        'pre-step output',
+        window('beforeV', output, start - 0.0003, start),
+        target * 0.9,
+        target * 1.1,
+      );
+      between(
+        'loaded output',
+        window('loadedV', output, start + 0.00002, end),
+        target * 0.9,
+        target * 1.1,
+      );
+      const final = window('finalV', output, stop * 0.8);
+      const pulse = window('stepA', 'I(I1)', start + 0.00002, end);
+      const amps = name === 'adp1074-forward' ? 0.5 : name === 'lt8710-sepic' ? 0.25 : 0.2;
+      between('load step', pulse, amps * 0.99, amps * 1.01);
+      between('final output', final, target * 0.9, target * 1.1);
+      between('step released', window('releaseA', 'I(I1)', stop * 0.9), -1e-6, 1e-6);
+      const signal = name === 'lm5116-buck' ? 'SW' : name === 'adp1074-forward' ? 'NGATE' : 'BG';
+      const drive = window('switchV', 'V(' + signal + ')', stop * 0.9);
+      checks.push(() => assert.ok(drive.max - drive.min > 3, 'switching activity'));
+      break;
+    }
     default:
       throw new Error('Missing acceptance study for ' + name);
   }
@@ -434,7 +467,7 @@ for (const name of studies)
     manifest.examples.some((e) => e.file === name),
     'Unknown study ' + name,
   );
-assert.equal(manifest.examples.length, 6);
+assert.equal(manifest.examples.length, 9);
 for (const { file } of manifest.examples) {
   if (studies.length && !studies.includes(file)) continue;
   console.log('Reading ' + file);

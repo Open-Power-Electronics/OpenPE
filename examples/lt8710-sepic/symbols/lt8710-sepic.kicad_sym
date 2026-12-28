@@ -1,0 +1,2405 @@
+(kicad_symbol_lib
+  (version 20251024)
+  (generator "openpe")
+  (symbol "Conn_01x02"
+    (pin_names
+      (offset 1.016)
+      (hide yes))
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (property "Reference" "J"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "Conn_01x02"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_SEPIC:TerminalBlock_PTR_P5.00mm_Horizontal"
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (symbol "Conn_01x02_1_1"
+      (rectangle
+        (start -1.27 -2.413)
+        (end 0 -2.667)
+        (stroke
+          (width 0.1524)
+          (type solid))
+        (fill
+          (type none)))
+      (rectangle
+        (start -1.27 0.127)
+        (end 0 -0.127)
+        (stroke
+          (width 0.1524)
+          (type solid))
+        (fill
+          (type none)))
+      (rectangle
+        (start -1.27 1.27)
+        (end 1.27 -3.81)
+        (stroke
+          (width 0.254)
+          (type solid))
+        (fill
+          (type background)))
+      (pin passive line
+        (at -5.08 0 0)
+        (length 3.81)
+        (name "Pin_1"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "1"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at -5.08 -2.54 0)
+        (length 3.81)
+        (name "Pin_2"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "2"
+          (effects
+            (font
+              (size 1.27 1.27)))))))
+  (symbol "TestPoint_Probe"
+    (pin_numbers
+      (hide yes))
+    (pin_names
+      (offset 0.762)
+      (hide yes))
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (property "Reference" "TP"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "TestPoint_Probe"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_SEPIC:TestPoint_Pad_D1.0mm"
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (symbol "TestPoint_Probe_1_1"
+      (polyline
+        (pts
+          (xy 1.27 0.762)
+          (xy 0 0)
+          (xy 0.762 1.27)
+          (xy 1.27 0.762))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type outline)))
+      (polyline
+        (pts
+          (xy 1.397 0.635)
+          (xy 0.635 1.397)
+          (xy 2.413 3.175)
+          (xy 3.175 2.413)
+          (xy 1.397 0.635))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type background)))
+      (pin passive line
+        (at 0 0 90)
+        (length 0)
+        (name "1"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "1"
+          (effects
+            (font
+              (size 1.27 1.27)))))))
+  (symbol "C"
+    (pin_numbers
+      (hide yes))
+    (pin_names
+      (offset 0.254))
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (property "Reference" "C"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "C"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_SEPIC:C_1206_3216Metric"
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (symbol "C_1_1"
+      (polyline
+        (pts
+          (xy -2.032 -0.762)
+          (xy 2.032 -0.762))
+        (stroke
+          (width 0.508)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy -2.032 0.762)
+          (xy 2.032 0.762))
+        (stroke
+          (width 0.508)
+          (type solid))
+        (fill
+          (type none)))
+      (pin passive line
+        (at 0 3.81 270)
+        (length 2.794)
+        (name "~"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "1"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 0 -3.81 90)
+        (length 2.794)
+        (name "~"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "2"
+          (effects
+            (font
+              (size 1.27 1.27)))))))
+  (symbol "CP"
+    (pin_numbers
+      (hide yes))
+    (pin_names
+      (offset 0.254))
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (property "Reference" "C"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "CP"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_SEPIC:CP_Elec_10x12.5"
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (symbol "CP_1_1"
+      (rectangle
+        (start -2.286 0.508)
+        (end 2.286 1.016)
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (rectangle
+        (start 2.286 -0.508)
+        (end -2.286 -1.016)
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type outline)))
+      (polyline
+        (pts
+          (xy -1.778 2.286)
+          (xy -0.762 2.286))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy -1.27 2.794)
+          (xy -1.27 1.778))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (pin passive line
+        (at 0 3.81 270)
+        (length 2.794)
+        (name "~"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "1"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 0 -3.81 90)
+        (length 2.794)
+        (name "~"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "2"
+          (effects
+            (font
+              (size 1.27 1.27)))))))
+  (symbol "C_Small"
+    (pin_numbers
+      (hide yes))
+    (pin_names
+      (offset 0.254)
+      (hide yes))
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (property "Reference" "C"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "C_Small"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_SEPIC:C_0805_2012Metric"
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (symbol "C_Small_1_1"
+      (polyline
+        (pts
+          (xy -1.524 -0.508)
+          (xy 1.524 -0.508))
+        (stroke
+          (width 0.3302)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy -1.524 0.508)
+          (xy 1.524 0.508))
+        (stroke
+          (width 0.3048)
+          (type solid))
+        (fill
+          (type none)))
+      (pin passive line
+        (at 0 2.54 270)
+        (length 2.032)
+        (name "~"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "1"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 0 -2.54 90)
+        (length 2.032)
+        (name "~"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "2"
+          (effects
+            (font
+              (size 1.27 1.27)))))))
+  (symbol "D_Zener"
+    (pin_numbers
+      (hide yes))
+    (pin_names
+      (offset 1.016)
+      (hide yes))
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (property "Reference" "D"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "D_Zener"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_SEPIC:D_SMC"
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (symbol "D_Zener_1_1"
+      (polyline
+        (pts
+          (xy 1.27 0)
+          (xy -1.27 0))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy -1.27 -1.27)
+          (xy -1.27 1.27)
+          (xy -0.762 1.27))
+        (stroke
+          (width 0.2032)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 1.27 -1.27)
+          (xy 1.27 1.27)
+          (xy -1.27 0)
+          (xy 1.27 -1.27))
+        (stroke
+          (width 0.2032)
+          (type solid))
+        (fill
+          (type none)))
+      (pin passive line
+        (at -3.81 0 0)
+        (length 2.54)
+        (name "K"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "1"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 3.81 0 180)
+        (length 2.54)
+        (name "A"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "2"
+          (effects
+            (font
+              (size 1.27 1.27)))))))
+  (symbol "Fuse"
+    (pin_numbers
+      (hide yes))
+    (pin_names
+      (offset 0))
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (property "Reference" "F"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "Fuse"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_SEPIC:Fuseholder_Cylinder-5x20mm_Schurter_OGN-SMD_Horizontal_Open"
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (symbol "Fuse_1_1"
+      (rectangle
+        (start -0.762 -2.54)
+        (end 0.762 2.54)
+        (stroke
+          (width 0.254)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 0 2.54)
+          (xy 0 -2.54))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (pin passive line
+        (at 0 3.81 270)
+        (length 1.27)
+        (name "~"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "1"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 0 -3.81 90)
+        (length 1.27)
+        (name "~"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "2"
+          (effects
+            (font
+              (size 1.27 1.27)))))))
+  (symbol "Jumper_NC_Small"
+    (pin_numbers
+      (hide yes))
+    (pin_names
+      (offset 0.762)
+      (hide yes))
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (property "Reference" "JP"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "Jumper_NC_Small"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_SEPIC:PinHeader_1x02_P2.54mm_Vertical"
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (symbol "Jumper_NC_Small_1_1"
+      (arc
+        (start 1.016 0.762)
+        (mid 0 1.1938)
+        (end -1.016 0.762)
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (circle
+        (center -1.016 0)
+        (radius 0.508)
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (circle
+        (center 1.016 0)
+        (radius 0.508)
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (pin passive line
+        (at -2.54 0 0)
+        (length 1.016)
+        (name "1"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "1"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 2.54 0 180)
+        (length 1.016)
+        (name "2"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "2"
+          (effects
+            (font
+              (size 1.27 1.27)))))))
+  (symbol "LED"
+    (pin_numbers
+      (hide yes))
+    (pin_names
+      (offset 1.016)
+      (hide yes))
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (property "Reference" "D"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "LED"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_SEPIC:LED_0805_2012Metric_Castellated"
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (symbol "LED_1_1"
+      (polyline
+        (pts
+          (xy -1.27 -1.27)
+          (xy -1.27 1.27))
+        (stroke
+          (width 0.2032)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy -1.27 0)
+          (xy 1.27 0))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 1.27 -1.27)
+          (xy 1.27 1.27)
+          (xy -1.27 0)
+          (xy 1.27 -1.27))
+        (stroke
+          (width 0.2032)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy -3.048 -0.762)
+          (xy -4.572 -2.286)
+          (xy -3.81 -2.286)
+          (xy -4.572 -2.286)
+          (xy -4.572 -1.524))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy -1.778 -0.762)
+          (xy -3.302 -2.286)
+          (xy -2.54 -2.286)
+          (xy -3.302 -2.286)
+          (xy -3.302 -1.524))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (pin passive line
+        (at -3.81 0 0)
+        (length 2.54)
+        (name "K"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "1"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 3.81 0 180)
+        (length 2.54)
+        (name "A"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "2"
+          (effects
+            (font
+              (size 1.27 1.27)))))))
+  (symbol "L_Core_Iron_Coupled"
+    (pin_names
+      (offset 0.254)
+      (hide yes))
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (property "Reference" "L"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "L_Core_Iron_Coupled"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_SEPIC:Wurth_WE-CFWI_1813"
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (symbol "L_Core_Iron_Coupled_1_1"
+      (arc
+        (start -1.524 -2.032)
+        (mid -2.032 -1.524)
+        (end -2.54 -2.032)
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (arc
+        (start -2.54 2.032)
+        (mid -2.032 1.524)
+        (end -1.524 2.032)
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (arc
+        (start -0.508 -2.032)
+        (mid -1.016 -1.524)
+        (end -1.524 -2.032)
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (arc
+        (start -1.524 2.032)
+        (mid -1.016 1.524)
+        (end -0.508 2.032)
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (arc
+        (start 0.508 -2.032)
+        (mid 0 -1.524)
+        (end -0.508 -2.032)
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (arc
+        (start -0.508 2.032)
+        (mid 0 1.524)
+        (end 0.508 2.032)
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (arc
+        (start 1.524 -2.032)
+        (mid 1.016 -1.524)
+        (end 0.508 -2.032)
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (arc
+        (start 0.508 2.032)
+        (mid 1.016 1.524)
+        (end 1.524 2.032)
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (arc
+        (start 2.54 -2.032)
+        (mid 2.032 -1.524)
+        (end 1.524 -2.032)
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (arc
+        (start 1.524 2.032)
+        (mid 2.032 1.524)
+        (end 2.54 2.032)
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (circle
+        (center -3.048 -1.27)
+        (radius 0.254)
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type outline)))
+      (circle
+        (center -3.048 1.524)
+        (radius 0.254)
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type outline)))
+      (polyline
+        (pts
+          (xy -2.54 -2.032)
+          (xy -2.54 -2.54))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy -2.54 0.508)
+          (xy 2.54 0.508))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy -2.54 2.032)
+          (xy -2.54 2.54))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 2.54 -2.032)
+          (xy 2.54 -2.54))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 2.54 -0.508)
+          (xy -2.54 -0.508))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 2.54 2.54)
+          (xy 2.54 2.032))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (pin passive line
+        (at -5.08 2.54 0)
+        (length 2.54)
+        (name "1"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "1"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 5.08 2.54 180)
+        (length 2.54)
+        (name "2"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "2"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at -5.08 -2.54 0)
+        (length 2.54)
+        (name "3"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "3"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 5.08 -2.54 180)
+        (length 2.54)
+        (name "4"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "4"
+          (effects
+            (font
+              (size 1.27 1.27)))))))
+  (symbol "R"
+    (pin_numbers
+      (hide yes))
+    (pin_names
+      (offset 0))
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (property "Reference" "R"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "R"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" ""
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (symbol "R_1_1"
+      (rectangle
+        (start -1.016 -2.54)
+        (end 1.016 2.54)
+        (stroke
+          (width 0.254)
+          (type solid))
+        (fill
+          (type none)))
+      (pin passive line
+        (at 0 3.81 270)
+        (length 1.27)
+        (name "~"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "1"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 0 -3.81 90)
+        (length 1.27)
+        (name "~"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "2"
+          (effects
+            (font
+              (size 1.27 1.27)))))))
+  (symbol "R_POT"
+    (pin_names
+      (offset 1.016)
+      (hide yes))
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (property "Reference" "RV"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "R_POT"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" ""
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (symbol "R_POT_1_1"
+      (rectangle
+        (start 1.016 2.54)
+        (end -1.016 -2.54)
+        (stroke
+          (width 0.254)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 2.54 0)
+          (xy 1.524 0))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 1.143 0)
+          (xy 2.286 0.508)
+          (xy 2.286 -0.508)
+          (xy 1.143 0))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type outline)))
+      (pin passive line
+        (at 0 3.81 270)
+        (length 1.27)
+        (name "1"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "1"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 3.81 0 180)
+        (length 1.27)
+        (name "2"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "2"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 0 -3.81 90)
+        (length 1.27)
+        (name "3"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "3"
+          (effects
+            (font
+              (size 1.27 1.27)))))))
+  (symbol "R_Shunt"
+    (pin_numbers
+      (hide yes))
+    (pin_names
+      (offset 0))
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (property "Reference" "R"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "R_Shunt"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_SEPIC:R_2512_6332Metric"
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (symbol "R_Shunt_1_1"
+      (rectangle
+        (start -1.016 -2.54)
+        (end 1.016 2.54)
+        (stroke
+          (width 0.254)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 0 -2.54)
+          (xy 1.27 -2.54))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 1.27 2.54)
+          (xy 0 2.54))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (pin passive line
+        (at 0 5.08 270)
+        (length 2.54)
+        (name "1"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "1"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 3.81 2.54 180)
+        (length 2.54)
+        (name "2"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "2"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 3.81 -2.54 180)
+        (length 2.54)
+        (name "3"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "3"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 0 -5.08 90)
+        (length 2.54)
+        (name "4"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "4"
+          (effects
+            (font
+              (size 1.27 1.27)))))))
+  (symbol "R_Small"
+    (pin_numbers
+      (hide yes))
+    (pin_names
+      (offset 0.254)
+      (hide yes))
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (property "Reference" "R"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "R_Small"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_SEPIC:R_0805_2012Metric"
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (symbol "R_Small_1_1"
+      (rectangle
+        (start -0.762 1.778)
+        (end 0.762 -1.778)
+        (stroke
+          (width 0.2032)
+          (type solid))
+        (fill
+          (type none)))
+      (pin passive line
+        (at 0 2.54 270)
+        (length 0.762)
+        (name "~"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "1"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 0 -2.54 90)
+        (length 0.762)
+        (name "~"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "2"
+          (effects
+            (font
+              (size 1.27 1.27)))))))
+  (symbol "MountingHole_Pad"
+    (pin_numbers
+      (hide yes))
+    (pin_names
+      (offset 1.016)
+      (hide yes))
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (property "Reference" "H"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "MountingHole_Pad"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_SEPIC:MountingHole_3.2mm_M3_Pad"
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (symbol "MountingHole_Pad_1_1"
+      (circle
+        (center 0 1.27)
+        (radius 1.27)
+        (stroke
+          (width 1.27)
+          (type solid))
+        (fill
+          (type none)))
+      (pin input line
+        (at 0 -2.54 90)
+        (length 2.54)
+        (name "1"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "1"
+          (effects
+            (font
+              (size 1.27 1.27)))))))
+  (symbol "LT8710"
+    (pin_names
+      (offset 0.508))
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (property "Reference" "U"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "LT8710"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_SEPIC:HTSSOP-20-1EP_4.4x6.5mm_P0.65mm_EP3.4x6.5mm_Mask2.75x3.43mm_ThermalVias_HandSolder"
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (symbol "LT8710_1_1"
+      (rectangle
+        (start -13.97 16.51)
+        (end 8.89 -16.51)
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type background)))
+      (pin output line
+        (at -5.08 19.05 270)
+        (length 2.54)
+        (name "BG"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "11"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin power_out line
+        (at -16.51 6.35 0)
+        (length 2.54)
+        (name "INTVcc"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "12"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin power_in line
+        (at -16.51 12.7 0)
+        (length 2.54)
+        (name "Vin"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "13"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin power_in line
+        (at -5.08 -19.05 90)
+        (length 2.54)
+        (name "GND"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "21"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin input line
+        (at 11.43 -3.81 180)
+        (length 2.54)
+        (name "FBX"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "1"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin output line
+        (at 5.08 19.05 270)
+        (length 2.54)
+        (name "TG"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "10"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin input line
+        (at 1.27 19.05 270)
+        (length 2.54)
+        (name "CSN"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "14"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin input line
+        (at -1.27 19.05 270)
+        (length 2.54)
+        (name "CSP"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "15"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin input line
+        (at -16.51 10.16 0)
+        (length 2.54)
+        (name "EN/FBIN"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "16"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin input line
+        (at -16.51 -5.08 0)
+        (length 2.54)
+        (name "MODE"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "17"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin output line
+        (at -11.43 -19.05 90)
+        (length 2.54)
+        (name "RT"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "18"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin input line
+        (at -16.51 -10.16 0)
+        (length 2.54)
+        (name "SYNC"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "19"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin output line
+        (at 11.43 -11.43 180)
+        (length 2.54)
+        (name "Vc"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "2"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin power_in line
+        (at -7.62 -19.05 90)
+        (length 2.54)
+        (name "GND"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "20"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin output line
+        (at 6.35 -19.05 90)
+        (length 2.54)
+        (name "SS"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "3"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin open_collector line
+        (at 11.43 -7.62 180)
+        (length 2.54)
+        (name "FLAG"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "4"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin output line
+        (at 0 -19.05 90)
+        (length 2.54)
+        (name "IMON"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "5"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin input line
+        (at 11.43 8.89 180)
+        (length 2.54)
+        (name "ISN"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "6"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin input line
+        (at 11.43 11.43 180)
+        (length 2.54)
+        (name "ISP"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "7"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin power_in line
+        (at 11.43 5.08 180)
+        (length 2.54)
+        (name "BIAS"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "8"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin power_out line
+        (at 11.43 0 180)
+        (length 2.54)
+        (name "INTVee"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "9"
+          (effects
+            (font
+              (size 1.27 1.27)))))))
+  (symbol "NSI50010YT1G"
+    (pin_names
+      (offset 0.508))
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (property "Reference" "U"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "NSI50010YT1G"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_SEPIC:D_SOD-123"
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (symbol "NSI50010YT1G_1_1"
+      (circle
+        (center 0 -0.635)
+        (radius 1.27)
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (circle
+        (center 0 0.635)
+        (radius 1.27)
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (rectangle
+        (start -2.286 3.048)
+        (end 2.54 -2.794)
+        (stroke
+          (width 0.254)
+          (type solid))
+        (fill
+          (type background)))
+      (polyline
+        (pts
+          (xy -1.143 -2.413)
+          (xy -0.381 -2.413))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy -1.016 2.413)
+          (xy -0.254 2.413))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy -0.635 2.794)
+          (xy -0.635 2.032))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 0 -1.905)
+          (xy 0 -3.175))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 0 1.397)
+          (xy 0 -1.397))
+        (stroke
+          (width 0.254)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 0 3.81)
+          (xy 0 1.905))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 0 -1.397)
+          (xy -0.254 -0.889)
+          (xy 0.254 -0.889)
+          (xy 0 -1.397))
+        (stroke
+          (width 0.254)
+          (type solid))
+        (fill
+          (type none)))
+      (pin passive line
+        (at 0 -5.08 90)
+        (length 2.54)
+        (name "~"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "1"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 0 5.08 270)
+        (length 2.54)
+        (name "~"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "2"
+          (effects
+            (font
+              (size 1.27 1.27)))))))
+  (symbol "FDMS86150"
+    (pin_names
+      (offset 0.508)
+      (hide yes))
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (property "Reference" "Q"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "FDMS86150"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_SEPIC:TDSON-8-1"
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (symbol "FDMS86150_1_1"
+      (circle
+        (center 1.651 0)
+        (radius 2.8194)
+        (stroke
+          (width 0.254)
+          (type solid))
+        (fill
+          (type none)))
+      (circle
+        (center 2.54 -1.778)
+        (radius 0.2794)
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type outline)))
+      (circle
+        (center 2.54 1.778)
+        (radius 0.2794)
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type outline)))
+      (polyline
+        (pts
+          (xy -1.27 0)
+          (xy 0.254 0))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 0.762 -1.778)
+          (xy 2.54 -1.778))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 0.762 -1.27)
+          (xy 0.762 -2.286))
+        (stroke
+          (width 0.254)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 0.762 0)
+          (xy 2.54 0))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 0.762 0.508)
+          (xy 0.762 -0.508))
+        (stroke
+          (width 0.254)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 0.762 1.778)
+          (xy 2.54 1.778))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 0.762 2.286)
+          (xy 0.762 1.27))
+        (stroke
+          (width 0.254)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 2.54 -1.778)
+          (xy 2.54 -2.54))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 2.54 -1.778)
+          (xy 2.54 0))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 2.54 2.54)
+          (xy 2.54 1.778))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 0.254 1.905)
+          (xy 0.254 -1.905)
+          (xy 0.254 -1.905))
+        (stroke
+          (width 0.254)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 1.016 0)
+          (xy 2.032 0.381)
+          (xy 2.032 -0.381)
+          (xy 1.016 0))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type outline)))
+      (polyline
+        (pts
+          (xy 2.54 -1.778)
+          (xy 3.302 -1.778)
+          (xy 3.302 1.778)
+          (xy 2.54 1.778))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 2.794 0.508)
+          (xy 2.921 0.381)
+          (xy 3.683 0.381)
+          (xy 3.81 0.254))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 3.302 0.381)
+          (xy 2.921 -0.254)
+          (xy 3.683 -0.254)
+          (xy 3.302 0.381))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (pin passive line
+        (at 2.54 -5.08 90)
+        (length 2.54)
+        (name "S"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "1"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 2.54 -5.08 90)
+        (length 2.54)
+        (hide yes)
+        (name "S"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "2"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 2.54 -5.08 90)
+        (length 2.54)
+        (hide yes)
+        (name "S"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "3"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at -5.08 0 0)
+        (length 3.81)
+        (name "G"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "4"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 2.54 5.08 270)
+        (length 2.54)
+        (name "D"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "5"
+          (effects
+            (font
+              (size 1.27 1.27)))))))
+  (symbol "Si7141DP"
+    (pin_names
+      (offset 0)
+      (hide yes))
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (property "Reference" "Q"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "Si7141DP"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_SEPIC:TDSON-8-1"
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (symbol "Si7141DP_1_1"
+      (circle
+        (center 2.54 -1.778)
+        (radius 0.2794)
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type outline)))
+      (circle
+        (center 2.54 1.778)
+        (radius 0.2794)
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type outline)))
+      (circle
+        (center 1.651 0)
+        (radius 2.8194)
+        (stroke
+          (width 0.254)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 0.762 -1.778)
+          (xy 2.54 -1.778))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 0.762 -1.27)
+          (xy 0.762 -2.286))
+        (stroke
+          (width 0.254)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 0.762 0.508)
+          (xy 0.762 -0.508))
+        (stroke
+          (width 0.254)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 0.762 1.778)
+          (xy 2.54 1.778))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 0.762 2.286)
+          (xy 0.762 1.27))
+        (stroke
+          (width 0.254)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 2.54 -1.778)
+          (xy 2.54 -2.54))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 2.54 2.54)
+          (xy 2.54 1.778))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 0.254 1.905)
+          (xy 0.254 -1.905)
+          (xy 0.254 -1.905))
+        (stroke
+          (width 0.254)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 2.54 -1.778)
+          (xy 3.302 -1.778)
+          (xy 3.302 1.778)
+          (xy 2.54 1.778))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 0.762 0)
+          (xy 2.54 0))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 2.54 -1.778)
+          (xy 2.54 0))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 2.286 0)
+          (xy 1.27 -0.381)
+          (xy 1.27 0.381)
+          (xy 2.286 0))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type outline)))
+      (polyline
+        (pts
+          (xy 2.794 -0.508)
+          (xy 2.921 -0.381)
+          (xy 3.683 -0.381)
+          (xy 3.81 -0.254))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 3.302 -0.381)
+          (xy 2.921 0.254)
+          (xy 3.683 0.254)
+          (xy 3.302 -0.381))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (pin passive line
+        (at 2.54 -5.08 90)
+        (length 2.54)
+        (name "S"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "1"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 2.54 -5.08 90)
+        (length 2.54)
+        (hide yes)
+        (name "S"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "2"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 2.54 -5.08 90)
+        (length 2.54)
+        (hide yes)
+        (name "S"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "3"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin input line
+        (at -5.08 0 0)
+        (length 5.334)
+        (name "G"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "4"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 2.54 5.08 270)
+        (length 2.54)
+        (name "D"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "5"
+          (effects
+            (font
+              (size 1.27 1.27)))))))
+  (symbol "+6V"
+    (power)
+    (pin_names
+      (offset 0))
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (property "Reference" "#PWR"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "+6V"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" ""
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (symbol "+6V_1_1"
+      (polyline
+        (pts
+          (xy -0.762 1.27)
+          (xy 0 2.54))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 0 0)
+          (xy 0 2.54))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 0 2.54)
+          (xy 0.762 1.27))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (pin power_in line
+        (at 0 0 90)
+        (length 0)
+        (hide yes)
+        (name "+6V"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "1"
+          (effects
+            (font
+              (size 1.27 1.27)))))))
+  (symbol "GND"
+    (power)
+    (pin_names
+      (offset 0))
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (property "Reference" "#PWR"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "GND"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" ""
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (symbol "GND_1_1"
+      (polyline
+        (pts
+          (xy 0 0)
+          (xy 0 -1.27)
+          (xy 1.27 -1.27)
+          (xy 0 -2.54)
+          (xy -1.27 -1.27)
+          (xy 0 -1.27))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (pin power_in line
+        (at 0 0 270)
+        (length 0)
+        (hide yes)
+        (name "GND"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "1"
+          (effects
+            (font
+              (size 1.27 1.27)))))))
+  (symbol "PWR_FLAG"
+    (power)
+    (pin_numbers
+      (hide yes))
+    (pin_names
+      (offset 0)
+      (hide yes))
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (property "Reference" "#FLG"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "PWR_FLAG"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" ""
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 0 0 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (symbol "PWR_FLAG_1_1"
+      (polyline
+        (pts
+          (xy 0 0)
+          (xy 0 1.27)
+          (xy -1.016 1.905)
+          (xy 0 2.54)
+          (xy 1.016 1.905)
+          (xy 0 1.27))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (pin power_out line
+        (at 0 0 90)
+        (length 0)
+        (name "pwr"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "1"
+          (effects
+            (font
+              (size 1.27 1.27))))))))

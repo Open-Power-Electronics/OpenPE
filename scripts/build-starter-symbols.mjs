@@ -1,5 +1,5 @@
 import { writeFile } from 'node:fs/promises';
-import { createLibraryService } from '../server/libraries.mjs';
+import { createLibraryService } from '../server/library/service.mjs';
 
 // Official snapshots for offline examples and the Agent's bounded kind aliases.
 // Never draw or hand-edit symbol geometry here or in the generated JSON.
@@ -24,7 +24,7 @@ try {
     if (detail.error) throw new Error(`${id}: ${detail.error}`);
     symbols[id] = detail.symbol;
   }
-  await writeFile('lib/kicad-starter-symbols.json', JSON.stringify(symbols, null, 2) + '\n');
+  await writeFile('lib/kicad/starter-symbols.json', JSON.stringify(symbols, null, 2) + '\n');
   console.log(`Embedded ${ids.length} unmodified KiCad symbols for examples and Agent aliases.`);
 } finally {
   service.close();

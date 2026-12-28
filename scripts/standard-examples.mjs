@@ -12,15 +12,20 @@ const workspace = fileURLToPath(new URL('../', import.meta.url));
 export const standardExamples = [...manifest.examples, ...manifest.references];
 const entries = new Map(standardExamples.map((entry) => [entry.id, entry]));
 const slug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const referencePrefix = 'references/';
 if (
   entries.size !== standardExamples.length ||
   entries.size !== Object.keys(pins).length ||
+  manifest.examples.some(({ directory }) => !slug.test(directory) || directory === 'references') ||
+  manifest.references.some(
+    ({ directory }) =>
+      !directory.startsWith(referencePrefix) || !slug.test(directory.slice(referencePrefix.length)),
+  ) ||
   new Set(standardExamples.map(({ directory }) => directory)).size !== entries.size ||
   standardExamples.some(
-    ({ id, file, directory, root }) =>
+    ({ id, file, root }) =>
       !slug.test(id) ||
       !slug.test(file) ||
-      !slug.test(directory) ||
       root !== 'examples' ||
       manifest.sourceRoots.examples !== 'examples' ||
       !Object.hasOwn(pins, id) ||
@@ -69,9 +74,12 @@ function reviewedBytes(root, name, expected) {
 export function readStandardExample(id, { root = workspace, support = false } = {}) {
   const item = entries.get(id);
   if (!item) throw new Error('Unknown example project.');
-  const directory = path.resolve(root, 'examples', item.directory);
-  for (const parent of [path.dirname(directory), directory])
-    if (!lstatSync(parent).isDirectory()) throw new Error('Invalid example directory: ' + parent);
+  let directory = path.resolve(root);
+  for (const part of ['examples', ...item.directory.split('/')]) {
+    directory = path.join(directory, part);
+    if (!lstatSync(directory).isDirectory())
+      throw new Error('Invalid example directory: ' + directory);
+  }
   const seen = new Set();
   const read = (files) =>
     Object.entries(files).map(([name, hash]) => {

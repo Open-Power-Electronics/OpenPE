@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { registerLayoutCameraFlush } from '@/lib/layout-camera-presentation';
-import { attribute, createCompositorViewport } from './compositorViewport';
+import { attribute, createCompositorViewport } from './compositor-viewport';
 
 type View = { x: number; y: number; width: number };
 const frame = (view: View, ratio: number) =>

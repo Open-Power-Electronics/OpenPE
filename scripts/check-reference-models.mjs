@@ -1,13 +1,19 @@
 import portable from '../server/portable-example-assets.mjs';
-import { verifyGraphicsContexts } from './webgpu-test-helpers.mjs';
-import { modelReferenceKey, resolveExampleModelRelative } from '../server/library-format.mjs';
-import { observeEditingBackend } from './model-viewport-test-helpers.mjs';
+import { verifyGraphicsContexts } from './test-support/webgpu.mjs';
+import {
+  modelReferenceKey,
+  resolveExampleModelRelative,
+} from '../server/generated/library-format.mjs';
+import { observeEditingBackend } from './test-support/model-viewport.mjs';
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import nativeProject from '../electron/native-project.cjs';
-import { createLibraryService, createStepParserPool } from '../server/libraries.mjs';
-import { modelCadFromProject, modelCadRequiresPreparation } from '../server/model-cad-format.mjs';
+import { createLibraryService, createStepParserPool } from '../server/library/service.mjs';
+import {
+  modelCadFromProject,
+  modelCadRequiresPreparation,
+} from '../server/generated/model-cad-format.mjs';
 import { createModelCadPreviewService } from '../server/model-cad-kernel.mjs';
 
 const studio = process.argv.includes('--studio');
@@ -189,34 +195,13 @@ try {
     const { build } = await import('esbuild');
     const { chromium } = await import('playwright');
     const { mkdir } = await import('node:fs/promises');
-    const workerBundle = await build({
-      entryPoints: [
-        'components/model-board-geometry.worker.ts',
-        'components/model-render-images.worker.ts',
-        'components/model-render-geometry.worker.ts',
-        'lib/model-mesh.worker.ts',
-      ],
-      bundle: true,
-      write: false,
-      platform: 'browser',
-      format: 'esm',
-      outdir: 'test-results/reference-object/workers',
-    });
-    const workers = new Map(
-      workerBundle.outputFiles.map((file) => [
-        '/' + path.basename(file.path, '.js') + '.ts',
-        file.text,
-      ]),
-    );
+    const { buildAssemblyWorkers } = await import('./ui/support/workers.mjs');
+    const workers = await buildAssemblyWorkers({ render: true, mesh: true });
     const bundle = await build({
       stdin: {
         contents: `import React from 'react'; import {createRoot} from 'react-dom/client';
-        import Preview from './components/PCBModelPreview';
-        import {modelCadFromProject} from './lib/model-cad';
-        import {panelLegend} from './lib/panel-labels';
-        import {pickModelRay} from './lib/model-picking';
-        import {Raycaster,Vector3} from 'three';
-        window.labelPicking={panelLegend,pickModelRay,Raycaster,Vector3};
+        import Preview from './components/assembly/PCBModelPreview';
+        import {modelCadFromProject} from './lib/assembly/cad/geometry';
         const root=createRoot(document.getElementById('root'));
         window.preview=(project,key,cad=modelCadFromProject(project))=>{window.project=project;window.modelCheckReport=null;root.render(<Preview key={key} board={project.pcb} schematic={project.schematic} modelCad={cad} onModelChecksChange={report=>window.modelCheckReport=report}/>)};`,
         resolveDir: process.cwd(),
@@ -300,18 +285,17 @@ try {
         content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
       });
       const { projectFromNativeFiles, serializeProject } =
-        await import('../server/project-format.mjs');
+        await import('../server/generated/project-format.mjs');
       const projects = JSON.parse(
         await readFile('resources/example-catalog/home-manifest.json', 'utf8'),
       );
       const catalog = [...projects.examples, ...projects.references];
-      assert.equal(catalog.length, 16);
-      assert.equal(new Set(catalog.map((entry) => entry.id)).size, 16);
+      assert.equal(catalog.length, 18);
+      assert.equal(new Set(catalog.map((entry) => entry.id)).size, catalog.length);
       await mkdir('test-results/reference-object', { recursive: true });
       const studioResults = [];
       for (const entry of catalog) {
-        const enclosedProject =
-          projects.examples.includes(entry) || entry.id === 'dc-electronic-load';
+        const enclosedProject = projects.examples.includes(entry);
         const project = projectFromNativeFiles(
           await nativeProject.readNativeProject(
             path.resolve(
@@ -338,12 +322,16 @@ try {
           assert.ok(detail, `${footprint.libraryId}: missing checked footprint detail`);
           const assigned = footprint.models ?? (linked.includes(footprint.id) ? [] : detail.models);
           const name = footprint.reference || footprint.libraryId;
+          const converter = ['lm5116-buck', 'adp1074-forward', 'lt8710-sepic'].includes(entry.id);
           const bare =
-            entry.id === 'llc-converter' &&
-            (/_DNP(?:_|$)|:(?:TestPoint_|SolderJumper-|dummy_net_line_)/.test(
-              footprint.libraryId,
-            ) ||
-              /^LOGO[1-7]$/.test(footprint.reference));
+            (converter &&
+              (/^(?:TP|MB|LOGO)\d+$/.test(name) ||
+                (entry.id === 'lt8710-sepic' && name === 'R1'))) ||
+            (entry.id === 'llc-converter' &&
+              (/_DNP(?:_|$)|:(?:TestPoint_|SolderJumper-|dummy_net_line_)/.test(
+                footprint.libraryId,
+              ) ||
+                /^LOGO[1-7]$/.test(footprint.reference)));
           if (bare) bareSites.push(footprint.id);
           assert.ok(
             assigned.length || bare || linked.includes(footprint.id),
@@ -369,6 +357,14 @@ try {
           assert.equal(expectedInstances.length, 176);
           assert.equal(bareSites.length, 28);
           assert.equal(bodies.length, 29);
+        } else if (['lm5116-buck', 'adp1074-forward', 'lt8710-sepic'].includes(entry.id)) {
+          const sepic = entry.id === 'lt8710-sepic';
+          assert.equal(linked.length, sepic ? 4 : 0);
+          assert.equal(
+            expectedInstances.length,
+            project.pcb.footprints.length - linked.length - bareSites.length,
+          );
+          assert.equal(bodies.length, sepic ? 26 : 22);
         } else if (enclosedProject && entry.id !== 'pfc-boost-stm32') {
           assert.equal(linked.length, 4);
           assert.equal(expectedInstances.length, project.pcb.footprints.length - linked.length);
@@ -376,7 +372,6 @@ try {
             'usb-c-buck-boost': 26,
             'bldc-inverter': 24,
             'battery-balancer': 24,
-            'dc-electronic-load': 22,
           };
           assert.equal(bodies.length, count[entry.id], entry.title);
         } else {
@@ -472,48 +467,11 @@ try {
           });
           return labels;
         });
-        assert.deepEqual(
-          printed,
-          bodies.filter((body) => body.labels).map(() => 2),
+        assert.ok(
+          bodies.every((body) => !body.labels),
           entry.title,
         );
-        if (entry.id === 'dc-electronic-load') {
-          assert.equal(printed.length, 1, entry.title + ' has one printed cover');
-          const cover = bodies.find((body) => body.labels);
-          const missed = await page.evaluate((cover) => {
-            const { panelLegend, pickModelRay, Raycaster, Vector3 } = window.labelPicking;
-            const panel = window.modelScene.getObjectByName('Terminal labels').parent;
-            panel.updateWorldMatrix(true, true);
-            const top = cover.size.z / 2;
-            const direction = new Vector3(0, 0, -1).transformDirection(panel.matrixWorld);
-            // Use each mark's centre and padded corners on the tessellated stock.
-            // Printing itself must never intercept a pick or bridge a cut.
-            const samples = [
-              [0, 0],
-              [-1, -1],
-              [1, -1],
-              [-1, 1],
-              [1, 1],
-            ];
-            return cover.labels.filter((label) => {
-              const { width, height } = panelLegend(label);
-              return samples.some(([dx, dy]) => {
-                const x = label.x + (dx * width) / 2;
-                const y = label.y + (dy * height) / 2;
-                const origin = panel.localToWorld(new Vector3(x, -y, top + 1));
-                const ray = new Raycaster(origin, direction);
-                const hit = pickModelRay(panel, ray, { cad: true, components: false }).cad;
-                return (
-                  hit?.id !== cover.id ||
-                  Math.hypot(hit.local.x - x, hit.local.y - y, hit.local.z - top) >= 0.001
-                );
-              });
-            });
-          }, cover);
-          assert.deepEqual(missed, [], entry.title + ' labels must sit entirely on the top face');
-        } else {
-          assert.deepEqual(printed, [], entry.title + ' has no panel print');
-        }
+        assert.deepEqual(printed, [], entry.title + ' has no panel print');
         if (enclosedProject) {
           await page.getByRole('button', { name: 'Top view', exact: true }).click();
           await page.locator('.pcb-model-canvas').screenshot({

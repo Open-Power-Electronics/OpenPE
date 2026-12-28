@@ -16,8 +16,9 @@ function standaloneTest(file) {
   return (
     !resourceTests.has(file) &&
     (file.endsWith('.serial.test.ts') ||
-      file === 'tests/emc-flyback-parasitics.test.ts' ||
-      /^tests\/(agent|layout|native|owned|pcb|project)-/.test(file))
+      file === 'tests/examples/emc-flyback-parasitics.test.ts' ||
+      file.startsWith('tests/owned-') ||
+      /^tests\/(?:agent|layout|native|pcb|project)\//.test(file))
   );
 }
 
@@ -90,10 +91,18 @@ async function readTimings(root) {
 }
 
 export async function discoverTests(root) {
-  return (await readdir(path.join(root, 'tests'), { withFileTypes: true }))
-    .filter((entry) => entry.isFile() && entry.name.endsWith('.test.ts'))
-    .map((entry) => `tests/${entry.name}`)
-    .sort();
+  const files = [];
+  async function visit(directory) {
+    for (const entry of await readdir(path.join(root, directory), { withFileTypes: true })) {
+      if (entry.name.startsWith('.') || entry.name === 'fixtures' || entry.name === 'node_modules')
+        continue;
+      const file = `${directory}/${entry.name}`;
+      if (entry.isFile() && entry.name.endsWith('.test.ts')) files.push(file);
+      else if (entry.isDirectory()) await visit(file);
+    }
+  }
+  await visit('tests');
+  return files.sort();
 }
 
 export async function planTests(args = [], root = process.cwd()) {
@@ -124,7 +133,7 @@ export async function planTests(args = [], root = process.cwd()) {
     const standalone = options.shard === '2/2';
     files = files.filter((file) => standaloneTest(file) === standalone);
   }
-  if (!files.length) throw new Error('No test files found in tests/*.test.ts.');
+  if (!files.length) throw new Error('No test files found under tests/.');
   files.sort((a, b) => (durations[b] ?? 0) - (durations[a] ?? 0) || a.localeCompare(b));
   const full =
     !options.shard &&

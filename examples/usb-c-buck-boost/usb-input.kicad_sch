@@ -7265,4 +7265,21 @@
     (at 102.87 205.74)
     (diameter 0)
     (color 0 0 0 0)
-    (uuid "2ada368f-02aa-539e-a1a2-0509bdaf86fc")))
+    (uuid "2ada368f-02aa-539e-a1a2-0509bdaf86fc"))
+  (text "02   /   USB-C INPUT"
+    (exclude_from_sim no)
+    (at 20.32 45.72 0)
+    (effects
+      (font
+        (size 2.8 2.8)
+        (bold yes))
+      (justify left))
+    (uuid "f6ef036b-90e5-5fba-ab83-5d6dd747c3a0"))
+  (text "LM5176   /   POWER + CONTROL"
+    (exclude_from_sim no)
+    (at 304.8 45.72 0)
+    (effects
+      (font
+        (size 1.8 1.8))
+      (justify right))
+    (uuid "c63a24b8-6827-555c-aa18-77ecef8f7e74")))

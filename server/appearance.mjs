@@ -5,7 +5,7 @@ import {
   defaultLayoutPreferences,
   validateAppearance,
   validateLayoutPreferences,
-} from './appearance-format.mjs';
+} from './generated/appearance-format.mjs';
 
 function registerPreference(app, atomicWrite, { route, file, label, defaults, validate }) {
   let saves = Promise.resolve();

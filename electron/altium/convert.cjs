@@ -17,7 +17,7 @@ async function convert(stem, documents) {
     );
   if (sheets.length > 31) throw new Error('Choose at most 31 sheets plus one board.');
   stats.sheets = sheets.length;
-  const native = await import('../../server/project-format.mjs');
+  const native = await import('../../server/generated/project-format.mjs');
   const ctx = {
     stem,
     stats,

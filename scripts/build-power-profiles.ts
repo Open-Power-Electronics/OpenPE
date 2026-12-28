@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { readProjectModelFile } from '../server/project-model-files.mjs';
+import { readProjectModelFile } from '../server/project/model-files.mjs';
 import { atomicWrite } from '../server/atomic-write.mjs';
 import models from '../resources/power-models-lock.json';
-import { projectFromNativeFiles, projectSchematicPages } from '../lib/kicad-project';
+import { projectFromNativeFiles, projectSchematicPages } from '../lib/kicad/project';
 import { spiceCircuitForPages } from '../plugins/spice-simulation/domain/spice';
 import {
   powerCircuit,
@@ -15,6 +15,8 @@ import {
 const { readNativeProject } = createRequire(import.meta.url)('../electron/native-project.cjs');
 const profiles: Record<string, PowerCircuitProfile> = {};
 for (const [stem, model] of Object.entries(models.projects)) {
+  // EMC Flyback has a dedicated compiler and pin signature generator.
+  if (stem === 'emc-flyback') continue;
   const entry = path.resolve('examples', stem, stem + '.kicad_pro');
   const project = projectFromNativeFiles(await readNativeProject(entry));
   assert.deepEqual(project.simulationModels, [model], stem);

@@ -1,11 +1,16 @@
 import type { AgentWorkspaceContext } from './agent-workspace-context';
-import type { LayoutAnnotationContext } from '../lib/agent-annotations';
-import { parseProject, projectSchematicPages, projectSchematicSymbols, type Project } from '../lib/project';
+import type { LayoutAnnotationContext } from '../lib/agent/annotations';
+import {
+  parseProject,
+  projectSchematicPages,
+  projectSchematicSymbols,
+  type Project,
+} from '../lib/project/model';
 import { pinPositions, type Circuit } from '../lib/circuit';
-import { projectNetGroups } from '../lib/project-net-groups';
-import { partFields, unitGraphics } from '../lib/library';
-import { child, children, val } from '../lib/sexpr';
-import { modelCadFromProject } from '../lib/model-cad';
+import { projectNetGroups } from '../lib/project/net-groups';
+import { partFields, unitGraphics } from '../lib/library/catalog';
+import { child, children, val } from '../lib/kicad/sexpr';
+import { modelCadFromProject } from '../lib/assembly/cad/geometry';
 import { projectDatasheetContext } from '../lib/example-datasheets';
 import { describePadPlacementRules } from '../lib/pad-placement-rules';
 

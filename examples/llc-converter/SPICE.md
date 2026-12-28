@@ -22,7 +22,7 @@ See the [T1 winding sheet](T1-WINDING.md) for the pin order, winding polarity an
 
 OpenPE compiles all schematic pages and the native simulation settings. The bench is excluded from manufacturing. Connectors are terminal anchors. Unused pins, unpopulated options and mechanical details have no internal conduction unless explicitly modelled. The control equivalents represent the stated operating case at nominal temperature. The waveforms do not establish manufacturer accuracy or safe operating limits.
 
-Edit source parameters and supported passive values in Properties. Duration and maximum step are in the SPICE dialog. Changes to required connections or model bindings can take the circuit outside its reviewed profile. The example uses these checked local files.
+Edit source parameters and supported passive values in Properties. Duration and maximum step are in the SPICE dialog. Changes to required connections or model bindings can take the circuit outside its reviewed profile. The project uses one verified local SPICE library.
 
 - [models/OpenPE_LLC.lib](models/OpenPE_LLC.lib) · SHA-256 `85902e71e0039f904194b6d172e976a92705d1d9c8551397fecf93ea03f463b9`
 

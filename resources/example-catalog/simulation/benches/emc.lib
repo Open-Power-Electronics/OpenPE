@@ -1,0 +1,23 @@
+* EMC Flyback control loop above and fitted power devices below (CC BY 4.0).
+* Approximate non-vendor models with the original parameters.
+* Chengmin Li and AI-PCB-layout contributors; CC BY 4.0.
+* Source: https://github.com/ChengminLi/AI-PCB-layout/tree/e1b9a64ac9ac306647fa30094932fb792d17e373/examples/emc-flyback-demo
+* License: https://creativecommons.org/licenses/by/4.0/
+.model EMC_IRF520N VDMOS(Vto=3.6 Kp=6 lambda=0.03 Rd=0.11 Rs=0.025 Rg=2.5 Cgdmax=600p Cgdmin=25p a=0.5 Cgs=300p Cjo=260p M=0.55 Vj=0.8 Is=2e-12 Rb=0.02 N=1.1 Tt=60n)
+.model EMC_ES2D D(Is=1e-9 N=1.8 Rs=0.05 Cjo=20p M=0.4 Tt=20n BV=200 Ibv=5u)
+.model EMC_SS510C D(Is=5e-5 N=1.1 Rs=0.02 Cjo=300p M=0.5 BV=100 Ibv=50u)
+
+* OpenPE indicator LEDs and bias regulator
+* OpenPE contributors. SPDX-License-Identifier: Apache-2.0
+* Nominal operating-point models. No surge, trip or thermal behaviour.
+.model EMC_RED D(Is=3e-18 N=1.95 Rs=15)
+.model EMC_GREEN D(Is=5e-22 N=1.95 Rs=15)
+.subckt EMC_BIAS vin out com
+Breg drive com V=min(12,max(0,V(vin,com)-1.9))
+Rout drive sense 0.3
+Vout sense out 0
+Fload vin com Vout 1
+Rq vin com 5.1k
+* Average bias draw of the behavioural PWM stage.
+Rbias out com 1.5k
+.ends EMC_BIAS

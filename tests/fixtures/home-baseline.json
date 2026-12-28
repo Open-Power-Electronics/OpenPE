@@ -1,22 +1,18 @@
 {
   "emc-flyback-demo": {
     "files": 30,
-    "contents": "9edc121f7115ca7088d3495b65f71d3c101b8f8399a69389df32e5e291c1a92c",
+    "contents": "8b835cb3c9c4ec39f3f826677d74e3bb06aeb7a47f6ae019369cb5c1ca569b16",
     "models": [
-      "models/EMC_flyback_control.lib",
-      "models/EMC_IRF520N.lib",
-      "models/EMC_ES2D.lib",
-      "models/EMC_SS510C.lib",
-      "models/EMC_board.lib"
+      "models/OpenPE_EMC.lib"
     ],
     "provenance": "eb62ef4f38f4c99aff0ef80fbcb372f01c8314a2067c9954cabc21ba3c0bee42",
-    "netlist": "07f02896b2d012bc7c5e5c090ab35b1ef05eb0e24ecc9a3b3e80a28eded9efcc",
-    "spice": "a85948045a7cdf3b1e00259edb1b70d3822a12f31eb620b043a7b44e40bb71a1",
+    "netlist": "646a97436aed896348ba6e51fc566b31b1469667063f53b22a3a29ad05d50dc8",
+    "spice": "afbd63954b25b738d253e37856fdeb3a9c03930c3a554e13bf59bf8efd4cefc4",
     "settings": "2ff1104eddb75573773f1312c068f739298da3aba0f4a3d3a88e2e790e408106"
   },
   "pfc-boost-stm32": {
     "files": 11,
-    "contents": "d2dfd094797af28bdbfcafc3750914824e26681cc6ba5cb1cea2c86c29a88c0a",
+    "contents": "a909b5cdaec586e31fb0453b76f665dc03cfae88c2084e1c6899b48e7b55edec",
     "models": [
       "models/OpenPE_PFC.lib"
     ],
@@ -25,8 +21,8 @@
     "settings": "f9e873752a6efb0fc1a3f4355b3ab94683873ee7d8959792a38d2f0795329bc8"
   },
   "usb-c-buck-boost": {
-    "files": 14,
-    "contents": "66f7697f86a5c94807995e0d8556c936722b429bb2a57f2d4926a5e4e6f9c71c",
+    "files": 16,
+    "contents": "170bcfbe55ea740c8a03796de3f3697d67d9572b3dede6f67bc4cefad6929a04",
     "models": [
       "models/OpenPE_USB.lib"
     ],
@@ -35,8 +31,8 @@
     "settings": "61b3281df46ca55d7866ea05da146b6b40790bbdf7012ce5404af667e92251ff"
   },
   "bldc-inverter": {
-    "files": 8,
-    "contents": "e44f543188cd3cefdd80334275febd311bd31e04b5351a7a8db99e671551200f",
+    "files": 10,
+    "contents": "e3ae0b6f0d53a3b8c96ca24d75510d0991b5aa028d659bbc79561fc5ffe15fd0",
     "models": [
       "models/OpenPE_BLDC.lib"
     ],
@@ -46,7 +42,7 @@
   },
   "battery-balancer": {
     "files": 31,
-    "contents": "ce7d2b404a2b459373c510af3ce4ccd8e745342c9ed63cfbe18ceeab4e9ffa54",
+    "contents": "6ca7cdf3d174c6661ddcd972ce6c15c4b7606f66b4fd2f0b91f9c0839bbff2d3",
     "models": [
       "models/OpenPE_BMS.lib"
     ],
@@ -56,13 +52,43 @@
   },
   "llc-converter": {
     "files": 116,
-    "contents": "9c45eb4b0a98facf69c561bd04d282bba44aa974b104b0dc152c9008801f2037",
+    "contents": "1f137d6f5878e82eceed986f92dc63df0906b9f4f7c276663f7565264a091285",
     "models": [
       "models/OpenPE_LLC.lib"
     ],
     "netlist": "af41b31b3a1fb7d2651fcde011000e6cfb101b4d2f95036c10c782340f22e2aa",
     "spice": "f3c90943ae664ba102b4f31da77530f42e67cc59e51262278950bebea915533d",
     "settings": "ff0fe9aeb175d38b84dd237008a107011a5715a3bc0c9be0afc517eacfebce17"
+  },
+  "lm5116-buck": {
+    "files": 23,
+    "contents": "6b495cde574cd584b5510b812478f26879809a81c6d428bd27874581f8b8d3a1",
+    "models": [
+      "models/OpenPE_BUCK.lib"
+    ],
+    "netlist": "0887f682041bb28f9100b0444be669feeead4633ace22178f894f7343f841549",
+    "spice": "14618393e005613a8ca8cbf7ef50c20168564af85bffc2e74bf535607e99dbc1",
+    "settings": "c8b440b1f449223a3156790a9d2f314757049a19703c9a55f985cee77961934b"
+  },
+  "adp1074-forward": {
+    "files": 27,
+    "contents": "38d724c1e893b544692c8305a6df5cfabbe9e415edb4773428d92d301b1ba1c3",
+    "models": [
+      "models/OpenPE_ACF.lib"
+    ],
+    "netlist": "6e9c212e0b358aa6e8b551e9e3172ebc50e22b5e1622619d6dc2e888ae212ca7",
+    "spice": "aa5e3a04fa7b6ecae10ed27733bb44251b3b33f91df88f9d099d4480f10bfc66",
+    "settings": "b9b3358f3ae1bcf104849977b445dcd82a4f7b1f8d61aa219245ddb7dd9adceb"
+  },
+  "lt8710-sepic": {
+    "files": 29,
+    "contents": "31e947537b167c462aea1f1a1c0822f8f648a33096971ca9ef3223d150dbda53",
+    "models": [
+      "models/OpenPE_SEPIC.lib"
+    ],
+    "netlist": "c2691c89feef67772d36d94014263df6b3d0d4c13596f244bf0034641fe115bd",
+    "spice": "bf43f0162c34b5ef421478e545976148c8f186fcc10f67ff3801061dc75377ac",
+    "settings": "c4a9e58d7720f364da854a4373dc828909b9fd4fc939d51acdfafbc9778f8a1b"
   },
   "reference-lm2596-to220-5-buck": {
     "files": 5,
@@ -162,11 +188,5 @@
     "netlist": "822dc35df84d762ab9f836cc8e42fd73a6f5cf07ab96d1faae02e50270efe0c0",
     "spice": "ea06c35f0d383ecbea45590d310768706f2e77bddd0e402d2f3b874e23f35c6b",
     "settings": "69d59eef9e951fbce62559c213dccb5146eb7fa425438b237fd754627d105120"
-  },
-  "dc-electronic-load": {
-    "files": 15,
-    "contents": "3f55cb2283bde2708656d2e9694022f3cc439437220bac962d8b3bd869683cd1",
-    "models": [],
-    "netlist": "993be4e640678c386d6bc1d61b1d5f807f79420054ad09e1532781ef747753b2"
   }
 }

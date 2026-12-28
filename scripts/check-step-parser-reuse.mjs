@@ -1,10 +1,10 @@
-import { resolveExampleModelRelative } from '../server/library-format.mjs';
+import { resolveExampleModelRelative } from '../server/generated/library-format.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
 import { Worker } from 'node:worker_threads';
-import { createLibraryService, createStepParserPool } from '../server/libraries.mjs';
+import { createLibraryService, createStepParserPool } from '../server/library/service.mjs';
 import { exampleModelBytes } from '../server/example-footprints.mjs';
 
 // Opt-in CPU check: compare every real pinned EMC mesh against a fresh parser.

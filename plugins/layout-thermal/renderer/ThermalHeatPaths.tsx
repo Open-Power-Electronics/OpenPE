@@ -1,8 +1,8 @@
 'use client';
 
-import { projectSchematicSymbols } from '@/lib/kicad-project';
+import { projectSchematicSymbols } from '@/lib/kicad/project';
 import { useMemo } from 'react';
-import type { Project } from '@/lib/project';
+import type { Project } from '@/lib/project/model';
 import {
   prepareThermalModel,
   type ThermalConfig,

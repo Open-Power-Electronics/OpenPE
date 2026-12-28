@@ -10433,4 +10433,21 @@
         (size 2.3 2.3)
         (bold yes))
       (justify left))
-    (uuid "2fccfa94-5300-59cd-a7b3-294a4ed2bcb7")))
+    (uuid "2fccfa94-5300-59cd-a7b3-294a4ed2bcb7"))
+  (text "04   /   BATTERY MONITOR"
+    (exclude_from_sim no)
+    (at 12.7 43.18 0)
+    (effects
+      (font
+        (size 2.8 2.8)
+        (bold yes))
+      (justify left))
+    (uuid "bdf91aec-9800-58a3-a1bf-f1fe419413d1"))
+  (text "BQ79616   /   16-CELL STACK"
+    (exclude_from_sim no)
+    (at 396.24 43.18 0)
+    (effects
+      (font
+        (size 1.8 1.8))
+      (justify right))
+    (uuid "96f4ebe1-af4b-5b27-ac04-eb45c232e373")))

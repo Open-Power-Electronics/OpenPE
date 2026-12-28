@@ -1,6 +1,6 @@
 import { uid } from '../lib/circuit';
-import { type BoardZone, type PCB } from '../lib/pcb';
-import { pcbCopperLayers, pcbCopperStacks } from '../lib/pcb-layer-stack';
+import { type BoardZone, type PCB } from '../lib/pcb/board';
+import { pcbCopperLayers, pcbCopperStacks } from '../lib/pcb/layer-stack';
 import {
   deletePCBSelection,
   assertPCBSelectionUnlocked,
@@ -13,17 +13,17 @@ import {
   rotatePCBSelection,
   setPCBTrackProperties,
   type PCBSelection,
-} from '../lib/pcb-layout';
-import { previewConstrainedPCBTrackDrag } from '../lib/pcb-track-drag';
-import { createPCBInteractiveDrag } from '../lib/pcb-interactive-drag';
-import { createPCBRouter } from '../lib/pcb-routing';
-import { createPCBViaValidator } from '../lib/pcb-via-routing';
-import { preparePCBRoute } from '../lib/pcb-route-edit';
-import { planCopperFill, solveCopperFill } from '../lib/pcb-polygons';
-import type { PCBFillRuleContext } from '../lib/pcb-clearance-sources';
+} from '../lib/pcb/layout';
+import { previewConstrainedPCBTrackDrag } from '../lib/pcb/routing/track-drag';
+import { createPCBInteractiveDrag } from '../lib/pcb/routing/interactive-drag';
+import { createPCBRouter } from '../lib/pcb/routing/router';
+import { createPCBViaValidator } from '../lib/pcb/routing/via-routing';
+import { preparePCBRoute } from '../lib/pcb/routing/route-edit';
+import { planCopperFill, solveCopperFill } from '../lib/pcb/fill/solve';
+import type { PCBFillRuleContext } from '../lib/pcb/clearance-sources';
 import { estimateFootprintContacts, readFootprintDrawing } from '../lib/footprint-drawing';
-import { componentStepBodiesSchema, componentStepBodyLimit } from '../lib/component-step';
-import { transformComponentModel } from '../lib/component-model-edit';
+import { componentStepBodiesSchema, componentStepBodyLimit } from '../lib/assembly/component-step';
+import { transformComponentModel } from '../lib/assembly/component-model-edit';
 import type { CoreDefinition } from './project-core';
 import propertySchemas from './layout-property-schemas.json';
 import {
@@ -32,16 +32,16 @@ import {
   setPCBPadProperties,
   setPCBTrackEndpoints,
   setPCBViaProperties,
-} from '../lib/pcb-properties';
+} from '../lib/pcb/properties';
 import {
   findPCBRectangle,
   resizePCBRectangle,
   setPCBRectangleWidth,
-} from '../lib/pcb-outline-resize';
-import { assertPCBLockedEdits, setPCBLocked } from '../lib/pcb-lock';
-import { preparePCBRegionFillet } from '../lib/pcb-region-fillet';
+} from '../lib/pcb/outline-resize';
+import { assertPCBLockedEdits, setPCBLocked } from '../lib/pcb/lock';
+import { preparePCBRegionFillet } from '../lib/pcb/region-fillet';
 import { layoutGridSpacingOptions } from '../lib/layout-grid';
-import { suggestPCBPlacement } from '../lib/pcb-placement-suggestion';
+import { suggestPCBPlacement } from '../lib/pcb/placement-suggestion';
 
 // Property inputs derive from the same shapes as the full document validator.
 // null explicitly clears an optional override; omission retains it.

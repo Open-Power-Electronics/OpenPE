@@ -425,6 +425,7 @@
   ],
   "text_variables": {
     "OPENPE_PROJECT_NAME": "BLDC Inverter",
+    "OPENPE_ASSEMBLY_MASK_COLOR": "#4D3D40",
     "OPENPE_SIMULATION_MODELS": "[\"models/OpenPE_BLDC.lib\"]",
     "OPENPE_COMPONENT_TAGS": "{\"version\":1,\"tags\":[{\"id\":\"bldc-inverter-1\",\"name\":\"Phase U\",\"color\":\"#ffac35\",\"componentIds\":[\"9a8e6986-94c9-5eef-af64-887bee5b070e\",\"36a16f9e-a2b3-5ea7-8f2f-876a89fffb68\",\"2da91769-f11b-5886-92e4-470d0f60fbe5\",\"aba94a23-4e1d-5a79-908a-43c81d91fd1c\",\"0c4140f0-788f-5ee9-b0b1-2cb7808a1a91\",\"866d0f45-c464-5abc-83ba-40c09c4179a5\"]},{\"id\":\"bldc-inverter-2\",\"name\":\"Phase V\",\"color\":\"#60a5fa\",\"componentIds\":[\"d0de704d-b885-5346-982e-d8194b223c4f\",\"f68fcc4e-372a-5189-9610-53b20f17a158\",\"abe227cc-9078-55fd-a68a-44e59cd7b22d\",\"91edf4a3-9afa-56ab-a6a6-0385ddc81859\",\"6ca04590-bf40-52c5-b6c9-ba09d6f6d9ba\",\"3418a3ef-3089-50e4-a198-c9ae01683a79\"]},{\"id\":\"bldc-inverter-3\",\"name\":\"Phase W\",\"color\":\"#34d399\",\"componentIds\":[\"764b73bf-85b5-56cd-bb90-cbfa26b1ab88\",\"8ec936d5-1bef-5073-abe5-70ead130ea27\",\"049edfd5-0f04-58bd-b077-db78b749c2f5\",\"ad7519a5-611c-5c45-bb66-488ee14731d5\",\"0d265015-c6f2-51a2-8021-502ecd7cbeb8\",\"eed945d1-8fbd-5294-9046-b53280232145\"]}]}"
   },

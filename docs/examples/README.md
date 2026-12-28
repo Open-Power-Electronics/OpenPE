@@ -1,0 +1,123 @@
+# Example projects
+
+[Documentation](../README.md)
+
+Choose a project from **Home → Examples**. Each guide below links to the original project, schematic, board and any matching Assembly, parts or simulation files.
+
+**On desktop, Save writes to the original example.** Use **Save as** before experimenting to keep a separate copy. With Git installed, opening prepares [local history](../projects/version-history.md#per-project-opening-and-concurrency) for that project. Browser development opens an editable [copy of the selected project](MAINTENANCE.md#thumbnail-and-project-data).
+
+[Catalog](#catalog) · [Open and save](#open-and-save-project-files) · [Testbench sheets](#sheets-and-testbenches) · [SPICE profiles and checks](TESTBENCHES.md) · [Enclosures](#enclosures) · [Parts](#catalog-parts-and-project-guides) · [Verification limits](#verification-limits) · [Maintenance](MAINTENANCE.md)
+
+## Catalog
+
+Home starts with nine featured projects. Select **Load more** for the nine controller references. The **File** menu separates **Examples** and **Reference circuits**. The tables follow the [Home catalog](../../resources/example-catalog/home-manifest.json) in that order.
+
+### Examples
+
+All nine featured projects include routed boards, [editable enclosures](#enclosures), [parts guides](#catalog-parts-and-project-guides) and [SPICE experiments](TESTBENCHES.md#power-hardware-transients) with local models.
+
+| Project guide | File stem | Main device or module package | What to inspect |
+| --- | --- | --- | --- |
+| [EMC Flyback](emc-flyback.md) | `emc-flyback` | SOIC-8 | Primary, secondary and clamp loops, gate drive and an editable U-channel |
+| [Boost PFC](pfc-boost-stm32.md) | `pfc-boost-stm32` | Two 1×20 sockets | Rectifier, inrush and boost switching on a non-isolated high-voltage board |
+| [USB-C Buck-Boost](usb-c-buck-boost.md) | `usb-c-buck-boost` | HTSSOP-28 | USB-C input and a four-switch supply operating in buck and boost |
+| [BLDC Inverter](bldc-inverter.md) | `bldc-inverter` | LQFP-32 | Three half bridges and a floating star load |
+| [Battery Balancer](battery-balancer.md) | `battery-balancer` | HTQFP-64 | Cell sensing, passive balancing and isolated communication |
+| [LLC Converter](llc-converter.md) | `llc-converter` | SOIC-8 | Precharge, resonant half bridge and synchronous rectification |
+| [Synchronous Buck](lm5116-buck.md) | `lm5116-buck` | HTSSOP-20 | LM5116 synchronous gates and reduced-load startup |
+| [Active-Clamp Forward](adp1074-forward.md) | `adp1074-forward` | LGA-24 | ADP1074 primary clamp and secondary current |
+| [Synchronous SEPIC](lt8710-sepic.md) | `lt8710-sepic` | TSSOP-20 | LT8710 coupled windings, Kelvin sensing and adjustment |
+
+### Reference circuits
+
+All nine reference circuits have [reviewed controller data](../components/datasheets.md#coverage) and [SPICE profiles](TESTBENCHES.md#home-profiles-and-verification-scope). Desktop installers omit TI libraries and vendor PDFs. Use **Choose SPICE model** to obtain a required library.
+
+Each controller guide gives the target range for the time-weighted mean over the final 20% of the run. Use the [output checks](TESTBENCHES.md#output-checks) to interpret ripple and drift.
+
+| Project guide | File stem | Main device or module package | What to inspect |
+| --- | --- | --- | --- |
+| [LM2596 Buck](lm2596-to220-5-buck.md) | `lm2596-to220-5-buck` | TO-220-5 | Adjustable feedback divider and a precharged output |
+| [TPS61046 Boost](tps61046-bga6-boost.md) | `tps61046-bga6-boost` | BGA-6 | Boost feedback test point and saved zone fills |
+| [LM2735 SEPIC](lm2735-msop8-sepic.md) | `lm2735-msop8-sepic` | MSOP-8 | Coupling capacitor and two inductor paths |
+| [LM25017 Fly-Buck](lm25017-wson8-flybuck.md) | `lm25017-wson8-flybuck` | WSON-8 | Two output rails with separate returns |
+| [LM5001 Boost](lm5001-soic8-boost.md) | `lm5001-soic8-boost` | SOIC-8 | Oscillator, compensation and enable networks |
+| [LM27761 Charge Pump](lm27761-wson8-pump.md) | `lm27761-wson8-pump` | WSON-8 | Flying capacitor and regulated negative output |
+| [LMR12010 Buck](lmr12010-sot236-buck.md) | `lmr12010-sot236-buck` | SOT-23-6 | Bootstrap network and separate enable terminals |
+| [LMR70503 Buck-Boost](lmr70503-bga8-buckboost.md) | `lmr70503-bga8-buckboost` | BGA-8 | Inverting stage with feedback referenced to VREF |
+| [LM2598 Buck](lm2598-to220-7-buck.md) | `lm2598-to220-7-buck` | TO-220-7 | FLAG pull-up, soft start and delay |
+
+## Open and save project files
+
+Follow a guide in the catalog or browse the [nine featured projects](../../examples/) and [nine reference circuits](../../examples/references/). Each project includes a `.kicad_pro` file, a matching root schematic and a board. Use **Source** to see the files in the project directory. [Project files and Source](../projects/README.md) explains what opens together and which files Save writes.
+
+Keep the project files, matching `.FCStd`, library tables and required `models/`, `footprints/` and `symbols/` assets together. [Save as](../projects/save.md#saving-a-native-project) carries the design and linked models. Consult the original folder for the accompanying testbench notes, fabrication documents and notices.
+
+### Local projects
+
+In a desktop checkout, place a project directory under `examples/`, then return to Home or focus the window. **Local projects** lists discovered designs outside the catalog. Discovery lists project files first, standalone schematics when there is no project file, and standalone boards when neither is present. Opening uses the same [project reader](../projects/README.md#project-files) as File Open.
+
+[Recent](../projects/home.md) tracks previously opened projects and pins independently. New profiles start without pins.
+
+## Sheets and testbenches
+
+Each featured root sheet shows the power path above the circuit. Numbered child sheets identify their circuit and controller family. Select a sheet in the tree to edit it. Frame outlines and headings have no electrical role.
+
+The nine featured boards use horizontal, vertical and 45° copper tracks. Curved board edges, pads, teardrops and zone contours keep their own geometry.
+
+The nine controller references show simulation sources and loads beside their
+connectors. The nine featured projects group those components in a dashed
+testbench on the first sheet or on a dedicated **Testbench** sheet.
+They connect through named nets and have no PCB footprint. Their native values
+and source parameters drive the transient experiment.
+[Real and Virtual](../schematic/README.md#real-and-virtual-sections) describe board participation independently of model support and SPICE membership.
+
+Open **SPICE** on any sheet to see model bindings and matching saved waveforms. Choose **Run** to compute a result. Use **Add waveform** for the probes in the project guide. See [SPICE](../plugins/spice-simulation.md) for storage options and model limits.
+
+## Editing and Agent access
+
+Use **Visualization → Tags** to compare the same components in Schematic, Layout and Assembly. A group can include alternate switching states or both sides of a transformer. [Highlighted paths](../layout/display.md#tag-connections) show connectivity. They do not measure current.
+
+The nine featured designs include editable component groups. The nine controller references start without tags. The converters omit **Default**. Opening preserves saved memberships and deletions. [Core](../schematic/nets.md#component-tags) governs new components and copies.
+
+Human and Agent edits share [Core validation and undo](../CORE.md), including Source and revision checks. Presentation, conversations and simulation results stay outside the design.
+
+## Enclosures
+
+Each featured project pairs a case finish with a [solder mask preview](../assembly/controls.md). The finish colors are independent of the stock materials.
+
+| Project | Enclosure and accents | PCB tint |
+| --- | --- | --- |
+| EMC Flyback | Graphite U-channel, silver hardware and staggered cover vents | Pine gray |
+| Boost PFC | Stone-white housing, black intake skirt and scalloped mounting flange | Blue graphite |
+| USB-C Buck-Boost | Porcelain shell with finger grooves, charcoal dial and waist | Dark teal |
+| BLDC Inverter | Black beveled housing and silver fin rails | Smoked burgundy |
+| Battery Balancer | Satin gray carrier with black harness bridges | Spruce gray |
+| LLC Converter | Graphite tower with light gray pan and inset collar | Violet gray |
+| Synchronous Buck | Black slotted walls, silver-gray supports and stepped lid vents | Steel blue |
+| Active-Clamp Forward | Light gray stepped tray, black supports and diagonal vents | Carbon |
+| Synchronous SEPIC | Basalt gray tray with off-white spacers and rear vents | Olive gray |
+
+Select a solid in **Assembly** to inspect its dimensions. The nine featured projects have clear, unprinted 3 mm PMMA covers. In **Top view**, choose the cover and use **Sketch** to edit the [cut profiles](../assembly/cad.md).
+
+The project guides describe enclosure geometry and mounting details. These are editable fit studies. Check cable clearance, fastener tolerances,
+insulation, thermal performance and protection against contact separately.
+
+## Catalog parts and project guides
+
+Each featured folder follows [EMC Flyback](../../examples/emc-flyback/). Open the `.kicad_pro` file and keep its schematics, board and matching `.FCStd` assembly together. The library tables point to `symbols/` and `footprints/`. Package STEP files and the electrical library share `models/`.
+
+| To find | Open |
+| --- | --- |
+| Part numbers by reference and selection notes | `SOURCING.csv` and `SOURCING.md` |
+| Simulation probes, assumptions and limits | `SPICE.md` |
+| Geometry sources and model checksums | `MODEL-SOURCES.md` and `manifest.json` |
+| Board supports and enclosure details | `MOUNTING-HARDWARE.md` |
+| Hardware provenance and terms | `NOTICE.txt`, `LICENSE.txt` and the accompanying library notices |
+
+The [catalog selections](MAINTENANCE.md#parts-and-attribution) include valued DNP options and off-board accessories. Check the listed exceptions for custom magnetics, unvalued positions and fixtures. Retain the hardware licenses and notices when redistributing a project.
+
+## Verification limits
+
+Read the design-specific warnings and verification limits in the project guide before using hardware. Some examples are intended solely for unpowered inspection.
+
+Check [ERC, DRC and ARC coverage](../rules/README.md) for each board. A clean result under the implemented rules or a completed simulation cannot establish safety or production readiness. See [example maintenance](MAINTENANCE.md) for source pins, conversion checks, preparation and packaging.

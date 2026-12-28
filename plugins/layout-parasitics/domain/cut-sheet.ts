@@ -7,7 +7,7 @@ import {
   makeBoundsIndex,
   polygonEdges,
   queryBoundsIndex,
-} from '../../../lib/pcb-collision';
+} from '../../../lib/pcb/collision';
 import {
   intersectPolygons,
   polygonArea,
@@ -15,7 +15,7 @@ import {
   subtractPolygons,
   unionCopperPolygons,
   type Polygon,
-} from '../../../lib/pcb-polygons';
+} from '../../../lib/pcb/polygons';
 
 type Spend = (amount?: number) => void;
 type Electrode = GeometryBounds & { polygon: Polygon; node: number; via: boolean };

@@ -1,16 +1,16 @@
-import type { BoardZone, PCB } from '@/lib/pcb';
-import { analyzePCBConnectivity } from '@/lib/pcb-connectivity';
+import type { BoardZone, PCB } from '@/lib/pcb/board';
+import { analyzePCBConnectivity } from '@/lib/pcb/connectivity';
 import {
   borrowFilledCopperPolygons,
   filledZonePolygons,
   worldZones,
   type Polygon,
-} from '@/lib/pcb-polygons';
+} from '@/lib/pcb/polygons';
 import {
   copperGeometryKey,
   exceedsCopperDisplayLimit,
   type CalculatedDisplay,
-} from '../pcbPresentationAnalysis';
+} from '../layout/pcb-presentation-analysis';
 import { triangulateDrawing } from './batch';
 
 /** Initial display reads the accepted board. A fill transaction computes

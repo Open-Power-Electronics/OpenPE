@@ -1,0 +1,289 @@
+{
+  "version": 1,
+  "models": {
+    "pfc-boost-stm32/1422514C_D31.1mm_P28.70mm.step": {
+      "file": "models/1422514C_D31.1mm_P28.70mm.step",
+      "sha256": "27988fbcaa8feac7199c052af5da11ffdf912938fbb6d9bb15d2ab9c5f785c5c",
+      "source": "sources/1422514C_D31.1mm_P28.70mm.geo",
+      "references": [
+        "L1"
+      ]
+    },
+    "pfc-boost-stm32/AC05_D7.5x18mm_P25.40mm.step": {
+      "file": "models/AC05_D7.5x18mm_P25.40mm.step",
+      "sha256": "f42c81506de1eea0767ccfeb126ca635dc787263aa92b49d68c231da264440aa",
+      "source": "sources/AC05_D7.5x18mm_P25.40mm.geo",
+      "references": [
+        "R1"
+      ]
+    },
+    "pfc-boost-stm32/CP_Radial_D18.0mm_P7.50mm.step": {
+      "file": "models/CP_Radial_D18.0mm_P7.50mm.step",
+      "sha256": "ae2d8bf5ddd7b73271c87f1ad63a3849077d694adcf3577672131e4ba0364c02",
+      "source": "KiCad · Capacitor_THT.3dshapes/CP_Radial_D18.0mm_P7.50mm.step",
+      "references": [
+        "C23",
+        "C24"
+      ]
+    },
+    "pfc-boost-stm32/C_1206_3216Metric.step": {
+      "file": "models/C_1206_3216Metric.step",
+      "sha256": "11e948c72c90e2b6322436b72745f40ff4e8ba0da64fb2a0df943dfa61e89c1a",
+      "source": "KiCad · Capacitor_SMD.3dshapes/C_1206_3216Metric.step",
+      "references": [
+        "C1",
+        "C2",
+        "C4",
+        "C5",
+        "C6",
+        "C7",
+        "C8",
+        "C20",
+        "C21",
+        "C26",
+        "C27",
+        "C28",
+        "C29",
+        "C31",
+        "C32",
+        "C33",
+        "C34"
+      ]
+    },
+    "pfc-boost-stm32/C_1812_4532Metric.step": {
+      "file": "models/C_1812_4532Metric.step",
+      "sha256": "be9e130425233dd580e42f23cf98ed84335b8e1671ef374a8d185999ab4c2d93",
+      "source": "KiCad · Capacitor_SMD.3dshapes/C_1812_4532Metric.step",
+      "references": [
+        "C3",
+        "C22"
+      ]
+    },
+    "pfc-boost-stm32/C_Rect_L18.0mm_W6.0mm_P15.00mm_FKS3_FKP3.step": {
+      "file": "models/C_Rect_L18.0mm_W6.0mm_P15.00mm_FKS3_FKP3.step",
+      "sha256": "c3dfafb0df7474e3cde5a66f974b1c4cc4327951ee5c79000e9c7b346a62b7fa",
+      "source": "KiCad · Capacitor_THT.3dshapes/C_Rect_L18.0mm_W6.0mm_P15.00mm_FKS3_FKP3.step",
+      "references": [
+        "C17",
+        "C19"
+      ]
+    },
+    "pfc-boost-stm32/Converter_ACDC_Hi-Link_HLK-PMxx.step": {
+      "file": "models/Converter_ACDC_Hi-Link_HLK-PMxx.step",
+      "sha256": "74ba39243368fcf3e8ce7a62a328fb0fb75c6dea6c6308ec9dc63a9794cc17c5",
+      "source": "KiCad · Converter_ACDC.3dshapes/Converter_ACDC_Hi-Link_HLK-PMxx.step",
+      "references": [
+        "PS1"
+      ]
+    },
+    "pfc-boost-stm32/DKX_F103_2x20_Inverted.step": {
+      "file": "models/DKX_F103_2x20_Inverted.step",
+      "sha256": "e32cfcfc13a0bb3564dc4a31c7c7ca2ff4fb9f636758d591551df2fe41b0a0b8",
+      "source": "sources/pfc-module-step.ts",
+      "references": [
+        "J5"
+      ]
+    },
+    "pfc-boost-stm32/D_SMA.step": {
+      "file": "models/D_SMA.step",
+      "sha256": "1cfddd4e3b1bf22b8fc6ee3258c2aade882ed7b85b528e23b9db42437775a1db",
+      "source": "KiCad · Diode_SMD.3dshapes/D_SMA.step",
+      "references": [
+        "D17",
+        "D18",
+        "D19"
+      ]
+    },
+    "pfc-boost-stm32/D_SOD-123.step": {
+      "file": "models/D_SOD-123.step",
+      "sha256": "b3dc4065573abc72e3d5b4cca0e908f72a24205a41b6284b1f75ccacbe99adf8",
+      "source": "KiCad · Diode_SMD.3dshapes/D_SOD-123.step",
+      "references": [
+        "D5",
+        "D6"
+      ]
+    },
+    "pfc-boost-stm32/Diode_Bridge_Vishay_GBU.step": {
+      "file": "models/Diode_Bridge_Vishay_GBU.step",
+      "sha256": "8031b8811f103efe801ea21c1e48def9cf6d14d909a4b82ba505562fec514beb",
+      "source": "KiCad · Diode_THT.3dshapes/Diode_Bridge_Vishay_GBU.step",
+      "references": [
+        "D16"
+      ]
+    },
+    "pfc-boost-stm32/ECWFA2J105J_26x11.1mm_P22.50mm.step": {
+      "file": "models/ECWFA2J105J_26x11.1mm_P22.50mm.step",
+      "sha256": "2d676cd18e69f2f79a5740e19ca8606cb886ef30642ad2888603722737d6bfc7",
+      "source": "sources/ECWFA2J105J_26x11.1mm_P22.50mm.geo",
+      "references": [
+        "C11",
+        "C12"
+      ]
+    },
+    "pfc-boost-stm32/JST_PH_B4B-PH-K_1x04_P2.00mm_Vertical.step": {
+      "file": "models/JST_PH_B4B-PH-K_1x04_P2.00mm_Vertical.step",
+      "sha256": "0703774983dd0bf32b5175315a63ebb9c9439b35cb491768770aaa13ded27934",
+      "source": "KiCad · Connector_JST.3dshapes/JST_PH_B4B-PH-K_1x04_P2.00mm_Vertical.step",
+      "references": [
+        "J14"
+      ]
+    },
+    "pfc-boost-stm32/JST_XH_B2B-XH-A_1x02_P2.50mm_Vertical.step": {
+      "file": "models/JST_XH_B2B-XH-A_1x02_P2.50mm_Vertical.step",
+      "sha256": "7287616fdad677e9b54cf5494f17efc4b3fb77be002659d73e215772393f20c6",
+      "source": "KiCad · Connector_JST.3dshapes/JST_XH_B2B-XH-A_1x02_P2.50mm_Vertical.step",
+      "references": [
+        "J11"
+      ]
+    },
+    "pfc-boost-stm32/JST_XH_B5B-XH-A_1x05_P2.50mm_Vertical.step": {
+      "file": "models/JST_XH_B5B-XH-A_1x05_P2.50mm_Vertical.step",
+      "sha256": "8af7ded5ecaefc019081b2092b15a5a7a5b727e110fed3328bc806903f5d1a63",
+      "source": "KiCad · Connector_JST.3dshapes/JST_XH_B5B-XH-A_1x05_P2.50mm_Vertical.step",
+      "references": [
+        "J2"
+      ]
+    },
+    "pfc-boost-stm32/PinSocket_1x20_P2.54mm_Vertical_SMD_Pin1Left.step": {
+      "file": "models/PinSocket_1x20_P2.54mm_Vertical_SMD_Pin1Left.step",
+      "sha256": "119cbc8c41574547709c438fd848341c385d87411dcd530d7df751722af9d407",
+      "source": "KiCad · Connector_PinSocket_2.54mm.3dshapes/PinSocket_1x20_P2.54mm_Vertical_SMD_Pin1Left.step",
+      "references": [
+        "J5",
+        "J7"
+      ]
+    },
+    "pfc-boost-stm32/R_1206_3216Metric.step": {
+      "file": "models/R_1206_3216Metric.step",
+      "sha256": "f5d1ea5c47935091292bd1c6c698e0df88d3d4bbf92bf66b4c97e49df5be9ebc",
+      "source": "KiCad · Resistor_SMD.3dshapes/R_1206_3216Metric.step",
+      "references": [
+        "R3",
+        "R4",
+        "R5",
+        "R6",
+        "R7",
+        "R8",
+        "R15",
+        "R16",
+        "R17",
+        "R19",
+        "R21",
+        "R23",
+        "R24",
+        "R25",
+        "R26",
+        "R27",
+        "R28",
+        "R29",
+        "R30",
+        "R31",
+        "R33",
+        "R34",
+        "R35",
+        "R36",
+        "R37",
+        "R38",
+        "R39",
+        "R40"
+      ]
+    },
+    "pfc-boost-stm32/R_2512_6332Metric.step": {
+      "file": "models/R_2512_6332Metric.step",
+      "sha256": "76b2052a3c120193de7cdc0af99157b6f375e9a4af7721e3e3d012968c877f27",
+      "source": "KiCad · Resistor_SMD.3dshapes/R_2512_6332Metric.step",
+      "references": [
+        "R2",
+        "R20",
+        "R22"
+      ]
+    },
+    "pfc-boost-stm32/SOIC-14_3.9x8.7mm_P1.27mm.step": {
+      "file": "models/SOIC-14_3.9x8.7mm_P1.27mm.step",
+      "sha256": "3b9a775da256c8afcc28dcddfbc2eb3f266107fe61ce8446d96f2c52b6f44a70",
+      "source": "KiCad · Package_SO.3dshapes/SOIC-14_3.9x8.7mm_P1.27mm.step",
+      "references": [
+        "U1",
+        "U5"
+      ]
+    },
+    "pfc-boost-stm32/SOIC-8_3.9x4.9mm_P1.27mm.step": {
+      "file": "models/SOIC-8_3.9x4.9mm_P1.27mm.step",
+      "sha256": "07f46cff378d30e6c27dfd5a03092c795323f86d91c71fc7e743f4f418dc553a",
+      "source": "KiCad · Package_SO.3dshapes/SOIC-8_3.9x4.9mm_P1.27mm.step",
+      "references": [
+        "U3"
+      ]
+    },
+    "pfc-boost-stm32/SOT-223.step": {
+      "file": "models/SOT-223.step",
+      "sha256": "77ad6dbacc493cb619c728f26d2ddcf461eb0feb6b977b47d01d51e67016f654",
+      "source": "KiCad · Package_TO_SOT_SMD.3dshapes/SOT-223.step",
+      "references": [
+        "U4",
+        "U7"
+      ]
+    },
+    "pfc-boost-stm32/SOT-23-5.step": {
+      "file": "models/SOT-23-5.step",
+      "sha256": "720a6eab0024069bbee68e7cb4c3ff1149468a34611225cdc852662c5d0ec2b7",
+      "source": "KiCad · Package_TO_SOT_SMD.3dshapes/SOT-23-5.step",
+      "references": [
+        "U2",
+        "U6"
+      ]
+    },
+    "pfc-boost-stm32/SOT-23-dd5d1711.step": {
+      "file": "models/SOT-23-dd5d1711.step",
+      "sha256": "dd5d1711204e1d8d26cd11490923bd84340820baa69538c385a4300ec2539bc0",
+      "source": "KiCad · Package_TO_SOT_SMD.3dshapes/SOT-23.step",
+      "references": [
+        "D1",
+        "D2",
+        "D3",
+        "Q4",
+        "Q5",
+        "Q6"
+      ]
+    },
+    "pfc-boost-stm32/Songle_SRD-12VDC-SL-C.step": {
+      "file": "models/Songle_SRD-12VDC-SL-C.step",
+      "sha256": "194002e82f93314c3ceff32b3df569a54951325da4071df99e1f338a4e79a03a",
+      "source": "sources/Songle_SRD-12VDC-SL-C.geo",
+      "references": [
+        "K1",
+        "K2"
+      ]
+    },
+    "pfc-boost-stm32/TO-220-2_Horizontal_TabUp.step": {
+      "file": "models/TO-220-2_Horizontal_TabUp.step",
+      "sha256": "46c91a102b1dba8767378713356fcf393df20debf4f1a36244a56cc707cda8bf",
+      "source": "KiCad · Package_TO_SOT_THT.3dshapes/TO-220-2_Horizontal_TabUp.step",
+      "references": [
+        "D15"
+      ]
+    },
+    "pfc-boost-stm32/TO-220-3_Horizontal_TabUp.step": {
+      "file": "models/TO-220-3_Horizontal_TabUp.step",
+      "sha256": "4a435749411e28a0dbc4255a99e7e63df52c28df2854333480305f366f001922",
+      "source": "KiCad · Package_TO_SOT_THT.3dshapes/TO-220-3_Horizontal_TabUp.step",
+      "references": [
+        "Q3"
+      ]
+    },
+    "pfc-boost-stm32/TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal.step": {
+      "file": "models/TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal.step",
+      "sha256": "2684469b03d2dd46f26862eb86eb283215344c311dd485db877e7139b5381497",
+      "source": "KiCad · TerminalBlock_Phoenix.3dshapes/TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal.step",
+      "references": [
+        "J1",
+        "J10"
+      ]
+    }
+  },
+  "spice": {
+    "id": "openpe-pfc",
+    "sha256": "876206ea5993d24dc9843d0e430ed46c05aa2e046e7b4d2c8406cfadcab7730c",
+    "file": "models/OpenPE_PFC.lib"
+  }
+}

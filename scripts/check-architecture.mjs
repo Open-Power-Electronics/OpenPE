@@ -11,7 +11,8 @@ const ts = createRequire(import.meta.url)('typescript');
 // IPC authorization, runtime globals or whether a capability has been registered.
 const browserAreas = ['api', 'context', 'core', 'lib', 'app', 'components'];
 const hostAreas = new Set(['server', 'electron']);
-const sourceAreas = [...browserAreas, ...hostAreas, 'plugins'];
+const toolingAreas = new Set(['scripts', 'tests']);
+const sourceAreas = [...browserAreas, ...hostAreas, 'plugins', 'public', ...toolingAreas];
 const areaOf = (file) => {
   if (!file.startsWith('plugins/')) return file.split('/')[0];
   if (file.includes('/host/') || /plugins\/runtime\/(?:host|sandbox-worker)\.mjs$/.test(file))
@@ -25,14 +26,14 @@ const declarationFile = /\.d\.[cm]?ts$/i;
 // Generated declarations describe the bounded runtime facades; they execute no
 // domain source. Keep these forwards explicit instead of allowing all host types.
 const hostDeclarationSources = new Map([
-  ['server/datasheet-format.d.mts', 'lib/example-datasheets.ts'],
-  ['server/project-format.d.mts', 'lib/project.ts'],
-  ['server/manufacturing-format.d.mts', 'lib/manufacturing-export.ts'],
+  ['server/generated/datasheet-format.d.mts', 'lib/example-datasheets.ts'],
+  ['server/generated/project-format.d.mts', 'lib/project/model.ts'],
+  ['server/generated/manufacturing-format.d.mts', 'lib/export/manufacturing.ts'],
   ['plugins/spice-simulation/host/spice-format.d.mts', 'plugins/spice-simulation/domain/spice.ts'],
   ['plugins/layout-thermal/host/thermal-format.d.mts', 'plugins/layout-thermal/domain/thermal.ts'],
   ['plugins/power-simulation/host/power-format.d.mts', 'plugins/power-simulation/domain/power.ts'],
-  ['server/model-cad-format.d.mts', 'lib/model-cad.ts'],
-  ['server/workspace-format.d.mts', 'lib/workspace-state.ts'],
+  ['server/generated/model-cad-format.d.mts', 'lib/assembly/cad/geometry.ts'],
+  ['server/generated/workspace-format.d.mts', 'lib/workspace-state.ts'],
 ]);
 const coreAdapters = new Set(['lib/library-capabilities.ts']);
 const presentationAdapters = new Set([
@@ -45,37 +46,90 @@ const presentationAdapters = new Set([
   'plugins/runtime/capabilities.ts',
   'plugins/runtime/client.ts',
   'lib/bridge.ts',
-  'lib/source-editor.ts',
   'lib/download.ts',
   'lib/drawing-export.ts',
-  'lib/annotation-screenshot.ts',
   // Browser-only SVG flush callbacks connect captures to their mounted camera;
   // they are presentation bindings, never a transitive Core/domain dependency.
   'lib/layout-camera-presentation.ts',
-  'lib/pcb-preview-cache.ts',
 ]);
 const permittedAreas = {
+  fixture: new Set([...browserAreas, ...toolingAreas, 'public']),
   api: new Set(['api']),
   context: new Set(['context', 'api', 'lib']),
   core: new Set(['core', 'api', 'lib']),
   lib: new Set(['lib', 'api']),
   app: new Set(browserAreas),
   components: new Set(browserAreas),
+  public: new Set(['public']),
   server: new Set(['server']),
   electron: new Set(['electron', 'server']),
 };
 const slash = (value) => value.replaceAll('\\', '/');
-const canonical = (value) => (process.platform === 'win32' ? value.toLowerCase() : value);
+const canonical = (value) => value.toLowerCase();
 const framework = (specifier) =>
   /^(?:react(?:-dom)?|next|lucide-react|three)(?:\/|$)/.test(specifier) ||
   /^(?:@codemirror|@lezer)\//.test(specifier);
 const platform = (specifier) =>
   specifier.startsWith('node:') || isBuiltin(specifier) || /^electron(?:\/|$)/.test(specifier);
 
+// Only inspect renderer inputs whose resolution base is known. Project data
+// interpolated into a template is never evaluated by the architecture check.
+function property(node, name) {
+  if (!node || !ts.isObjectLiteralExpression(node)) return;
+  return node.properties.find((p) => ts.isPropertyAssignment(p) && p.name.text === name)
+    ?.initializer;
+}
+
+function rendererEntry(name, options, parsed) {
+  if (name === 'buildRendererFixture')
+    return {
+      source: property(options, 'layoutEditor') ?? property(options, 'entry'),
+      loader: 'tsx',
+    };
+  if (name !== 'build') return;
+  const stdin = property(options, 'stdin');
+  if (property(stdin, 'resolveDir')?.getText(parsed) !== 'process.cwd()') return;
+  const platform = property(options, 'platform');
+  if (platform && (!ts.isStringLiteralLike(platform) || platform.text !== 'browser')) return;
+  const loader = property(stdin, 'loader');
+  if (loader && (!ts.isStringLiteralLike(loader) || !/^[jt]sx?$/.test(loader.text))) return;
+  return { source: property(stdin, 'contents'), loader: loader?.text ?? 'js' };
+}
+
 /** Parse syntax, including erased type dependencies, without matching comments or strings. */
 export function collectDependencies(source, file) {
+  const tooling = toolingAreas.has(areaOf(file));
   const parsed = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, false);
   const dependencies = [];
+  const fixtureErrors = [];
+  function addRenderer(entry, loader) {
+    if (!entry) return;
+    if (ts.isConditionalExpression(entry)) {
+      addRenderer(entry.whenTrue, loader);
+      addRenderer(entry.whenFalse, loader);
+      return;
+    }
+    const marker = '__openpeFixtureValue__';
+    let text;
+    if (ts.isStringLiteralLike(entry)) text = entry.text;
+    else if (ts.isTemplateExpression(entry))
+      text =
+        entry.head.text + entry.templateSpans.map((part) => marker + part.literal.text).join('');
+    else return;
+    const point = parsed.getLineAndCharacterOfPosition(entry.getStart(parsed));
+    const at = { line: point.line + 1, column: point.character + 1 };
+    const fixture = collectDependencies(text, 'renderer.' + loader);
+    for (const error of fixture.errors)
+      fixtureErrors.push({ ...at, message: 'Inline renderer: ' + error.message });
+    for (const dependency of fixture.dependencies) {
+      if (
+        !dependency.specifier ||
+        (ts.isTemplateExpression(entry) && dependency.specifier.includes(marker))
+      )
+        continue;
+      dependencies.push({ ...dependency, ...at, fixture: true });
+    }
+  }
   function add(node, argument, typeOnly, kind) {
     const point = parsed.getLineAndCharacterOfPosition(node.getStart(parsed));
     dependencies.push({
@@ -85,6 +139,41 @@ export function collectDependencies(source, file) {
       line: point.line + 1,
       column: point.character + 1,
     });
+  }
+  // TypeScript aliases and extension substitutions do not apply to
+  // literal file URLs or paths handed to a worker.
+  function importUrl(node) {
+    return (
+      node &&
+      ts.isPropertyAccessExpression(node) &&
+      node.name.text === 'url' &&
+      ts.isMetaProperty(node.expression) &&
+      node.expression.keywordToken === ts.SyntaxKind.ImportKeyword
+    );
+  }
+  function moduleUrl(entry) {
+    if (!ts.isNewExpression(entry)) return;
+    const [name, base] = entry.arguments ?? [];
+    const ctor = entry.expression;
+    if (ts.isIdentifier(ctor) && ctor.text === 'URL' && importUrl(base)) return name;
+  }
+  function workerEntry(entry) {
+    if (!entry) return;
+    if (ts.isStringLiteralLike(entry) && entry.text.startsWith('/')) return entry;
+    if (ts.isNewExpression(entry)) return moduleUrl(entry);
+    if (!ts.isCallExpression(entry)) return;
+    const [name, base] = entry.arguments;
+    const ctor = entry.expression;
+    if (
+      ts.isPropertyAccessExpression(ctor) &&
+      ctor.name.text === 'join' &&
+      ts.isIdentifier(ctor.expression) &&
+      ctor.expression.text === 'path' &&
+      entry.arguments.length === 2 &&
+      ts.isIdentifier(name) &&
+      name.text === '__dirname'
+    )
+      return base;
   }
   function visit(node) {
     if (ts.isImportDeclaration(node)) {
@@ -124,15 +213,47 @@ export function collectDependencies(source, file) {
         true,
         'import-type',
       );
+    } else if (ts.isNewExpression(node)) {
+      // Tooling also reads scripts directly, including JSX fixture entries.
+      // Its worker URLs are covered by the same literal file check.
+      if (tooling) {
+        const name = moduleUrl(node);
+        if (
+          name &&
+          ts.isStringLiteralLike(name) &&
+          /^\.{1,2}\//.test(name.text) &&
+          scriptFile.test(name.text)
+        )
+          add(node, name, false, 'url');
+      } else if (ts.isIdentifier(node.expression) && node.expression.text === 'Worker') {
+        add(node, workerEntry(node.arguments?.[0]), false, 'worker');
+      }
     } else if (ts.isCallExpression(node)) {
       const expression = node.expression;
-      const requireCall = ts.isIdentifier(expression) && expression.text === 'require';
+      const name = ts.isIdentifier(expression) && expression.text;
+      if (file.startsWith('scripts/')) {
+        const fixture = rendererEntry(name, node.arguments[0], parsed);
+        if (fixture) addRenderer(fixture.source, fixture.loader);
+      }
+      const requireCall =
+        name === 'require' ||
+        (tooling &&
+          ts.isCallExpression(expression) &&
+          ts.isIdentifier(expression.expression) &&
+          expression.expression.text === 'createRequire' &&
+          importUrl(expression.arguments[0]));
+      const tsImport = tooling && name === 'tsImport' && importUrl(node.arguments[1]);
       const moduleRequire =
         ts.isPropertyAccessExpression(expression) &&
         ts.isIdentifier(expression.expression) &&
         expression.expression.text === 'module' &&
         expression.name.text === 'require';
-      if (expression.kind === ts.SyntaxKind.ImportKeyword || requireCall || moduleRequire)
+      if (
+        expression.kind === ts.SyntaxKind.ImportKeyword ||
+        requireCall ||
+        moduleRequire ||
+        tsImport
+      )
         add(
           node,
           node.arguments[0],
@@ -145,14 +266,17 @@ export function collectDependencies(source, file) {
   visit(parsed);
   return {
     dependencies,
-    errors: parsed.parseDiagnostics.map((diagnostic) => ({
-      line: parsed.getLineAndCharacterOfPosition(diagnostic.start ?? 0).line + 1,
-      message: ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'),
-    })),
+    errors: [
+      ...fixtureErrors,
+      ...parsed.parseDiagnostics.map((diagnostic) => ({
+        line: parsed.getLineAndCharacterOfPosition(diagnostic.start ?? 0).line + 1,
+        message: ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'),
+      })),
+    ],
   };
 }
 
-async function listSources(directory) {
+async function listSources(directory, tooling) {
   let entries;
   try {
     entries = await readdir(directory, { withFileTypes: true });
@@ -162,9 +286,14 @@ async function listSources(directory) {
   }
   const files = [];
   for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
+    if (
+      tooling &&
+      (entry.isSymbolicLink() || entry.name.startsWith('.') || entry.name === 'node_modules')
+    )
+      continue;
     const target = path.join(directory, entry.name);
     if (entry.isSymbolicLink()) throw new Error(`Architecture sources cannot be links: ${target}`);
-    if (entry.isDirectory()) files.push(...(await listSources(target)));
+    if (entry.isDirectory()) files.push(...(await listSources(target, tooling)));
     else if (entry.isFile() && scriptFile.test(entry.name)) files.push(target);
   }
   return files;
@@ -194,18 +323,27 @@ export async function checkArchitecture(
         .join('\n'),
     );
   const filenames = (
-    await Promise.all(sourceAreas.map((area) => listSources(path.join(root, area))))
+    await Promise.all(
+      sourceAreas.map((area) => listSources(path.join(root, area), toolingAreas.has(area))),
+    )
   ).flat();
-  const sources = await Promise.all(filenames.map((filename) => readFile(filename, 'utf8')));
+  // Bound simultaneous opens even with all test and script files present.
   const modules = new Map();
-  filenames.forEach((filename, index) => {
-    const file = slash(path.relative(root, filename));
-    modules.set(canonical(file), {
-      file,
-      filename,
-      ...collectDependencies(sources[index], filename),
+  for (let at = 0; at < filenames.length; at += 128) {
+    const group = filenames.slice(at, at + 128);
+    const sources = await Promise.all(group.map((filename) => readFile(filename, 'utf8')));
+    group.forEach((filename, index) => {
+      const file = slash(path.relative(root, filename));
+      const previous = modules.get(canonical(file));
+      if (previous)
+        throw new Error(`Source file names differ only by case: ${file} and ${previous.file}`);
+      modules.set(canonical(file), {
+        file,
+        filename,
+        ...collectDependencies(sources[index], file),
+      });
     });
-  });
+  }
   const issues = [];
   const issueKeys = new Set();
   function report(module, dependency, code, message) {
@@ -222,12 +360,40 @@ export async function checkArchitecture(
       issues.push(issue);
     }
   }
-  const cache = ts.createModuleResolutionCache(root, canonical, options);
+  function resolveEntry(specifier, from) {
+    const shared = specifier.startsWith('/');
+    const file = path.posix.join(shared ? 'public' : path.posix.dirname(from), specifier);
+    if (shared && (specifier.startsWith('//') || !file.startsWith('public/'))) return;
+    if (declarationFile.test(file) || !modules.has(canonical(file))) return;
+    return { resolvedFileName: path.join(root, file) };
+  }
+  // Keep the requested spelling even when the checkout ignores case.
+  const aliases = Object.keys(options.paths ?? {}).map((alias) => alias.split('*')[0]);
+  const cache = ts.createModuleResolutionCache(root, (name) => name, options);
+  const fixtures = [];
+  const renderer = path.join(root, 'renderer.tsx');
   for (const module of modules.values()) {
     const area = areaOf(module.file);
+    const tooling = toolingAreas.has(area);
+    if (area === 'scripts') {
+      const entries = module.file.endsWith('.jsx')
+        ? module.dependencies
+        : module.dependencies.filter((edge) => edge.fixture);
+      if (entries.length) fixtures.push({ ...module, dependencies: entries });
+    }
     for (const error of module.errors) report(module, error, 'syntax', error.message);
     for (const dependency of module.dependencies) {
       const specifier = dependency.specifier;
+      const worker = dependency.kind === 'worker';
+      const direct = worker || dependency.kind === 'url';
+      const local =
+        specifier !== null &&
+        (specifier.startsWith('.') ||
+          specifier.startsWith('@/') ||
+          aliases.some((prefix) => specifier.startsWith(prefix)));
+      // Test and build programs may use any runtime layer, host APIs and
+      // computed inputs. Check the names of their literal local modules.
+      if (tooling && (specifier === null || (!direct && !local))) continue;
       if (specifier === null) {
         report(
           module,
@@ -244,30 +410,32 @@ export async function checkArchitecture(
           'platform',
           `${area} cannot import the Node/Electron module "${specifier}".`,
         );
-      if (framework(specifier) && (['core', 'api'].includes(area) || hostAreas.has(area)))
+      if (
+        framework(specifier) &&
+        (['core', 'api'].includes(area) ||
+          hostAreas.has(area) ||
+          (area === 'lib' && !presentationAdapters.has(module.file)))
+      )
         report(
           module,
           dependency,
           'framework',
           `${area} must remain independent of UI frameworks ("${specifier}").`,
         );
-      const resolution = ts.resolveModuleName(
-        specifier,
-        module.filename,
-        options,
-        ts.sys,
-        cache,
-      ).resolvedModule;
+      const resolution = direct
+        ? resolveEntry(specifier, dependency.fixture ? 'renderer.tsx' : module.file)
+        : ts.resolveModuleName(
+            specifier,
+            dependency.fixture ? renderer : module.filename,
+            options,
+            ts.sys,
+            cache,
+          ).resolvedModule;
       if (!resolution) {
-        const local =
-          specifier.startsWith('.') ||
-          specifier.startsWith('@/') ||
-          Object.keys(options.paths ?? {}).some((alias) =>
-            specifier.startsWith(alias.split('*')[0]),
-          );
         if (
-          local &&
-          (!path.extname(specifier) || scriptFile.test(specifier) || specifier.endsWith('.json'))
+          direct ||
+          (local &&
+            (!path.extname(specifier) || scriptFile.test(specifier) || specifier.endsWith('.json')))
         )
           report(
             module,
@@ -297,9 +465,28 @@ export async function checkArchitecture(
           );
       }
       dependency.module = modules.get(canonical(dependency.target));
+      if (dependency.module && dependency.module.file !== dependency.target)
+        report(
+          module,
+          dependency,
+          'path-case',
+          `Match the case of "${dependency.module.file}" in "${specifier}".`,
+        );
       // JSON, styles and images are data assets rather than source dependency layers.
-      if (!scriptFile.test(dependency.target)) continue;
+      if (tooling || !scriptFile.test(dependency.target)) continue;
       const targetArea = areaOf(dependency.target);
+      const rendererWorker = worker && (area === 'components' || area === 'app');
+      if (
+        rendererWorker &&
+        (targetArea === 'components' || targetArea === 'app') &&
+        !dependency.target.endsWith('.worker.ts')
+      )
+        report(
+          module,
+          dependency,
+          'worker-name',
+          'Renderer worker entries must end in .worker.ts.',
+        );
       const adapterCore = area === 'lib' && coreAdapters.has(module.file) && targetArea === 'core';
       const declarationForward =
         dependency.typeOnly && hostDeclarationSources.get(module.file) === dependency.target;
@@ -312,6 +499,7 @@ export async function checkArchitecture(
         ['plugins/catalog.mjs', 'plugins/runtime/manifest.mjs'].includes(dependency.target);
       if (
         !permittedAreas[area].has(targetArea) &&
+        !(rendererWorker && targetArea === 'public') &&
         !adapterCore &&
         !declarationForward &&
         !nativeWriter &&
@@ -328,15 +516,16 @@ export async function checkArchitecture(
 
   // A pure-looking helper must not smuggle renderer/host adapters into Core or Context.
   // Type-only edges are checked above but do not create runtime reachability.
-  for (const area of ['core', 'api', 'context']) {
-    const queue = [...modules.values()]
-      .filter((module) => module.file.startsWith(`${area}/`))
-      .map((module) => ({ module, chain: [module.file] }));
+  // A browser fixture can use a test helper only if its runtime stays in the browser.
+  for (const area of ['core', 'api', 'context', 'fixture']) {
+    const roots =
+      area === 'fixture' ? fixtures : [...modules.values()].filter((m) => areaOf(m.file) === area);
+    const queue = roots.map((module) => ({ module, chain: [module.file] }));
     const visited = new Set();
     for (let index = 0; index < queue.length; index++) {
       const { module, chain } = queue[index];
-      if (visited.has(module.file)) continue;
-      visited.add(module.file);
+      if (visited.has(module)) continue;
+      visited.add(module);
       for (const dependency of module.dependencies) {
         if (dependency.typeOnly || !dependency.specifier) continue;
         if (dependency.target && !scriptFile.test(dependency.target)) continue;

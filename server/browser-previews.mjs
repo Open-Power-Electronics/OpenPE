@@ -5,13 +5,13 @@ import { mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { createAssemblyArchive, createModelCadPreviewService } from './model-cad-kernel.mjs';
-import { createLibraryService, createStepParserPool } from './libraries.mjs';
-import { libraryAssetFailure } from './library-asset-error.mjs';
-import { registerLibraryDatasheetPreview } from './library-datasheets.mjs';
-import { isLibraryPriceRequest } from './library-prices.mjs';
-import { createWorkbenchPlugins, registerWorkbenchPlugins } from './workbench-plugins.mjs';
-import { MAX_PROJECT_REQUEST_BYTES, maxAssemblyBytes } from './project-format.mjs';
-import { importAssemblyArchive } from './freecad-reader.mjs';
+import { createLibraryService, createStepParserPool } from './library/service.mjs';
+import { libraryAssetFailure } from './library/asset-error.mjs';
+import { registerLibraryDatasheetPreview } from './library/datasheets.mjs';
+import { isLibraryPriceRequest } from './library/prices.mjs';
+import { createWorkbenchPlugins, registerWorkbenchPlugins } from './plugins/workbench.mjs';
+import { MAX_PROJECT_REQUEST_BYTES, maxAssemblyBytes } from './generated/project-format.mjs';
+import { importAssemblyArchive } from './assembly/freecad/reader.mjs';
 
 import {
   createPcbDesignGuidance,
@@ -20,7 +20,7 @@ import {
 import { registerSpice } from '../plugins/spice-simulation/host/spice.mjs';
 import { registerThermal } from '../plugins/layout-thermal/host/thermal.mjs';
 import { registerPowerSimulation } from '../plugins/power-simulation/host/power.mjs';
-import { createPluginService, registerPlugins } from './plugins.mjs';
+import { createPluginService, registerPlugins } from './plugins/providers.mjs';
 
 export { maxAssemblyBytes };
 

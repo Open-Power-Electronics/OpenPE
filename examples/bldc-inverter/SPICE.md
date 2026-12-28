@@ -20,7 +20,7 @@ The timer produces 20 kHz sinusoidal PWM with dead time. The gate drivers and bo
 
 OpenPE compiles all schematic pages and the native simulation settings. The bench is excluded from manufacturing. Connectors are terminal anchors. Unused pins, unpopulated options and mechanical details have no internal conduction unless explicitly modelled. The control equivalents represent the stated operating case at nominal temperature. The waveforms do not establish manufacturer accuracy or safe operating limits.
 
-Edit source parameters and supported passive values in Properties. Duration and maximum step are in the SPICE dialog. Changes to required connections or model bindings can take the circuit outside its reviewed profile. The example uses these checked local files.
+Edit source parameters and supported passive values in Properties. Duration and maximum step are in the SPICE dialog. Changes to required connections or model bindings can take the circuit outside its reviewed profile. The project uses one verified local SPICE library.
 
 - [models/OpenPE_BLDC.lib](models/OpenPE_BLDC.lib) · SHA-256 `d54cd05aee1d27e9c17c874be296d636a3127c390d6e9cc35174650544d78c18`
 

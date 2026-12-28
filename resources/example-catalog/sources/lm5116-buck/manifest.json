@@ -1,0 +1,51 @@
+{
+  "id": "lm5116-buck",
+  "repo": "https://github.com/harsh-hw-dev/120W-Synchronous-Buck-Converter-LM5116",
+  "revision": "7868f5db7ecdb23f1316e8248935ba2096134b6f",
+  "license": "MIT",
+  "source": "KICAD FILES/120W_BUCK",
+  "files": {
+    "120W_BUCK.kicad_pcb": "24e6916203027ea550dda9e75d3cb4f0e4b4838d1315975a9d76ccc75296d273",
+    "120W_BUCK.kicad_pro": "15ec4f4af684b915e47c98591c74bafe2fc27e4fd261ca560a4e2409ec40f79d",
+    "120W_BUCK.kicad_sch": "f9775d6bcf24ff3527bc20fb8aad84e7e726a0135e5e04b29cd249f4c60e212b",
+    "LICENSE": "12d1ddb525c50b7a1e7ed3cecae293cd634132cd48008201477385346d564caa"
+  },
+  "models": {
+    "Capacitor_SMD:C_0805_2012Metric_Pad1.18x1.45mm_HandSolder": {
+      "file": "Capacitor_SMD.3dshapes/C_0805_2012Metric.step",
+      "sha256": "9a669c1a2f1ea25b88b401acef6efeaa80a067bd7da9db6993de719a7fbe155c"
+    },
+    "Capacitor_SMD:CP_Elec_10x10": {
+      "file": "Capacitor_SMD.3dshapes/CP_Elec_10x10.step",
+      "sha256": "8af72237638a055d91e7b5db024aa87cce0ae52e62a77308a6489843773d9c38"
+    },
+    "Capacitor_SMD:C_1210_3225Metric_Pad1.33x2.70mm_HandSolder": {
+      "file": "Capacitor_SMD.3dshapes/C_1210_3225Metric.step",
+      "sha256": "f8510481c5044113cf49b0fa6dd54ddab9224508bd6808e1afab8ef0cefdefc9"
+    },
+    "LM5116MHX_NOPB:SOP65P640X110-21N": {
+      "file": "Package_SO.3dshapes/HTSSOP-20-1EP_4.4x6.5mm_P0.65mm_EP3.4x6.5mm_Mask2.75x3.43mm.step",
+      "sha256": "d7c1c9a2e77c7a228fe855e4787b886cdb05a99fc5d590cad5601779912c460a"
+    },
+    "Resistor_SMD:R_0805_2012Metric_Pad1.20x1.40mm_HandSolder": {
+      "file": "Resistor_SMD.3dshapes/R_0805_2012Metric.step",
+      "sha256": "ded342cdb394fb45395227beaaa75cc390613cf2581b29cd6d22c12abd6103b2"
+    },
+    "Resistor_SMD:R_2010_5025Metric_Pad1.40x2.65mm_HandSolder": {
+      "file": "Resistor_SMD.3dshapes/R_2010_5025Metric.step",
+      "sha256": "6f990878f55f2458c0263e55075c72360fd33db78dbf5aa5c5ba731c9bca560b"
+    },
+    "Capacitor_SMD:C_1812_4532Metric_Pad1.57x3.40mm_HandSolder": {
+      "file": "Capacitor_SMD.3dshapes/C_1812_4532Metric.step",
+      "sha256": "be9e130425233dd580e42f23cf98ed84335b8e1671ef374a8d185999ab4c2d93"
+    },
+    "Resistor_SMD:R_1206_3216Metric_Pad1.30x1.75mm_HandSolder": {
+      "file": "Resistor_SMD.3dshapes/R_1206_3216Metric.step",
+      "sha256": "f5d1ea5c47935091292bd1c6c698e0df88d3d4bbf92bf66b4c97e49df5be9ebc"
+    },
+    "Resistor_SMD:R_0603_1608Metric_Pad0.98x0.95mm_HandSolder": {
+      "file": "Resistor_SMD.3dshapes/R_0603_1608Metric.step",
+      "sha256": "1875571c326d0d9e96f36b4efeb8094068ef7619f0a449c781caf0b49c2e5861"
+    }
+  }
+}

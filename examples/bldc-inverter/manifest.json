@@ -1,0 +1,247 @@
+{
+  "version": 1,
+  "models": {
+    "bldc-inverter/CP_Elec_8x10.5.step": {
+      "file": "models/CP_Elec_8x10.5.step",
+      "sha256": "ae35c4f1043bc64d44be9822563a47867ce2b6bed1663a1144d81c9b58368562",
+      "source": "KiCad · Capacitor_SMD.3dshapes/CP_Elec_8x10.5.step",
+      "references": [
+        "C1",
+        "C2"
+      ]
+    },
+    "bldc-inverter/C_0603_1608Metric.step": {
+      "file": "models/C_0603_1608Metric.step",
+      "sha256": "4857b3dc717675bf1fb22edda622ac3b3ae03cf44d81eefaf3fa3ba3a86d84c1",
+      "source": "KiCad · Capacitor_SMD.3dshapes/C_0603_1608Metric.step",
+      "references": [
+        "C4",
+        "C7",
+        "C8",
+        "C9",
+        "C10",
+        "C11",
+        "C12",
+        "C14",
+        "C15",
+        "C16",
+        "C17",
+        "C18",
+        "C20",
+        "C21",
+        "C22",
+        "C23",
+        "C25",
+        "C26",
+        "C27",
+        "C28",
+        "C30",
+        "C31",
+        "C32",
+        "C33",
+        "C34"
+      ]
+    },
+    "bldc-inverter/C_0805_2012Metric.step": {
+      "file": "models/C_0805_2012Metric.step",
+      "sha256": "9a669c1a2f1ea25b88b401acef6efeaa80a067bd7da9db6993de719a7fbe155c",
+      "source": "KiCad · Capacitor_SMD.3dshapes/C_0805_2012Metric.step",
+      "references": [
+        "C3",
+        "C5",
+        "C6",
+        "C13",
+        "C19",
+        "C24",
+        "C29"
+      ]
+    },
+    "bldc-inverter/Crystal_SMD_3225-4Pin_3.2x2.5mm.step": {
+      "file": "models/Crystal_SMD_3225-4Pin_3.2x2.5mm.step",
+      "sha256": "d2a89df82ee5f0f56ef23ee59c8161b8d4e92af2b21959d72778316dde3f9f22",
+      "source": "KiCad · Crystal.3dshapes/Crystal_SMD_3225-4Pin_3.2x2.5mm.step",
+      "references": [
+        "Y1"
+      ]
+    },
+    "bldc-inverter/D_SMA.step": {
+      "file": "models/D_SMA.step",
+      "sha256": "1cfddd4e3b1bf22b8fc6ee3258c2aade882ed7b85b528e23b9db42437775a1db",
+      "source": "KiCad · Diode_SMD.3dshapes/D_SMA.step",
+      "references": [
+        "D1"
+      ]
+    },
+    "bldc-inverter/D_SOD-123.step": {
+      "file": "models/D_SOD-123.step",
+      "sha256": "b3dc4065573abc72e3d5b4cca0e908f72a24205a41b6284b1f75ccacbe99adf8",
+      "source": "KiCad · Diode_SMD.3dshapes/D_SOD-123.step",
+      "references": [
+        "D2",
+        "D3",
+        "D4"
+      ]
+    },
+    "bldc-inverter/JST_GH_SM03B-GHS-TB_1x03-1MP_P1.25mm_Horizontal.step": {
+      "file": "models/JST_GH_SM03B-GHS-TB_1x03-1MP_P1.25mm_Horizontal.step",
+      "sha256": "c02685bf34438acc08c7d8a43f3da26bb5c288e7078b4632446b5be81f15feaf",
+      "source": "KiCad · Connector_JST.3dshapes/JST_GH_SM03B-GHS-TB_1x03-1MP_P1.25mm_Horizontal.step",
+      "references": [
+        "J4",
+        "J5"
+      ]
+    },
+    "bldc-inverter/LED_0603_1608Metric.step": {
+      "file": "models/LED_0603_1608Metric.step",
+      "sha256": "98343205ec260ec165026ba2d44329a23096779ac36c553ea84aa7b370242e6d",
+      "source": "KiCad · LED_SMD.3dshapes/LED_0603_1608Metric.step",
+      "references": [
+        "D5",
+        "D6",
+        "D7"
+      ]
+    },
+    "bldc-inverter/LQFP-32_7x7mm_P0.8mm.step": {
+      "file": "models/LQFP-32_7x7mm_P0.8mm.step",
+      "sha256": "be0e412f1c66fee70039b0e109e0cc7c823161dda97593718afa97569bc61ce3",
+      "source": "KiCad · Package_QFP.3dshapes/LQFP-32_7x7mm_P0.8mm.step",
+      "references": [
+        "U3"
+      ]
+    },
+    "bldc-inverter/L_0603_1608Metric.step": {
+      "file": "models/L_0603_1608Metric.step",
+      "sha256": "b0136ad7160588d2f5dac8c85da84a35646db656b5bc54bbb873b6b548eedbb3",
+      "source": "KiCad · Inductor_SMD.3dshapes/L_0603_1608Metric.step",
+      "references": [
+        "FB1"
+      ]
+    },
+    "bldc-inverter/L_Changjiang_FNR4030S.step": {
+      "file": "models/L_Changjiang_FNR4030S.step",
+      "sha256": "ecbb54182b8db8c46bef1197bd250a4f1fd78c00b7597348a47d8af567b55a42",
+      "source": "KiCad · Inductor_SMD.3dshapes/L_Changjiang_FNR4030S.step",
+      "references": [
+        "L1"
+      ]
+    },
+    "bldc-inverter/PinHeader_2x05_P1.27mm_Vertical_SMD.step": {
+      "file": "models/PinHeader_2x05_P1.27mm_Vertical_SMD.step",
+      "sha256": "d287b971aeda48cb67beb9ed000c622650132162ad000815a77524fb92021e0a",
+      "source": "KiCad · Connector_PinHeader_1.27mm.3dshapes/PinHeader_2x05_P1.27mm_Vertical_SMD.step",
+      "references": [
+        "J2"
+      ]
+    },
+    "bldc-inverter/R_0603_1608Metric.step": {
+      "file": "models/R_0603_1608Metric.step",
+      "sha256": "1875571c326d0d9e96f36b4efeb8094068ef7619f0a449c781caf0b49c2e5861",
+      "source": "KiCad · Resistor_SMD.3dshapes/R_0603_1608Metric.step",
+      "references": [
+        "R1",
+        "R2",
+        "R4",
+        "R5",
+        "R7",
+        "R8",
+        "R10",
+        "R11",
+        "R12",
+        "R13",
+        "R14",
+        "R15",
+        "R16",
+        "R17",
+        "R18",
+        "TH1"
+      ]
+    },
+    "bldc-inverter/R_2512_6332Metric.step": {
+      "file": "models/R_2512_6332Metric.step",
+      "sha256": "76b2052a3c120193de7cdc0af99157b6f375e9a4af7721e3e3d012968c877f27",
+      "source": "KiCad · Resistor_SMD.3dshapes/R_2512_6332Metric.step",
+      "references": [
+        "R3",
+        "R6",
+        "R9"
+      ]
+    },
+    "bldc-inverter/SO-8_3.9x4.9mm_P1.27mm.step": {
+      "file": "models/SO-8_3.9x4.9mm_P1.27mm.step",
+      "sha256": "3a43c30f85df84a46f7a811d70f537f4954705952036b0e4529a19de2e15a1f2",
+      "source": "KiCad · Package_SO.3dshapes/SO-8_3.9x4.9mm_P1.27mm.step",
+      "references": [
+        "U7"
+      ]
+    },
+    "bldc-inverter/SOIC-8_3.9x4.9mm_P1.27mm.step": {
+      "file": "models/SOIC-8_3.9x4.9mm_P1.27mm.step",
+      "sha256": "07f46cff378d30e6c27dfd5a03092c795323f86d91c71fc7e743f4f418dc553a",
+      "source": "KiCad · Package_SO.3dshapes/SOIC-8_3.9x4.9mm_P1.27mm.step",
+      "references": [
+        "U4",
+        "U5",
+        "U6",
+        "U8"
+      ]
+    },
+    "bldc-inverter/SOT-89-3.step": {
+      "file": "models/SOT-89-3.step",
+      "sha256": "844c0bb504d0c383535d9845c6376fe7a4053241a2ede8d8ef694df3fcfc37c8",
+      "source": "KiCad · k/design/EMC_Demo.3dshapes/SOT-89-3.step",
+      "references": [
+        "U2"
+      ]
+    },
+    "bldc-inverter/SW_SPDT_PCM12.step": {
+      "file": "models/SW_SPDT_PCM12.step",
+      "sha256": "a10ea113b1599b80249c9f289ca60875d1442ab8e7b62a025b047afe6e77cf92",
+      "source": "KiCad · Button_Switch_SMD.3dshapes/SW_SPDT_PCM12.step",
+      "references": [
+        "SW1"
+      ]
+    },
+    "bldc-inverter/TDSON-8-1.step": {
+      "file": "models/TDSON-8-1.step",
+      "sha256": "5a963e380dc0ff0eec7e2ba3f7e348613ee7c8d464841726d7b5dfbac6af3411",
+      "source": "KiCad · Package_TO_SOT_SMD.3dshapes/TDSON-8-1.step",
+      "references": [
+        "Q1",
+        "Q2",
+        "Q3",
+        "Q4",
+        "Q5",
+        "Q6"
+      ]
+    },
+    "bldc-inverter/TSOT-23-6.step": {
+      "file": "models/TSOT-23-6.step",
+      "sha256": "1007b8f67a3e81e2c5182bfd1fd27afe4d8d3710e0bfa1a14b8a91db8b595eb5",
+      "source": "KiCad · Package_TO_SOT_SMD.3dshapes/TSOT-23-6.step",
+      "references": [
+        "U1"
+      ]
+    },
+    "bldc-inverter/maixu_mx126_5.0_02p.step": {
+      "file": "models/maixu_mx126_5.0_02p.step",
+      "sha256": "47cab74725e65c882158b8c4bc57492305533fc0979f75e2def788f80802487f",
+      "source": "sources/maixu_mx126_5.0_02p.geo",
+      "references": [
+        "J1"
+      ]
+    },
+    "bldc-inverter/maixu_mx126_5.0_03p.step": {
+      "file": "models/maixu_mx126_5.0_03p.step",
+      "sha256": "dff017a42ebe15c439e6f7913be393227adb0acea83503aa1b36b1c0a41c028e",
+      "source": "sources/maixu_mx126_5.0_03p.geo",
+      "references": [
+        "J3"
+      ]
+    }
+  },
+  "spice": {
+    "id": "openpe-bldc",
+    "sha256": "d54cd05aee1d27e9c17c874be296d636a3127c390d6e9cc35174650544d78c18",
+    "file": "models/OpenPE_BLDC.lib"
+  }
+}

@@ -1,18 +1,18 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { parseTestArguments, planTests } from '../scripts/test.mjs';
+import { discoverTests, parseTestArguments, planTests } from '../scripts/test.mjs';
+import { createCheckOutput, createTestOutput } from '../scripts/test-support/output.mjs';
 
 const runner = path.resolve('scripts/test.mjs');
 const timingFile = '.openpe/test-timings-v1.json';
 const passing = "import test from 'node:test'; test('passes', () => {});";
 
 async function fixture(t: TestContext, files: Record<string, string>) {
-  const parent = path.resolve('test-results');
-  await mkdir(parent, { recursive: true });
+  const parent = path.resolve(await createTestOutput('test-results'));
   const root = await mkdtemp(path.join(parent, 'test-runner-'));
   t.after(async () => {
     assert.equal(path.dirname(root), parent);
@@ -47,6 +47,34 @@ async function execute(root: string, args: string[] = [], script = runner) {
   );
 }
 
+test('check outputs separate suites and reject invalid or linked destinations', async (t) => {
+  const root = await fixture(t, { 'other/marker': '', 'test-results/benchmarks/busy': '' });
+  const ui = new URL('../scripts/ui/assembly/render-hmr.mjs', import.meta.url);
+  const benchmark = new URL('../scripts/benchmarks/startup.mjs', import.meta.url);
+  const shared = new URL('../scripts/ui/support/layout-canvas.mjs', import.meta.url);
+  const target = path.join(root, 'test-results/benchmarks/startup');
+  assert.deepEqual(
+    await Promise.all([createCheckOutput(benchmark, root), createCheckOutput(benchmark, root)]),
+    [target, target],
+  );
+  assert.ok((await lstat(target)).isDirectory());
+  await assert.rejects(createCheckOutput(shared, root), /entry point/);
+  await assert.rejects(createTestOutput('test-results/../other', root));
+  await assert.rejects(createTestOutput('test-results/benchmarks/busy', root), /unlinked/);
+  const link = path.join(root, 'test-results/ui');
+  await symlink(path.join(root, 'other'), link, process.platform === 'win32' ? 'junction' : 'dir');
+  try {
+    await assert.rejects(createCheckOutput(ui, root), /unlinked/);
+    await assert.rejects(lstat(path.join(root, 'other/assembly')), { code: 'ENOENT' });
+  } finally {
+    await unlink(link);
+  }
+  assert.equal(
+    await createCheckOutput(ui, root),
+    path.join(root, 'test-results/ui/assembly/render-hmr'),
+  );
+});
+
 test('test arguments bound default concurrency and reject unsupported or invalid options', () => {
   assert.equal(parseTestArguments([], 32).concurrency, 16);
   assert.equal(parseTestArguments([], 16).concurrency, 15);
@@ -77,19 +105,19 @@ test('test arguments bound default concurrency and reject unsupported or invalid
 test('CI shards cover every file once even with different timing caches', async (t) => {
   const root = await fixture(t, {
     'tests/a.test.ts': passing,
-    'tests/pcb-layout.test.ts': passing,
-    'tests/pcb-track-chain-drag.test.ts': passing,
+    'tests/pcb/layout.test.ts': passing,
+    'tests/pcb/track-chain-drag.test.ts': passing,
     'tests/search.serial.test.ts': passing,
-    [timingFile]: JSON.stringify({ version: 1, durations: { 'tests/pcb-layout.test.ts': 900 } }),
+    [timingFile]: JSON.stringify({ version: 1, durations: { 'tests/pcb/layout.test.ts': 900 } }),
   });
   const first = await planTests(['--test-shard=1/2'], root);
   await rm(path.join(root, timingFile));
   const second = await planTests(['--test-shard=2/2'], root);
   assert.equal(first.full, false);
   assert.equal(second.full, false);
-  assert.deepEqual(first.files, ['tests/pcb-layout.test.ts', 'tests/a.test.ts']);
+  assert.deepEqual(first.files, ['tests/pcb/layout.test.ts', 'tests/a.test.ts']);
   assert.deepEqual(second.files, [
-    'tests/pcb-track-chain-drag.test.ts',
+    'tests/pcb/track-chain-drag.test.ts',
     'tests/search.serial.test.ts',
   ]);
   assert.deepEqual(
@@ -149,6 +177,35 @@ test('timings change scheduling while discovery includes new files and exact/glo
   }
   await rm(path.join(root, timingFile));
   assert.equal((await planTests([], root)).files.length, 3);
+});
+
+test('area suites keep independent paths and never run fixtures, hidden files or links', async (t) => {
+  const blocked = 'throw new Error("not a suite");';
+  const files = ['tests/assembly/mesh.test.ts', 'tests/cad/mesh.test.ts'];
+  const root = await fixture(t, {
+    [files[0]]: passing,
+    [files[1]]: passing,
+    'tests/fixtures/design/blocked.test.ts': blocked,
+    'tests/assembly/.cache/blocked.test.ts': blocked,
+    'tests/.local.test.ts': blocked,
+    'tests/node_modules/dependency/blocked.test.ts': blocked,
+    'other/blocked.test.ts': blocked,
+  });
+  const link = path.join(root, 'tests', 'other');
+  await symlink(path.join(root, 'other'), link, process.platform === 'win32' ? 'junction' : 'dir');
+  try {
+    assert.deepEqual(await discoverTests(root), files);
+    const plan = await planTests(['tests/**/*.test.ts', files[0]], root);
+    assert.deepEqual(plan.files, files);
+    assert.equal(plan.full, false);
+    assert.deepEqual((await planTests(['tests\\cad\\*.test.ts'], root)).files, [files[1]]);
+    const result = await execute(root);
+    assert.equal(result.code, 0, result.stdout + result.stderr);
+    const cache = JSON.parse(await readFile(path.join(root, timingFile), 'utf8'));
+    assert.deepEqual(Object.keys(cache.durations).sort(), files);
+  } finally {
+    await unlink(link);
+  }
 });
 
 test('CLI runs TypeScript files in isolated processes, follows timing order and publishes full durations', async (t) => {

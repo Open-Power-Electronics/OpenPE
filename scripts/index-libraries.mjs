@@ -1,6 +1,6 @@
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { createLibraryService } from '../server/libraries.mjs';
+import { createLibraryService } from '../server/library/service.mjs';
 const root = path.resolve('resources/kicad/10.0.0');
 const libraries = createLibraryService({ root, dataDir: path.resolve('.openpe/library-build') });
 try {

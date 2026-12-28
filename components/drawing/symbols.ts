@@ -1,11 +1,14 @@
 import type { Part, Point } from '@/lib/circuit';
-import { unitGraphics } from '@/lib/library';
-import { pcbArc } from '@/lib/pcb-geometry';
-import { child, children, num, val, type SExpr } from '@/lib/sexpr';
-import { symbolPointOnSheet } from '@/lib/symbol-bounds';
-import { symbolRole, symbolRoles } from '@/lib/symbol-role';
-import { schematicStrokeDasharray, schematicSymbolStrokeWidth } from '../schematic-stroke';
-import { schematicSelectionTone } from '../SchematicSelectionPaint';
+import { unitGraphics } from '@/lib/library/catalog';
+import { pcbArc } from '@/lib/pcb/geometry';
+import { child, children, num, val, type SExpr } from '@/lib/kicad/sexpr';
+import { symbolPointOnSheet } from '@/lib/schematic/symbol-bounds';
+import { symbolRole, symbolRoles } from '@/lib/schematic/symbol-role';
+import {
+  schematicStrokeDasharray,
+  schematicSymbolStrokeWidth,
+} from '../schematic/schematic-stroke';
+import { schematicSelectionTone } from '../schematic/SchematicSelectionPaint';
 import type { DrawingBatch } from './batch';
 import { drawingArcFits, fade } from './geometry';
 

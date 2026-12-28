@@ -4,8 +4,8 @@ import {
   pointSegmentDistance,
   polygonEdges,
   segmentDistance,
-} from '../../../lib/pcb-collision';
-import type { Polygon } from '../../../lib/pcb-polygons';
+} from '../../../lib/pcb/collision';
+import type { Polygon } from '../../../lib/pcb/polygons';
 
 export const epsilon = 1e-8;
 export type WorkBudget = () => void;

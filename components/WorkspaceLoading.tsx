@@ -1,4 +1,4 @@
-import HomeBackdrop from './HomeBackdrop';
+import HomeBackdrop from './home/HomeBackdrop';
 import LoadingSignal from './LoadingSignal';
 
 export type LoadingStatus = { label: string; detail?: string };

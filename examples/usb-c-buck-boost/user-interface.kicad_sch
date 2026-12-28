@@ -3597,4 +3597,21 @@
     (at 101.6 90.17)
     (diameter 0)
     (color 0 0 0 0)
-    (uuid "5d2cd156-d43f-5c8f-a215-66845053d579")))
+    (uuid "5d2cd156-d43f-5c8f-a215-66845053d579"))
+  (text "07   /   USER INTERFACE"
+    (exclude_from_sim no)
+    (at 20.32 45.72 0)
+    (effects
+      (font
+        (size 2.8 2.8)
+        (bold yes))
+      (justify left))
+    (uuid "bcb58b4b-6c46-5e5e-a71a-ec89b02149c8"))
+  (text "LM5176   /   POWER + CONTROL"
+    (exclude_from_sim no)
+    (at 179.07 45.72 0)
+    (effects
+      (font
+        (size 1.8 1.8))
+      (justify right))
+    (uuid "a08f4698-3f58-53a0-acc9-63480cc88aac")))

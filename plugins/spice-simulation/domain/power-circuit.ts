@@ -1,10 +1,10 @@
 import type { Part } from '../../../lib/circuit';
-import { partFields, unitPins } from '../../../lib/library';
-import { nonDefaultComponentDetails } from '../../../lib/project-document';
-import { isSimulationField } from '../../../lib/simulation-fields';
-import { participatesInSimulation } from '../../../lib/simulation-participation';
-import { child, children, val } from '../../../lib/sexpr';
-import { activePassiveModel, simulationModelSource } from '../../../lib/simulation-model-source';
+import { partFields, unitPins } from '../../../lib/library/catalog';
+import { nonDefaultComponentDetails } from '../../../lib/project/document';
+import { isSimulationField } from '../../../lib/simulation/fields';
+import { participatesInSimulation } from '../../../lib/simulation/participation';
+import { child, children, val } from '../../../lib/kicad/sexpr';
+import { activePassiveModel, simulationModelSource } from '../../../lib/simulation/model-source';
 import { spiceLibrary, spiceNets, spiceNoConnectPins, type SpiceCircuit } from './spice';
 
 export type PowerCircuitProfile = {

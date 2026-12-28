@@ -12972,4 +12972,21 @@
         (size 2.3 2.3)
         (bold yes))
       (justify left))
-    (uuid "17fa3990-f6d8-5679-a9ab-a4a2040b557f")))
+    (uuid "17fa3990-f6d8-5679-a9ab-a4a2040b557f"))
+  (text "03   /   RESONANT STAGE"
+    (exclude_from_sim no)
+    (at 27.94 45.765 0)
+    (effects
+      (font
+        (size 2.8 2.8)
+        (bold yes))
+      (justify left))
+    (uuid "b4180988-b531-53af-a03b-0706557f23f9"))
+  (text "LLC   /   ISOLATED POWER + BIAS"
+    (exclude_from_sim no)
+    (at 384.81 45.765 0)
+    (effects
+      (font
+        (size 1.8 1.8))
+      (justify right))
+    (uuid "8dbe36ad-58e8-57d3-a788-ff2d81f5be0b")))

@@ -20,14 +20,10 @@ The UC3845B, TL431B and LTV817 loop uses the upstream behavioural library. The f
 
 OpenPE compiles all schematic pages and the native simulation settings. The bench is excluded from manufacturing. Connectors are terminal anchors. Unused pins, unpopulated options and mechanical details have no internal conduction unless explicitly modelled. The control equivalents represent the stated operating case at nominal temperature. The waveforms do not establish manufacturer accuracy or safe operating limits.
 
-Edit source parameters and supported passive values in Properties. Duration and maximum step are in the SPICE dialog. Changes to required connections or model bindings can take the circuit outside its reviewed profile. The example uses these checked local files.
+Edit source parameters and supported passive values in Properties. Duration and maximum step are in the SPICE dialog. Changes to required connections or model bindings can take the circuit outside its reviewed profile. The project uses one verified local SPICE library.
 
-- [models/EMC_flyback_control.lib](models/EMC_flyback_control.lib) · SHA-256 `a14c4f15e04f71b14516bf0c0310a340542007455366d3027be6b347e2ffd990`
-- [models/EMC_IRF520N.lib](models/EMC_IRF520N.lib) · SHA-256 `18f550ce97364443584040a446fda2da0f80112e8f8a3e5e19c540db14fabf24`
-- [models/EMC_ES2D.lib](models/EMC_ES2D.lib) · SHA-256 `efdb2de11b34a6ac43143733dab76c0b56fc8d9d763e2ebc7084d9d16affa1e7`
-- [models/EMC_SS510C.lib](models/EMC_SS510C.lib) · SHA-256 `f514e87c3677bd64e0b28b6ad5189f41dc790ec10812d36e1d23c69df3cc3291`
-- [models/EMC_board.lib](models/EMC_board.lib) · SHA-256 `ab2daa925f4af01198c160a2cc9ceef5d16c8ca83629675ceb10bb8fa8a61af3`
+- [models/OpenPE_EMC.lib](models/OpenPE_EMC.lib) · SHA-256 `65a1a7c660913611c30cf2e4c65d12563e04e21d38f1ee5c5742021635ca4063`
 
 From the OpenPE source checkout, `npm run simulation:check-power -- emc-flyback` runs the offline acceptance case with the bundled solver. The report in `test-results/power-simulations/emc-flyback/summary.json` uses the full-resolution native time grid. Display traces are reduced for viewing.
 
-The hardware terms are in [LICENSE.txt](LICENSE.txt). OpenPE-authored standalone SPICE libraries use [Apache-2.0](LICENSE-OpenPE.txt). Preserve the source notices of any upstream libraries.
+The hardware, control loop and fitted power-device models use [CC BY 4.0](LICENSE.txt). The indicator and bias regulator models use [Apache-2.0](LICENSE-OpenPE.txt). Keep [NOTICE.txt](NOTICE.txt) with the library.

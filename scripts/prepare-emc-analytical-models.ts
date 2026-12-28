@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,13 +9,14 @@ import {
   validateModelCadObject,
   type ModelCadObject,
   type ModelCadVector,
-} from '../lib/model-cad';
+  MODEL_CAD_EXTENSION,
+} from '../lib/assembly/cad/geometry';
 import { modelCadStepGeometry, runModelCadStep } from '../server/model-cad-kernel.mjs';
-import { enclosureStepGeometry } from '../server/enclosure-step.mjs';
-import { MODEL_CAD_EXTENSION } from '../lib/model-cad';
-import { machineModelCadSolid } from '../lib/model-cad-machining';
+import { enclosureStepGeometry } from '../server/assembly/enclosure-step.mjs';
+import { machineModelCadSolid } from '../lib/assembly/cad/machining';
 import { flybackMachiningSteps } from './emc-flyback-model-cad';
-import { emcAnalyticalModels, mountingModel } from './emc-flyback-analytical-models.mjs';
+import { emcAnalyticalModels, mountingModel } from './examples/emc-flyback/analytical-models.mjs';
+import { publishPinnedFile, readPinnedFile } from './examples/shared/pinned-file.mjs';
 
 const root = fileURLToPath(
   new URL('../resources/example-catalog/footprints/emc-flyback/', import.meta.url),
@@ -149,8 +150,7 @@ function normalizeStep(bytes: Buffer) {
 async function stepBytes(geometry: string) {
   const first = normalizeStep(await runModelCadStep(geometry));
   const second = normalizeStep(await runModelCadStep(geometry));
-  if (!first.equals(second))
-    throw new Error('Analytical STEP generation is not reproducible.');
+  if (!first.equals(second)) throw new Error('Analytical STEP generation is not reproducible.');
   return first;
 }
 
@@ -207,7 +207,11 @@ async function meshPoints(bytes: Buffer) {
 }
 
 /** Board-frame check through the same tessellation settings as the model loader. */
-export async function assertAnalyticalMesh(bytes: Buffer, replaces: string, offset: readonly number[]) {
+export async function assertAnalyticalMesh(
+  bytes: Buffer,
+  replaces: string,
+  offset: readonly number[],
+) {
   const recipe = recipes[replaces];
   if (!recipe) throw new Error(`No analytical recipe for ${replaces}.`);
   const bounds = analyticalBounds(recipe.boxes);
@@ -222,7 +226,10 @@ export async function assertAnalyticalMesh(bytes: Buffer, replaces: string, offs
       max[axis] = Math.max(max[axis], point[axis]);
     }
   for (let axis = 0; axis < 3; axis++) {
-    if (Math.abs(min[axis] - bounds.min[axis]) > 0.2 || Math.abs(max[axis] - bounds.max[axis]) > 0.2)
+    if (
+      Math.abs(min[axis] - bounds.min[axis]) > 0.2 ||
+      Math.abs(max[axis] - bounds.max[axis]) > 0.2
+    )
       throw new Error(
         `${replaces} bounds ${min.map((value) => value.toFixed(3))}..${max.map((value) => value.toFixed(3))} do not match ${bounds.min}..${bounds.max}.`,
       );
@@ -246,30 +253,6 @@ function assertPlacement(body: ModelCadObject, offset: number[]) {
     );
 }
 
-async function existing(file: string) {
-  const info = await lstat(file).catch((error) => {
-    if (error.code === 'ENOENT') return null;
-    throw error;
-  });
-  if (!info) return null;
-  if (!info.isFile() || info.isSymbolicLink())
-    throw new Error(`Analytical model ${file} must be a regular file.`);
-  return readFile(file);
-}
-
-async function publish(file: string, bytes: Buffer) {
-  await mkdir(path.dirname(file), { recursive: true });
-  const temporary = `${file}.${process.pid}.tmp`;
-  try {
-    await writeFile(temporary, bytes, { flag: 'wx' });
-    await rename(temporary, file);
-  } finally {
-    await unlink(temporary).catch((error) => {
-      if (error.code !== 'ENOENT') throw error;
-    });
-  }
-}
-
 async function assertProvenance() {
   const license = JSON.parse(
     await readFile(path.join(root, 'manifest.json'), 'utf8'),
@@ -284,7 +267,10 @@ export async function prepareEmcAnalyticalModels() {
   await assertProvenance();
   const models = emcAnalyticalModels();
   const replaced = new Set(Object.values(models).map((entry) => entry.replaces));
-  if (replaced.size !== Object.keys(recipes).length || Object.keys(recipes).some((name) => !replaced.has(name)))
+  if (
+    replaced.size !== Object.keys(recipes).length ||
+    Object.keys(recipes).some((name) => !replaced.has(name))
+  )
     throw new Error('The analytical manifest and generator recipes do not name the same models.');
   for (const [relative, entry] of Object.entries(models)) {
     const recipe = recipes[entry.replaces];
@@ -303,7 +289,7 @@ export async function prepareEmcAnalyticalModels() {
     const body = solid(recipe.boxes);
     assertPlacement(body, entry.offset);
     const file = path.join(root, entry.file);
-    const present = await existing(file);
+    const present = await readPinnedFile(file, entry.size);
     const bytes = present ?? (await stepBytes(modelCadStepGeometry(body)));
     const hash = digest(bytes);
     if (hash !== entry.sha256 || bytes.length !== entry.size)
@@ -311,13 +297,13 @@ export async function prepareEmcAnalyticalModels() {
         `Analytical STEP ${entry.file} is ${hash} (${bytes.length} bytes); manifest pins ${entry.sha256} (${entry.size}). The existing file was preserved.`,
       );
     await assertAnalyticalMesh(bytes, entry.replaces, entry.offset);
-    if (!present) await publish(file, bytes);
+    if (!present) await publishPinnedFile(file, bytes);
     console.log(`${entry.file}: analytical STEP ${bytes.length} bytes.`);
   }
   if (mountingModel.file !== 'models/M3_8mm_StandOff_Assembly.step')
     throw new Error('Invalid mounting model pin.');
   const file = path.join(root, mountingModel.file);
-  const present = await existing(file);
+  const present = await readPinnedFile(file, mountingModel.size);
   const bytes = present ?? (await stepBytes(mountingGeometry()));
   if (digest(bytes) !== mountingModel.sha256 || bytes.length !== mountingModel.size)
     throw new Error(
@@ -326,7 +312,7 @@ export async function prepareEmcAnalyticalModels() {
   const z = (await meshPoints(bytes)).map((point) => point[2]);
   if (Math.abs(Math.min(...z) + 12.6) > 0.001 || Math.abs(Math.max(...z) - 1.8) > 0.001)
     throw new Error('Check EMC mounting STEP placement.');
-  if (!present) await publish(file, bytes);
+  if (!present) await publishPinnedFile(file, bytes);
   console.log(`${mountingModel.file}: mounting STEP ${bytes.length} bytes.`);
 }
 

@@ -1,4 +1,4 @@
-import { segmentSelfPartialInductanceNh } from '../../../lib/pcb-partial-inductance';
+import { segmentSelfPartialInductanceNh } from '../../../lib/pcb/partial-inductance';
 import { copperBranchImpedance } from './copper-impedance';
 
 type Point3 = { x: number; y: number; z: number };

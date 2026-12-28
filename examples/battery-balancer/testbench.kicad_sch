@@ -2594,4 +2594,21 @@
       (hide yes)
       (effects
         (font
-          (size 1 1))))))
+          (size 1 1)))))
+  (text "07   /   TESTBENCH"
+    (exclude_from_sim no)
+    (at 12.7 6.35 0)
+    (effects
+      (font
+        (size 2.8 2.8)
+        (bold yes))
+      (justify left))
+    (uuid "8e6c6e7d-4c4b-52fc-a259-67230c555fb6"))
+  (text "BQ79616   /   16-CELL STACK"
+    (exclude_from_sim no)
+    (at 190.5 6.35 0)
+    (effects
+      (font
+        (size 1.8 1.8))
+      (justify right))
+    (uuid "8234282e-c331-58fe-a378-a52ad2937ff6")))

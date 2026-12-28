@@ -1,15 +1,15 @@
-import type { HistoryPage } from './project-history';
-import type { agentProviderIds } from './agent-providers';
-import type { ProjectExportFormat } from './export-formats';
+import type { HistoryPage } from './project/history';
+import type { agentProviderIds } from './agent/providers';
+import type { ProjectExportFormat } from './export/formats';
 import type { Circuit } from './circuit';
-import type { AgentTurnNotice } from './agent-notifications';
-import type { SessionState } from './chat-sessions';
+import type { AgentTurnNotice } from './agent/notifications';
+import type { SessionState } from './agent/chat-sessions';
 import type { SavedProject } from './workspace-state';
 import type {
   ProjectFolderDocument,
   ProjectFolderQuery,
   ProjectFolderState,
-} from './project-folder';
+} from './project/folder';
 export type AgentNotificationStatus = 'unknown' | 'unsupported' | 'denied' | 'failed';
 export type DiscoveredExample = {
   id: string;
@@ -46,7 +46,7 @@ import type {
   ProjectFilePreview,
   ProjectFilePdf,
   ProjectFileWrite,
-} from './project-directory';
+} from './project/directory';
 declare global {
   interface Window {
     openpe?: {

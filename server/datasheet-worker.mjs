@@ -2,8 +2,12 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { libraryPdfOutline, searchLibraryPdf } from './library-pdf-content.mjs';
-import { attachmentPage, maxAgentPdfPages, maxAgentTextBytes } from './agent-file-format.mjs';
+import { libraryPdfOutline, searchLibraryPdf } from './library/pdf-content.mjs';
+import {
+  attachmentPage,
+  maxAgentPdfPages,
+  maxAgentTextBytes,
+} from './generated/agent-file-format.mjs';
 
 const root = path
   .dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'))

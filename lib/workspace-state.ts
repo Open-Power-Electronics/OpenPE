@@ -1,14 +1,14 @@
-import { importDocument, projectFilename } from './project';
+import { importDocument, projectFilename } from './project/model';
 import {
   hasConversationContent,
   restoreSessions,
   type ChatSession,
   type SessionState,
-} from './chat-sessions';
-export { sessionTitle } from './chat-sessions';
-import type { ReasoningEffort } from './chat-stream';
+} from './agent/chat-sessions';
+export { sessionTitle } from './agent/chat-sessions';
+import type { ReasoningEffort } from './agent/chat-stream';
 import { validExampleKey } from './workspace-example';
-import { assertSourceDraft } from './native-source-draft';
+import { assertSourceDraft } from './project/source-draft';
 import { exceedsUtf8ByteLimit } from '../api/utf8-byte-limit';
 import {
   agentProviderIds,
@@ -18,7 +18,7 @@ import {
   isReasoningEffort,
   validAgentModelId,
   validDeepSeekReasoningEffort,
-} from './agent-providers';
+} from './agent/providers';
 
 export const maxOpenProjects = 12;
 export const maxWorkspaceRecoveryBytes = 96 * 1024 * 1024;

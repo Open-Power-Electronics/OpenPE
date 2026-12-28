@@ -7,10 +7,10 @@ import {
   type Footprint,
   type Pad,
   type PCB,
-} from '../../../lib/pcb';
-import { padPosition } from '../../../lib/pcb-layout';
-import { pcbCopperLayers } from '../../../lib/pcb-layer-stack';
-import { segmentDistance } from '../../../lib/pcb-collision';
+} from '../../../lib/pcb/board';
+import { padPosition } from '../../../lib/pcb/layout';
+import { pcbCopperLayers } from '../../../lib/pcb/layer-stack';
+import { segmentDistance } from '../../../lib/pcb/collision';
 import {
   closedGraphicContours,
   filledCopperPolygons,
@@ -18,7 +18,7 @@ import {
   worldZones,
   polygonResolution,
   type Polygon,
-} from '../../../lib/pcb-polygons';
+} from '../../../lib/pcb/polygons';
 import { inspectEmcLayout } from './layout';
 import {
   centerlineCoverage,

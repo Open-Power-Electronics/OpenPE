@@ -6,8 +6,8 @@ import path from 'node:path';
 import { ProjectCore } from '../core/project-core';
 import { loadKiCadPCBDesignRuleLimits, type RuleCheckResult } from '../lib/design-rule-checks';
 import { homeExampleCatalog, homeExampleNativePath, homeReferences } from '../lib/home-examples';
-import { worldZones } from '../lib/pcb-polygons';
-import { projectFromNativeFiles, type KiCadProjectFiles } from '../lib/kicad-project';
+import { worldZones } from '../lib/pcb/polygons';
+import { projectFromNativeFiles, type KiCadProjectFiles } from '../lib/kicad/project';
 
 const { readNativeProject } = createRequire(import.meta.url)('../electron/native-project.cjs') as {
   readNativeProject(filename: string): Promise<KiCadProjectFiles>;
@@ -139,11 +139,12 @@ for (const entry of homeExampleCatalog) {
     scopes: settings.scopes,
     complete: openpe.complete,
     coverage,
-    matched: actual.length,
+    matched: expected.length,
+    extraOpenPE: actual.length - expected.length,
     otherKiCadFindings: report.violations.length - expected.length,
   });
   console.log(
-    `${entry.file}: ${actual.length} matching findings (${settings.scopes.join(', ')})` +
+    `${entry.file}: ${expected.length} matching findings (${settings.scopes.join(', ')})` +
       (coverage.length ? `, coverage warnings: ${coverage.length}` : ''),
   );
 }

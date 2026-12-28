@@ -3689,13 +3689,13 @@ pre.tool-preview-reader,
   max-inline-size: min(384px, calc(100% - 2 * var(--workbench-gutter)));
 }
 
-.pcb-object-stage > .workbench-operation-notice {
+:is(.pcb-object-stage, .layout-canvas) > .workbench-operation-notice {
   position-anchor: none;
   inset-inline-end: var(--space-2);
   inset-block-end: var(--space-2);
   max-inline-size: min(384px, calc(100% - 2 * var(--space-2)));
 }
-.editor:has(> .workbench-operation-notice) .pcb-object-stage > .workbench-operation-notice {
+.editor:has(> .workbench-operation-notice) :is(.pcb-object-stage, .layout-canvas) > .workbench-operation-notice {
   display: none;
 }
 .workbench-operation-notice > svg {

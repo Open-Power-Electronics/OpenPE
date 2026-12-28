@@ -88,12 +88,7 @@ export async function changeWorkbenchPlugin(
 }
 export function useWorkbenchPlugins() {
   const state = useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribeWorkbenchPlugins,
     () => snapshot,
     () => initial,
   );
@@ -159,16 +154,15 @@ export function registerWorkbenchPluginCapabilities(host: CapabilityHost) {
       },
     }),
   ];
-  const listener = () => {
+  const unsubscribe = subscribeWorkbenchPlugins(() => {
     host.emit('workbench.plugins.changed', {
       catalog: snapshot.catalog,
       loading: snapshot.loading,
       error: snapshot.error,
     });
-  };
-  listeners.add(listener);
+  });
   return () => {
-    listeners.delete(listener);
+    unsubscribe();
     for (const unregister of dispose) unregister();
   };
 }
@@ -176,12 +170,7 @@ export function registerWorkbenchPluginCapabilities(host: CapabilityHost) {
 export function workbenchPluginLifecycle(id: string) {
   return {
     available: () => workbenchPluginAvailability(id),
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: subscribeWorkbenchPlugins,
   };
 }
 

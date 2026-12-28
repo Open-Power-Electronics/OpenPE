@@ -6728,4 +6728,21 @@
         (size 2.3 2.3)
         (bold yes))
       (justify left))
-    (uuid "96cf0a3f-302e-5508-a866-2ddd66155102")))
+    (uuid "96cf0a3f-302e-5508-a866-2ddd66155102"))
+  (text "02   /   INPUT AND PRECHARGE"
+    (exclude_from_sim no)
+    (at 17.145 44.264 0)
+    (effects
+      (font
+        (size 2.8 2.8)
+        (bold yes))
+      (justify left))
+    (uuid "1e8b054b-551e-5b46-ab11-dbd1a34cd5d8"))
+  (text "LLC   /   ISOLATED POWER + BIAS"
+    (exclude_from_sim no)
+    (at 218.44 44.264 0)
+    (effects
+      (font
+        (size 1.8 1.8))
+      (justify right))
+    (uuid "e9382498-25fa-5ee8-a43c-d9709c6eb09c")))

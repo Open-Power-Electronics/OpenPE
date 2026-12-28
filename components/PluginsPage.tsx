@@ -28,8 +28,8 @@ import Dialog, { DialogSummary } from './Dialog';
 import FooterAction from './FooterAction';
 import PluginCommandDialog from '../plugins/runtime/PluginCommandDialog';
 import type { PluginCommand } from '../api/plugins';
-import AgentMarkdown from './AgentMarkdown';
-import AgentLogo from './AgentLogo';
+import AgentMarkdown from './agent/markdown/AgentMarkdown';
+import AgentLogo from './agent/AgentLogo';
 import Logo from './Logo';
 import PluginLogo, { hasPluginLogo } from './PluginLogo';
 import {
@@ -38,7 +38,7 @@ import {
   pluginProviders,
   canManageProviderPlugins,
   isAgentProvider,
-} from '@/lib/agent-providers';
+} from '@/lib/agent/providers';
 
 const providers = ['openpe', ...pluginProviderIds] as const;
 type Provider = (typeof providers)[number];

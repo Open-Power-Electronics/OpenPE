@@ -3,6 +3,17 @@
   "license": "CC-BY-4.0",
   "sourceSha256": "7640c819cc8e201042f8388b765b493ac25c01c0c8476d47a31edb7d4b1da011",
   "controlSha256": "a14c4f15e04f71b14516bf0c0310a340542007455366d3027be6b347e2ffd990",
+  "entries": [
+    "EMC_BIAS",
+    "EMC_ES2D",
+    "EMC_GREEN",
+    "EMC_IRF520N",
+    "EMC_RED",
+    "EMC_SS510C",
+    "LTV817",
+    "TL431B",
+    "UC3845B"
+  ],
   "parts": [
     {
       "ref": "J1",
@@ -34,7 +45,7 @@
       "libId": "Device:D_Schottky",
       "value": "SS510C",
       "simulation": {
-        "Sim.Library": "models/EMC_SS510C.lib",
+        "Sim.Library": "models/OpenPE_EMC.lib",
         "Sim.Name": "EMC_SS510C",
         "Sim.Device": "D",
         "Sim.Pins": "2=A 1=K"
@@ -151,7 +162,7 @@
       "libId": "Device:LED",
       "value": "RED",
       "simulation": {
-        "Sim.Library": "models/EMC_board.lib",
+        "Sim.Library": "models/OpenPE_EMC.lib",
         "Sim.Name": "EMC_RED",
         "Sim.Device": "D",
         "Sim.Pins": "2=A 1=K"
@@ -164,7 +175,7 @@
       "libId": "Regulator_Linear:L78L12_SOT89",
       "value": "L78L12ACUTR",
       "simulation": {
-        "Sim.Library": "models/EMC_board.lib",
+        "Sim.Library": "models/OpenPE_EMC.lib",
         "Sim.Name": "EMC_BIAS",
         "Sim.Device": "SUBCKT",
         "Sim.Pins": "3=1 1=2 2=3"
@@ -201,7 +212,7 @@
       "libId": "Regulator_Controller:UC3845_SOIC8",
       "value": "UC3845B",
       "simulation": {
-        "Sim.Library": "models/EMC_flyback_control.lib",
+        "Sim.Library": "models/OpenPE_EMC.lib",
         "Sim.Name": "UC3845B",
         "Sim.Device": "SUBCKT",
         "Sim.Pins": "1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8"
@@ -310,7 +321,7 @@
       "libId": "Transistor_FET:IRF540N",
       "value": "IRF520NPBF",
       "simulation": {
-        "Sim.Library": "models/EMC_IRF520N.lib",
+        "Sim.Library": "models/OpenPE_EMC.lib",
         "Sim.Name": "EMC_IRF520N",
         "Sim.Device": "NMOS",
         "Sim.Type": "VDMOS",
@@ -358,7 +369,7 @@
       "simulation": {
         "Sim.Device": "D",
         "Sim.Pins": "2=A 1=K",
-        "Sim.Library": "models/EMC_ES2D.lib",
+        "Sim.Library": "models/OpenPE_EMC.lib",
         "Sim.Name": "EMC_ES2D"
       },
       "pins": "[\"1\",[\"-3.81\",\"0\",\"0\"],[\"2.54\"],\"passive\"]|[\"2\",[\"3.81\",\"0\",\"180\"],[\"2.54\"],\"passive\"]"
@@ -425,7 +436,7 @@
       "libId": "Device:D_Schottky",
       "value": "SS510C",
       "simulation": {
-        "Sim.Library": "models/EMC_SS510C.lib",
+        "Sim.Library": "models/OpenPE_EMC.lib",
         "Sim.Name": "EMC_SS510C",
         "Sim.Device": "D",
         "Sim.Pins": "2=A 1=K"
@@ -438,7 +449,7 @@
       "libId": "Device:D_Schottky",
       "value": "SS510C",
       "simulation": {
-        "Sim.Library": "models/EMC_SS510C.lib",
+        "Sim.Library": "models/OpenPE_EMC.lib",
         "Sim.Name": "EMC_SS510C",
         "Sim.Device": "D",
         "Sim.Pins": "2=A 1=K"
@@ -515,7 +526,7 @@
       "libId": "Device:LED",
       "value": "GREEN",
       "simulation": {
-        "Sim.Library": "models/EMC_board.lib",
+        "Sim.Library": "models/OpenPE_EMC.lib",
         "Sim.Name": "EMC_GREEN",
         "Sim.Device": "D",
         "Sim.Pins": "2=A 1=K"
@@ -560,7 +571,7 @@
       "libId": "Reference_Voltage:TL431DBZ",
       "value": "TL431AIDBZR",
       "simulation": {
-        "Sim.Library": "models/EMC_flyback_control.lib",
+        "Sim.Library": "models/OpenPE_EMC.lib",
         "Sim.Name": "TL431B",
         "Sim.Device": "SUBCKT",
         "Sim.Pins": "1=1 3=2 2=3"
@@ -605,7 +616,7 @@
       "libId": "Isolator:LTV-817S",
       "value": "LTV-817S",
       "simulation": {
-        "Sim.Library": "models/EMC_flyback_control.lib",
+        "Sim.Library": "models/OpenPE_EMC.lib",
         "Sim.Name": "LTV817",
         "Sim.Device": "SUBCKT",
         "Sim.Pins": "1=1 2=2 4=3 3=4"

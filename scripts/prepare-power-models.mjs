@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { atomicWrite } from '../server/atomic-write.mjs';
+import { controlSource } from './examples/emc-flyback/simulation-source.mjs';
 
 const projects = {};
 async function library(name) {
@@ -14,23 +15,33 @@ async function library(name) {
   );
   assert.ok(contents.endsWith('\n') && !contents.includes('\r'));
   assert.doesNotMatch(contents, /^\s*\.(?!model |subckt |ends\b)/im);
-  return contents;
+  return Buffer.from(contents);
 }
 async function publish(file, content) {
-  const old = await readFile(file, 'utf8').catch((error) => {
+  const old = await readFile(file).catch((error) => {
     if (error.code !== 'ENOENT') throw error;
   });
-  if (content !== old) await atomicWrite(file, Buffer.from(content));
+  if (!old?.equals(content)) await atomicWrite(file, content);
 }
 const common = await library('devices');
+const control = await controlSource();
 for (const [stem, name] of Object.entries({
+  'emc-flyback': 'emc',
   'pfc-boost-stm32': 'pfc',
   'usb-c-buck-boost': 'usb',
   'bldc-inverter': 'bldc',
   'battery-balancer': 'bms',
   'llc-converter': 'llc',
+  'lm5116-buck': 'buck',
+  'adp1074-forward': 'acf',
+  'lt8710-sepic': 'sepic',
 })) {
-  const content = common + '\n' + (await library(name));
+  // Keep the entire upstream control library byte-for-byte, including its notices.
+  const content = Buffer.concat([
+    name === 'emc' ? control.bytes : common,
+    Buffer.from('\n'),
+    await library(name),
+  ]);
   const file = 'models/OpenPE_' + name.toUpperCase() + '.lib';
   const destination = path.join('examples', stem, file);
   await mkdir(path.dirname(destination), { recursive: true });
@@ -41,4 +52,7 @@ for (const [stem, name] of Object.entries({
     file,
   };
 }
-await publish('resources/power-models-lock.json', JSON.stringify({ projects }, null, 2) + '\n');
+await publish(
+  'resources/power-models-lock.json',
+  Buffer.from(JSON.stringify({ projects }, null, 2) + '\n'),
+);

@@ -1,6 +1,6 @@
 import { createHomeExample } from '../../scripts/read-example-project';
-import { parseProject, serializeProject } from '../../lib/project';
-import type { ProjectDocument } from '../../lib/project-document';
+import { parseProject, serializeProject } from '../../lib/project/model';
+import type { ProjectDocument } from '../../lib/project/document';
 
 /** Exercise native parameter representations on a copy of the current Home Buck. */
 export function parameterizedHomeProject(sourceType: 'DC' | 'PULSE' = 'DC') {

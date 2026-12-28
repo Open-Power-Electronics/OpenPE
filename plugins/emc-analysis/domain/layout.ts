@@ -5,7 +5,7 @@ import {
   type BoardZone,
   type CopperLayer,
   type PCB,
-} from '../../../lib/pcb';
+} from '../../../lib/pcb/board';
 
 export const EMC_LAYOUT_LIMITS = {
   selectedNets: 32,

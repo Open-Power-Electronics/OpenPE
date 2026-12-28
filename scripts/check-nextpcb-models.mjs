@@ -2,8 +2,8 @@ import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createLibraryService } from '../server/libraries.mjs';
-import { LibraryAssetUnavailable } from '../server/library-asset-error.mjs';
+import { createLibraryService } from '../server/library/service.mjs';
+import { LibraryAssetUnavailable } from '../server/library/asset-error.mjs';
 
 const { values } = parseArgs({
   options: {

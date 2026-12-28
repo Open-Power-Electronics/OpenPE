@@ -29,7 +29,7 @@ import { dependencyKey, fastInstall } from './ci-dependencies.mjs';
 import { affectedTests, changesSince, docsOnly, needsFormat } from './ci-impact.mjs';
 import { prepareCI, runNode, together } from './prepare-ci.mjs';
 import { discoverTests } from './test.mjs';
-import { assertWindowsWriteBlocked } from './native-file-test-helpers.mjs';
+import { assertWindowsWriteBlocked } from './test-support/native-files.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const read = (file) => readFileSync(path.join(root, file), 'utf8').trim();
@@ -85,8 +85,9 @@ export function ciPlan(job, shard, platform = process.platform) {
   if (job === 'full') return [...checks, ...tests];
   if (job === 'checks') return checks;
   if (job === 'test') return ['install', ...tests];
-  // Release runners receive the module tested by the geometry job.
-  if (job === 'native-release') return ['install', ...solvers, 'prepare', 'checks', 'test'];
+  // Release runners receive the module tested by the kernel job.
+  if (job === 'native-release')
+    return ['verify-kernel', 'install', ...solvers, 'prepare', 'checks', 'test'];
   throw new Error('Use npm run ci with fast, plan, full, checks, test or native-release.');
 }
 
@@ -177,7 +178,7 @@ export function quickSteps(impact, platform = process.platform) {
   if (impact.resources.size) steps.push('resources');
   steps.push('checks');
   if (impact.rust) steps.push('rust');
-  if (impact.geometry) steps.push('geometry');
+  if (impact.kernel) steps.push('kernel');
   if (impact.run.length) steps.push('selected');
   return steps;
 }
@@ -305,20 +306,14 @@ async function runCI(job = 'fast', argument) {
   }
 
   // Both full shards build WebAssembly in pretest. Release jobs download it.
-  if (job === 'full' || job === 'test' || impact?.geometry || impact?.rust) checkRust();
+  if (job === 'full' || job === 'test' || impact?.kernel || impact?.rust) checkRust();
   if (steps.includes('test') && process.platform === 'win32') await windowsTestHost();
 
   const commands = {
     install: () => node(npm, 'ci'),
     'linux-solvers': () => node(npm, 'run', 'solvers:build-linux'),
     rust: () =>
-      execute('cargo', [
-        'test',
-        '--locked',
-        '--offline',
-        '--manifest-path',
-        'rust/pcb-geometry/Cargo.toml',
-      ]),
+      execute('cargo', ['test', '--locked', '--offline', '--manifest-path', 'rust/Cargo.toml']),
     prepare: () => node(npm, 'run', 'ci:prepare'),
     resources: async () => {
       if (impact.resources.has('examples')) {
@@ -339,7 +334,8 @@ async function runCI(job = 'fast', argument) {
     types: () => runNode('tsc --noEmit', ['node_modules/typescript/bin/tsc', '--noEmit']),
     architecture: () => runNode('Architecture', ['scripts/check-architecture.mjs']),
     checks: () => node(npm, 'run', 'ci:checks'),
-    geometry: () => node('scripts/build-pcb-geometry.mjs'),
+    kernel: () => node('scripts/build-openpe-kernel.mjs'),
+    'verify-kernel': () => node('scripts/build-openpe-kernel.mjs', '--verify'),
     format: () => node('scripts/build-format.mjs'),
     // A zero-length selection means the complete suite to the test runner.
     selected: () => test('scripts/test.mjs', ...impact.run.map(({ file }) => file)),

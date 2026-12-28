@@ -8,18 +8,18 @@ import {
   quote,
   writeSExpr,
   type SExpr,
-} from './sexpr';
-import { KICAD_SCHEMATIC_VERSION } from './kicad-version';
-import { unitPins, symbolUnits, symbolAnnotation, createLibraryPart } from './library';
-import officialSymbols from './kicad-starter-symbols.json';
-import { schematicTexts, schematicTextBoxes, schematicPolylines } from './schematic-text';
-import { schematicImages } from './schematic-image';
-import { isOwnedCircuit, isOwnedProjectNode, ownProjectData } from './immutable-project';
+} from './kicad/sexpr';
+import { KICAD_SCHEMATIC_VERSION } from './kicad/version';
+import { unitPins, symbolUnits, symbolAnnotation, createLibraryPart } from './library/catalog';
+import officialSymbols from './kicad/starter-symbols.json';
+import { schematicTexts, schematicTextBoxes, schematicPolylines } from './schematic/text';
+import { schematicImages } from './schematic/image';
+import { isOwnedCircuit, isOwnedProjectNode, ownProjectData } from './project/immutable';
 import {
   hasSchematicHierarchy,
   schematicSheetBlocks,
   schematicSheetPorts,
-} from './schematic-hierarchy';
+} from './schematic/hierarchy';
 export type Point = { x: number; y: number };
 export type Kind = 'R' | 'C' | 'L' | 'D' | 'NMOS' | 'GND' | 'Port';
 export type Part = Point & {

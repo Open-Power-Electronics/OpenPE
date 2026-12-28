@@ -11,35 +11,39 @@ import {
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import Workbench from './Workbench';
-import type { ProjectOpening } from './useProjectOpening';
+import type { ProjectOpening } from './project/useProjectOpening';
 import { operationMessage } from './OperationNotice';
-import type { BrowserAssembly } from './browser-assembly';
-import type { Agent } from './Chat';
+import type { BrowserAssembly } from './assembly/browser-assembly';
+import type { Agent } from './agent/Chat';
 import { createWorkspacePresentation, WorkspacePresentationContext } from './WorkspacePresentation';
-import type { ProjectAction, ProjectFileAction, ProjectNavigationItem } from './ProjectNavigation';
+import type {
+  ProjectAction,
+  ProjectFileAction,
+  ProjectNavigationItem,
+} from './project/ProjectNavigation';
 import { useAppearance } from './AppearanceSettings';
 import DesktopTitlebar from './DesktopTitlebar';
 import AppHeader from './AppHeader';
-import { HomeSidebar } from './Home';
+import { HomeSidebar } from './home/Home';
 import { watchDesktopUpdates } from './DesktopUpdateButton';
-import { useAgentSettings } from './AgentSettings';
-import { PrepareAgentNotification } from './useAgentNotifications';
+import { useAgentSettings } from './agent/AgentSettings';
+import { PrepareAgentNotification } from './agent/useAgentNotifications';
 import WorkspaceLoading, { type LoadingStatus } from './WorkspaceLoading';
-import { projectDisplayName } from './project-display-name';
+import { projectDisplayName } from './project/project-display-name';
 import { paintLoading } from '@/lib/paint-loading';
-import RawKiCadChat from './RawKiCadChat';
-import { loadAgentModelCatalog, resetAgentModelCatalogs } from './ModelSelect';
+import RawKiCadChat from './agent/RawKiCadChat';
+import { loadAgentModelCatalog, resetAgentModelCatalogs } from './agent/ModelSelect';
 import { api, writeWorkspaceRecovery } from '@/lib/bridge';
-import { notificationProjectId } from '@/lib/agent-notifications';
-import { importDocumentForAdmission, projectFilename, type Project } from '@/lib/project';
-import { createProjectAdmissions } from '@/lib/project-admission';
+import { notificationProjectId } from '@/lib/agent/notifications';
+import { importDocumentForAdmission, projectFilename, type Project } from '@/lib/project/model';
+import { createProjectAdmissions } from '@/lib/project/admission';
 import {
   createSession,
   hasConversationContent,
   joinConversations,
   sessionTitle,
   type SessionAction,
-} from '@/lib/chat-sessions';
+} from '@/lib/agent/chat-sessions';
 import { validExampleKey } from '@/lib/workspace-example';
 import { homeExampleCatalog } from '@/lib/home-examples';
 import {

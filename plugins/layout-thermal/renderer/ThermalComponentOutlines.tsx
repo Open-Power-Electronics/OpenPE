@@ -1,8 +1,8 @@
 import { memo } from 'react';
-import type { Footprint } from '@/lib/pcb';
-import type { PCBDisplay } from '@/lib/pcb-display';
+import type { Footprint } from '@/lib/pcb/board';
+import type { PCBDisplay } from '@/lib/pcb/display';
 import type { ThermalSurface } from '@/plugins/layout-thermal/domain/thermal-view';
-import PCBGraphic from '../../../components/PCBGraphic';
+import PCBGraphic from '../../../components/layout/PCBGraphic';
 
 /** Presentation above the temperature raster; native placement and artwork stay exact. */
 export default memo(function ThermalComponentOutlines({

@@ -1,4 +1,4 @@
-import { turnAccess } from '../../server/agent-turn.mjs';
+import { turnAccess } from '../../server/agent/agent-turn.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';

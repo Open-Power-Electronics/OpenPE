@@ -1,30 +1,30 @@
 import { passiveValue } from '../../../lib/passive-value';
-import { numericSimulationParameters as parameters } from '../../../lib/simulation-parameters';
+import {
+  numericSimulationParameters as parameters,
+  simulationNumberLiteral as literal,
+  simulationNumber as exampleNumber,
+  simulationParameterValue,
+} from '../../../lib/simulation/parameters';
 import {
   simulationSourceValues,
   simulationSourceExpression,
-} from '../../../lib/simulation-source-parameters';
+} from '../../../lib/simulation/source-parameters';
 import {
   primitiveInitialCondition,
   spiceInitialConditions,
   type SpiceInitialCondition,
-} from '../../../lib/simulation-initial-conditions';
+} from '../../../lib/simulation/initial-conditions';
 import {
   activePassiveModel,
   canSelectPassiveSimulationModel,
   passiveConnectorSymbol,
   assertSimulationModelConfiguration,
   effectiveSimulationModelFields,
-} from '../../../lib/simulation-model-source';
-import {
-  simulationNumberLiteral as literal,
-  simulationNumber as exampleNumber,
-  simulationParameterValue,
-} from '../../../lib/simulation-parameters';
+} from '../../../lib/simulation/model-source';
 import { libraries, type Circuit, type Part } from '../../../lib/circuit';
-import { displayPartValue, partFields, unitPins } from '../../../lib/library';
-import { children, val } from '../../../lib/sexpr';
-import { schematicTexts } from '../../../lib/schematic-text';
+import { displayPartValue, partFields, unitPins } from '../../../lib/library/catalog';
+import { children, val } from '../../../lib/kicad/sexpr';
+import { schematicTexts } from '../../../lib/schematic/text';
 import {
   spiceHasNoConnects,
   spiceLibrary,
@@ -38,7 +38,7 @@ import {
 import referenceSnapshot from '../../../lib/reference-simulation.json';
 import { transientOutputStep, validateTransientTiming } from './spice-timing';
 import { lm2596AdjustableDerivedModel } from '../../../lib/reference-models';
-import { participatesInSimulation, simulationParts } from '../../../lib/simulation-participation';
+import { participatesInSimulation, simulationParts } from '../../../lib/simulation/participation';
 
 type Definition = {
   ref: string;

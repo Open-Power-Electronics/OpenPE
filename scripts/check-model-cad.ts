@@ -4,18 +4,18 @@ import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { assemblyFeatures,freeCadEdges } from '../lib/freecad-features';
+import { assemblyFeatures,freeCadEdges } from '../lib/assembly/freecad/features';
 import { uid } from '../lib/circuit';
-import { machineModelCadSolid } from '../lib/model-cad-machining';
+import { machineModelCadSolid } from '../lib/assembly/cad/machining';
 import { flybackMachiningSteps } from './emc-flyback-model-cad';
 import {
   modelCadFromProject,
   withModelCad,
   type ModelCadObject,
   type ModelCadVector,
-} from '../lib/model-cad';
-import { projectFromNativeFiles } from '../lib/project';
-import { createEnclosureStep } from '../server/enclosure-step.mjs';
+} from '../lib/assembly/cad/geometry';
+import { projectFromNativeFiles } from '../lib/project/model';
+import { createEnclosureStep } from '../server/assembly/enclosure-step.mjs';
 
 // Explicit offline OpenCASCADE export/import verification. No Electron or solver.
 const require = createRequire(import.meta.url);

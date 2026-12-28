@@ -122,18 +122,18 @@ function trusted(event) {
 const serviceModules = Promise.all([
   import('../server/index.mjs'),
   import('../server/atomic-write.mjs'),
-  import('../server/project-model-files.mjs'),
+  import('../server/project/model-files.mjs'),
   import('../server/example-models.mjs'),
-  import('../server/project-spice-files.mjs'),
-  import('../server/project-thermal-files.mjs'),
-  import('../server/project-power-files.mjs'),
+  import('../server/project/spice-files.mjs'),
+  import('../server/project/thermal-files.mjs'),
+  import('../server/project/power-files.mjs'),
   import('../server/project-history.mjs'),
   import('../server/example-projects.mjs'),
   import('../server/example-footprints.mjs'),
-  import('../server/project-format.mjs'),
-  import('../server/enclosure-step.mjs'),
-  import('../server/manufacturing-format.mjs'),
-  import('../server/sexpr-format.mjs'),
+  import('../server/generated/project-format.mjs'),
+  import('../server/assembly/enclosure-step.mjs'),
+  import('../server/generated/manufacturing-format.mjs'),
+  import('../server/generated/sexpr-format.mjs'),
 ]);
 app.whenReady().then(async () => {
   // Match the Start Menu shortcut installed by the Windows package.
@@ -162,7 +162,7 @@ app.whenReady().then(async () => {
   ] = await serviceModules;
   deferSExprParser(() => {
     const root = app.isPackaged ? 'out' : 'public';
-    const file = path.join(__dirname, '..', root, 'pcb-geometry.wasm');
+    const file = path.join(__dirname, '..', root, 'openpe-kernel.wasm');
     return new WebAssembly.Module(require('node:fs').readFileSync(file));
   });
   const modelFetcher = (url, options) =>

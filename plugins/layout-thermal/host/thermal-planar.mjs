@@ -2,7 +2,7 @@
  * This is bounded geometry preparation, not a finite-element equation solver. */
 const precision = 1e9;
 const epsilon = 1e-8;
-// lib/pcb-polygons.ts quantizes contours to 0.0001 mm. A vertex rounded onto a
+// lib/pcb/polygons.ts quantizes contours to 0.0001 mm. A vertex rounded onto a
 // diagonal can sit up to half a cell diagonal off the edge it was clipped to.
 export const thermalContourSnapTolerance = 0.0001 / Math.SQRT2;
 const cross = (a, b) => a.x * b.y - a.y * b.x;

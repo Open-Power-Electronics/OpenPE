@@ -1,5 +1,5 @@
 import type { Point } from '../../../lib/circuit';
-import type { CopperLayer } from '../../../lib/pcb';
+import type { CopperLayer } from '../../../lib/pcb/board';
 import type { CopperFieldGeometry } from '../../layout-parasitics/domain/analysis';
 
 export type PowerIntegrityField = {

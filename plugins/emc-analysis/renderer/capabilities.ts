@@ -1,6 +1,6 @@
 import type { CapabilityHost } from '../../../api/capabilities';
 import type { PluginManifest } from '../../../api/plugins';
-import type { Project } from '../../../lib/project';
+import type { Project } from '../../../lib/project/model';
 import { downloadText } from '../../../lib/download';
 import {
   workbenchPluginAvailability,

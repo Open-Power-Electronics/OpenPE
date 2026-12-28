@@ -1,7 +1,8 @@
 OpenPE example-controller datasheet references
 
-The downloaded PDFs under examples/*/datasheets/ are original Texas Instruments
-and STMicroelectronics datasheets obtained from the official HTTPS URLs recorded
+The downloaded PDFs under examples/references/*/datasheets/ and
+examples/emc-flyback/datasheets/ are original Texas Instruments and
+STMicroelectronics datasheets obtained from the official HTTPS URLs recorded
 in the bundled internal reference catalog. The Lite-On LTV-817S PDF is the
 manufacturer-authored document obtained from the explicitly pinned Hitech
 distributor copy in the supplemental EMC file catalog.

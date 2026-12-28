@@ -2452,4 +2452,21 @@
     (at 48.26 85.09)
     (diameter 0)
     (color 0 0 0 0)
-    (uuid "94aa16b7-5de4-5e13-a17c-09a7463ff42f")))
+    (uuid "94aa16b7-5de4-5e13-a17c-09a7463ff42f"))
+  (text "06   /   DIGITAL CONTROL"
+    (exclude_from_sim no)
+    (at 20.32 45.72 0)
+    (effects
+      (font
+        (size 2.8 2.8)
+        (bold yes))
+      (justify left))
+    (uuid "686f854d-f639-59ec-a790-b097d060b432"))
+  (text "LM5176   /   POWER + CONTROL"
+    (exclude_from_sim no)
+    (at 162.56 45.72 0)
+    (effects
+      (font
+        (size 1.8 1.8))
+      (justify right))
+    (uuid "91ff715e-26b2-5d8e-aeb0-b70eec3bff7a")))

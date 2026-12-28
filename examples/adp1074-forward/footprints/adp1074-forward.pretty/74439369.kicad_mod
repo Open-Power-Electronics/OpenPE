@@ -1,0 +1,109 @@
+(footprint "74439369"
+  (version 20260206)
+  (generator "openpe")
+  (layer "F.Cu")
+  (property "Reference" "REF**"
+    (at 6 -6 0)
+    (unlocked yes)
+    (layer "F.SilkS")
+    (effects
+      (font
+        (size 0.762 0.762)
+        (thickness 0.1524))
+      (justify right bottom)))
+  (property "Value" "74439369"
+    (at 0 6.858 0)
+    (unlocked yes)
+    (layer "F.Fab")
+    (effects
+      (font
+        (size 0.762 0.762)
+        (thickness 0.1524))
+      (justify left)))
+  (duplicate_pad_numbers_are_jumpers no)
+  (fp_line
+    (start 1.95 -6)
+    (end -1.95 -6)
+    (stroke
+      (width 0.1524)
+      (type solid))
+    (layer "F.SilkS"))
+  (fp_line
+    (start 1.95 6)
+    (end -1.95 6)
+    (stroke
+      (width 0.1524)
+      (type solid))
+    (layer "F.SilkS"))
+  (fp_circle
+    (center -6.4 0)
+    (end -6.6 0)
+    (stroke
+      (width 0.1524)
+      (type solid))
+    (fill yes)
+    (layer "F.SilkS"))
+  (fp_rect
+    (start -6 -6)
+    (end 6 6)
+    (stroke
+      (width 0.00635)
+      (type solid))
+    (fill no)
+    (layer "F.CrtYd"))
+  (fp_rect
+    (start -6 -6)
+    (end 6 6)
+    (stroke
+      (width 0.0254)
+      (type default))
+    (fill no)
+    (layer "F.Fab"))
+  (fp_text user "${REFERENCE}"
+    (at 0 8.128 0)
+    (unlocked yes)
+    (layer "F.Fab")
+    (effects
+      (font
+        (size 0.762 0.762)
+        (thickness 0.1524))
+      (justify left)))
+  (pad "1" smd roundrect
+    (at -3.2 0 0)
+    (size 2.5 9)
+    (layers "F.Cu" "F.Mask" "F.Paste")
+    (roundrect_rratio 0.25)
+    (teardrops
+      (best_length_ratio 0.5)
+      (max_length 1)
+      (best_width_ratio 1)
+      (max_width 2)
+      (curved_edges yes)
+      (filter_ratio 0.9)
+      (enabled yes)
+      (allow_two_segments yes)
+      (prefer_zone_connections yes)))
+  (pad "2" smd roundrect
+    (at 3.2 0 0)
+    (size 2.5 9)
+    (layers "F.Cu" "F.Mask" "F.Paste")
+    (roundrect_rratio 0.25)
+    (teardrops
+      (best_length_ratio 0.5)
+      (max_length 1)
+      (best_width_ratio 1)
+      (max_width 2)
+      (curved_edges yes)
+      (filter_ratio 0.9)
+      (enabled yes)
+      (allow_two_segments yes)
+      (prefer_zone_connections yes)))
+  (embedded_fonts no)
+  (attr smd)
+  (model "${KIPRJMOD}/models/ACF_L2.step"
+    (offset
+      (xyz 0 0 0))
+    (scale
+      (xyz 1 1 1))
+    (rotate
+      (xyz 0 0 0))))

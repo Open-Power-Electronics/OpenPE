@@ -1,4 +1,4 @@
-import type { WaveformResult } from '@/components/SimulationWaveforms';
+import type { WaveformResult } from '@/components/analysis/SimulationWaveforms';
 import type { PowerConfig, PowerPlan, PowerResult } from '../domain/power';
 
 export function powerWaveforms(

@@ -70,6 +70,39 @@
       "directory": "llc-converter",
       "root": "examples",
       "bench": true
+    },
+    {
+      "id": "lm5116-buck",
+      "file": "lm5116-buck",
+      "title": "Synchronous Buck",
+      "description": "LM5116 · 24 V to 12 V",
+      "topology": "Buck",
+      "package": "HTSSOP-20",
+      "directory": "lm5116-buck",
+      "root": "examples",
+      "bench": true
+    },
+    {
+      "id": "adp1074-forward",
+      "file": "adp1074-forward",
+      "title": "Active-Clamp Forward",
+      "description": "ADP1074 · Isolated DC/DC",
+      "topology": "Forward",
+      "package": "LGA-24",
+      "directory": "adp1074-forward",
+      "root": "examples",
+      "bench": true
+    },
+    {
+      "id": "lt8710-sepic",
+      "file": "lt8710-sepic",
+      "title": "Synchronous SEPIC",
+      "description": "LT8710 · Coupled inductor",
+      "topology": "SEPIC",
+      "package": "TSSOP-20",
+      "directory": "lt8710-sepic",
+      "root": "examples",
+      "bench": true
     }
   ],
   "references": [
@@ -80,7 +113,7 @@
       "description": "Buck converter · TO-220-5.",
       "topology": "Buck",
       "package": "TO-220-5",
-      "directory": "lm2596-to220-5-buck",
+      "directory": "references/lm2596-to220-5-buck",
       "root": "examples",
       "bench": true
     },
@@ -91,7 +124,7 @@
       "description": "Boost converter · BGA-6.",
       "topology": "Boost",
       "package": "BGA-6",
-      "directory": "tps61046-bga6-boost",
+      "directory": "references/tps61046-bga6-boost",
       "root": "examples",
       "bench": true
     },
@@ -102,7 +135,7 @@
       "description": "SEPIC converter · MSOP-8.",
       "topology": "SEPIC",
       "package": "MSOP-8",
-      "directory": "lm2735-msop8-sepic",
+      "directory": "references/lm2735-msop8-sepic",
       "root": "examples",
       "bench": true
     },
@@ -113,7 +146,7 @@
       "description": "Fly-Buck converter · WSON-8.",
       "topology": "Fly-Buck",
       "package": "WSON-8",
-      "directory": "lm25017-wson8-flybuck",
+      "directory": "references/lm25017-wson8-flybuck",
       "root": "examples",
       "bench": true
     },
@@ -124,7 +157,7 @@
       "description": "Boost converter · SOIC-8.",
       "topology": "Boost",
       "package": "SOIC-8",
-      "directory": "lm5001-soic8-boost",
+      "directory": "references/lm5001-soic8-boost",
       "root": "examples",
       "bench": true
     },
@@ -135,7 +168,7 @@
       "description": "Charge pump converter · WSON-8.",
       "topology": "Charge pump",
       "package": "WSON-8",
-      "directory": "lm27761-wson8-pump",
+      "directory": "references/lm27761-wson8-pump",
       "root": "examples",
       "bench": true
     },
@@ -146,7 +179,7 @@
       "description": "Buck converter · SOT-23-6.",
       "topology": "Buck",
       "package": "SOT-23-6",
-      "directory": "lmr12010-sot236-buck",
+      "directory": "references/lmr12010-sot236-buck",
       "root": "examples",
       "bench": true
     },
@@ -157,7 +190,7 @@
       "description": "Buck-Boost converter · BGA-8.",
       "topology": "Buck-Boost",
       "package": "BGA-8",
-      "directory": "lmr70503-bga8-buckboost",
+      "directory": "references/lmr70503-bga8-buckboost",
       "root": "examples",
       "bench": true
     },
@@ -168,20 +201,9 @@
       "description": "Buck converter · TO-220-7.",
       "topology": "Buck",
       "package": "TO-220-7",
-      "directory": "lm2598-to220-7-buck",
+      "directory": "references/lm2598-to220-7-buck",
       "root": "examples",
       "bench": true
-    },
-    {
-      "id": "dc-electronic-load",
-      "file": "dc-electronic-load",
-      "title": "DC Electronic Load",
-      "description": "LM358 · Dual current sink",
-      "topology": "Constant-current load",
-      "package": "DIP-8",
-      "directory": "dc-electronic-load",
-      "root": "examples",
-      "bench": false
     }
   ]
 }

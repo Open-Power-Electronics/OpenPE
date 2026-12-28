@@ -2,13 +2,20 @@ import { createHash } from 'node:crypto';
 import { lstat, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseSExpr, child, children, val, quote, exampleModelPath } from '../server/library-format.mjs';
+import {
+  parseSExpr,
+  child,
+  children,
+  val,
+  quote,
+  exampleModelPath,
+} from '../server/generated/library-format.mjs';
 import {
   emcAnalyticalReplacement,
   mountingFootprints,
   mountingModel,
   mountingModelLink,
-} from './emc-flyback-analytical-models.mjs';
+} from './examples/emc-flyback/analytical-models.mjs';
 
 const repository = fileURLToPath(new URL('../', import.meta.url));
 const root = path.join(repository, 'resources/example-catalog/sources/emc-flyback');

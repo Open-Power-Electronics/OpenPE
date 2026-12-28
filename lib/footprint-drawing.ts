@@ -1,22 +1,22 @@
 import { uid, type Point } from './circuit';
-import type { BoardLine, Footprint, FootprintModel, Pad, PCB } from './pcb';
-import { assertPCBLockedEdits } from './pcb-lock';
-import { padCopperLayers } from './pcb-connectivity';
-import { padApertureLayers, padHasElectricalPin } from './pcb-pad-role';
+import type { BoardLine, Footprint, FootprintModel, Pad, PCB } from './pcb/board';
+import { assertPCBLockedEdits } from './pcb/lock';
+import { padCopperLayers } from './pcb/connectivity';
+import { padApertureLayers, padHasElectricalPin } from './pcb/pad-role';
 import {
   insidePolygon,
   pointSegmentDistance,
   segmentDistance,
   trackTouchesPolygon,
-} from './pcb-collision';
-import { padPolygon } from './pcb-polygons';
-import { validateCustomPad } from './pcb-custom-pad';
-import { runPCBDesignRules } from './pcb-drc';
-import { flipPCBFootprint, footprintPoint, padDrillLine, readLibraryFootprint } from './pcb-layout';
-import { validateComponentStepBodies, type ComponentStepBody } from './component-step';
-import { padDrillClearance } from './pcb-drill';
-import { pcbArc, pcbArcBoundsPoints, validatePCBPadTrapezoid } from './pcb-geometry';
-import { pcbViaCopperLayers } from './pcb-native-via';
+} from './pcb/collision';
+import { padPolygon } from './pcb/polygons';
+import { validateCustomPad } from './pcb/custom-pad';
+import { runPCBDesignRules } from './pcb/checks/drc';
+import { flipPCBFootprint, footprintPoint, padDrillLine, readLibraryFootprint } from './pcb/layout';
+import { validateComponentStepBodies, type ComponentStepBody } from './assembly/component-step';
+import { padDrillClearance } from './pcb/drill';
+import { pcbArc, pcbArcBoundsPoints, validatePCBPadTrapezoid } from './pcb/geometry';
+import { pcbViaCopperLayers } from './pcb/native-via';
 
 export type FootprintDrawing = {
   pads: (Omit<

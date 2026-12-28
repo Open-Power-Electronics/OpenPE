@@ -7,7 +7,7 @@ import {
   useRef,
   useSyncExternalStore,
 } from 'react';
-import type { ProjectNavigationItem } from './ProjectNavigation';
+import type { ProjectNavigationItem } from './project/ProjectNavigation';
 
 export const emptyWorkspaceProjects: readonly ProjectNavigationItem[] = Object.freeze([]);
 const noSubscription = () => () => {};

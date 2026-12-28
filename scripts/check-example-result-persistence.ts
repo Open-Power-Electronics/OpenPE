@@ -6,9 +6,9 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pairedSimulationExamples } from './home-simulation-verification';
 import { homeExampleCatalog, homeExampleNativePath } from '../lib/home-examples';
-import { projectFromNativeFiles, serializeProject } from '../lib/project';
+import { projectFromNativeFiles, serializeProject } from '../lib/project/model';
 import { spiceProjectDirectory } from '../plugins/runtime/project-data.mjs';
-import { projectSchematicPages } from '../lib/kicad-project';
+import { projectSchematicPages } from '../lib/kicad/project';
 import {
   buildSpiceDeck,
   defaultTransient,
@@ -25,10 +25,10 @@ import {
   findSimulationResult,
 } from '../plugins/spice-simulation/host/spice.mjs';
 import { runThermalSimulation } from '../plugins/layout-thermal/host/thermal-runtime.mjs';
-import { createProjectSpiceStore } from '../server/project-spice-files.mjs';
-import { createProjectThermalStore } from '../server/project-thermal-files.mjs';
-import { readProjectModelFile } from '../server/project-model-files.mjs';
-import { projectSimulationModels } from '../server/project-models.mjs';
+import { createProjectSpiceStore } from '../server/project/spice-files.mjs';
+import { createProjectThermalStore } from '../server/project/thermal-files.mjs';
+import { readProjectModelFile } from '../server/project/model-files.mjs';
+import { projectSimulationModels } from '../server/project/models.mjs';
 import { startServer } from '../server/index.mjs';
 
 const launchServer = startServer as unknown as (
@@ -220,7 +220,7 @@ for (const entry of entries) {
     assert.deepEqual(loadedSpice.config, config);
     assert.deepEqual(loadedSpice.result, spice);
     if (panel) {
-      const { checkSavedPanel } = await import('./saved-spice-panel.mjs');
+      const { checkSavedPanel } = await import('./test-support/saved-spice-panel.mjs');
       const output =
         spice.traces.find(
           (t) =>

@@ -1,16 +1,15 @@
 import { lstat, readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { homeExampleCatalog, homeExampleNativePath } from '../lib/home-examples';
-import { referenceExamples } from '../lib/reference-catalog';
+import { homeExampleCatalog, homeExampleNativePath, homeReferences } from '../lib/home-examples';
 import { readExampleProject } from './read-example-project';
 import { prepareReferenceModels } from './download-example-models';
-import { verifyEmcFlybackModels } from './verify-emc-flyback-models';
+import { verifyPowerModel } from './verify-power-models';
 import {
   prepareExampleFootprints,
   verifyExampleFootprints,
 } from '../server/example-footprints.mjs';
-import { readProjectModelFile } from '../server/project-model-files.mjs';
+import { readProjectModelFile } from '../server/project/model-files.mjs';
 import { prepareStepPreviews } from './prepare-step-meshes.mjs';
 
 const workspace = fileURLToPath(new URL('../', import.meta.url));
@@ -34,14 +33,12 @@ async function prepareDefaultExamples(sidecars: boolean) {
     const destination = path.join(workspace, homeExampleNativePath(entry.id));
     const project = readExampleProject(entry.id);
     if (sidecars) await prepareExampleFootprints(project, destination);
-    if (entry.id === 'emc-flyback-demo') {
-      await verifyEmcFlybackModels(project);
+    if (!homeReferences.some((reference) => reference.id === entry.id)) {
+      await verifyPowerModel(entry, project);
       continue;
     }
-    if (referenceExamples.some((reference) => reference.id === entry.id)) {
-      await prepareReferenceModels(project, entry.id, sidecars);
-      if (!sidecars) continue;
-    }
+    await prepareReferenceModels(project, entry.id, sidecars);
+    if (!sidecars) continue;
     for (const model of project.simulationModels ?? [])
       if (!(await readProjectModelFile(destination, model)))
         throw new Error(

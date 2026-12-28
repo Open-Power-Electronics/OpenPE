@@ -1,15 +1,12 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import homeManifest from '../resources/example-catalog/home-manifest.json' with { type: 'json' };
-import { emcFlybackModelLock, powerModelLock } from './example-models-lock.mjs';
-import { readProjectModelFile } from './project-model-files.mjs';
+import { powerModelLock } from './generated/example-models-lock.mjs';
+import { readProjectModelFile } from './project/model-files.mjs';
 import { createTiModelStore } from './ti-models.mjs';
 
 const bundled = new Map(
-  [
-    ...emcFlybackModelLock.models.map((model) => ['emc-flyback', model]),
-    ...Object.entries(powerModelLock.projects),
-  ].map(([stem, model]) => [model.id, { stem, model }]),
+  Object.entries(powerModelLock.projects).map(([stem, model]) => [model.id, { stem, model }]),
 );
 
 export function createSimulationModelStore(

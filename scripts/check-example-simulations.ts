@@ -1,12 +1,11 @@
 // Explicit real-solver integration check. No Electron launch.
 import { createHomeExample } from './read-example-project';
-import { referenceExamples } from '../lib/reference-catalog';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { mkdir, writeFile, unlink } from 'node:fs/promises';
-import { homeExampleNativePath } from '../lib/home-examples';
+import { homeExampleNativePath, homeReferences } from '../lib/home-examples';
 import { buildSpiceDeck, defaultTransient } from '../plugins/spice-simulation/domain/spice';
 import { buildSpiceDeck as serviceDeck } from '../plugins/spice-simulation/host/spice-format.mjs';
 import {
@@ -14,11 +13,11 @@ import {
   parseProject,
   projectFromNativeFiles,
   projectNativeFiles,
-} from '../lib/project';
+} from '../lib/project/model';
 import { runSimulation } from '../plugins/spice-simulation/host/spice.mjs';
 import { adaptSpiceModels } from '../plugins/spice-simulation/host/spice-model-adapters.mjs';
-import { projectSimulationModels } from '../server/project-models.mjs';
-import { readProjectModelFile, prepareProjectModelFiles } from '../server/project-model-files.mjs';
+import { projectSimulationModels } from '../server/project/models.mjs';
+import { readProjectModelFile, prepareProjectModelFiles } from '../server/project/model-files.mjs';
 import type { SimulationSamples } from '../plugins/spice-simulation/renderer/simulation-stream';
 import { homeSimulationDurationFor, verifyHomeOutput } from './home-simulation-verification';
 
@@ -31,7 +30,7 @@ await mkdir(directory, { recursive: true });
 const offline = async () => {
   throw new Error('Missing separate model file. Run npm run simulation:download-examples first.');
 };
-const cases = referenceExamples.map(({ id }) => ({ id, sourcePath: homeExampleNativePath(id) }));
+const cases = homeReferences.map(({ id }) => ({ id, sourcePath: homeExampleNativePath(id) }));
 const selected = cases.filter((v) => !process.argv[2] || v.id.includes(process.argv[2]));
 assert.ok(selected.length, 'No simulation examples matched the requested filter.');
 let failed = 0;

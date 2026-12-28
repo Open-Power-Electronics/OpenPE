@@ -204,6 +204,9 @@
   padding: var(--space-1) var(--space-2);
   overscroll-behavior: contain;
 }
+.layout-appearance-content:has(.layout-design-layer) {
+  max-height: calc(var(--space-1) + 9 * 26px);
+}
 .layout-design-layer[data-active='true'],
 .layout-net-row[data-active='true'] {
   background: var(--tint);
@@ -783,8 +786,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.layout-tool-settings-close,
-.layout-error button {
+.layout-tool-settings-close {
   width: 30px;
   height: 30px;
   display: grid;
@@ -1242,24 +1244,6 @@
   background: var(--field-surface);
   font-size: var(--font-control);
   line-height: 1.4;
-}
-.layout-error {
-  position: absolute;
-  left: 12px;
-  bottom: 52px;
-  max-width: min(550px, calc(100% - 24px));
-  border: 1px solid var(--line);
-  background: var(--surface);
-  border-radius: var(--radius);
-  color: var(--error-ink);
-  padding: 8px 6px 8px 12px;
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  font-size: var(--font-small);
-  line-height: 1.5;
-  box-shadow: var(--shadow-floating);
-  z-index: 6;
 }
 .layout-placement-empty {
   margin: 0;

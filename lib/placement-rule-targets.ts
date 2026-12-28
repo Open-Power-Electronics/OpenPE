@@ -1,5 +1,5 @@
 import type { Part } from './circuit';
-import type { Footprint, Pad } from './pcb';
+import type { Footprint, Pad } from './pcb/board';
 
 export type PlacementPadTarget = {
   id: string;

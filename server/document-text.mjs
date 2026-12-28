@@ -2,7 +2,7 @@ import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
-import { maxAgentPdfBytes, maxAgentPdfPages } from './agent-file-format.mjs';
+import { maxAgentPdfBytes, maxAgentPdfPages } from './generated/agent-file-format.mjs';
 import { renderDatasheetPage } from './datasheets.mjs';
 import { officeLimits } from './office-text.mjs';
 

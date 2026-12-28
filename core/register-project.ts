@@ -1,8 +1,8 @@
 import type { CapabilityHost } from '../api/capabilities';
 import { ProjectCore, coreCommandDefinitions, coreQueryDefinitions } from './project-core';
-import { parseProject, type Project } from '../lib/project';
-import type { ModelCadObject } from '../lib/model-cad';
-import { agentCoreResult, prepareAgentCoreInput } from '../lib/agent-project-access';
+import { parseProject, type Project } from '../lib/project/model';
+import type { ModelCadObject } from '../lib/assembly/cad/geometry';
+import { agentCoreResult, prepareAgentCoreInput } from '../lib/agent/project-access';
 import type { RuleSeveritySettings } from '../lib/design-rule-checks';
 
 /** Register the same document engine for human and Agent transports. */

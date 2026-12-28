@@ -6,14 +6,14 @@ import path from 'node:path';
 import { engineeringResources } from './engineering-resources.mjs';
 import { logicalSuffixOfCanonical } from './host-path.cjs';
 import { hostSolverPlatform } from './solver-platform.mjs';
-import { createStepParserPool } from './libraries.mjs';
-import { validateComponentStepBodies } from './component-step-format.mjs';
+import { createStepParserPool } from './library/service.mjs';
+import { validateComponentStepBodies } from './generated/component-step-format.mjs';
 import {
   assemblyArchive,
   assemblyFeatures,
   maxAssemblyBytes,
   placeAssemblyShape,
-} from './project-format.mjs';
+} from './generated/project-format.mjs';
 import {
   modelCadGeometryKey,
   modelCadRequiresPreparation,
@@ -22,7 +22,7 @@ import {
   validateModelCad,
   validateModelCadObject,
   validateModelCadShape,
-} from './model-cad-format.mjs';
+} from './generated/model-cad-format.mjs';
 
 const failure = (message) => new Error(`Model CAD: ${message}`);
 

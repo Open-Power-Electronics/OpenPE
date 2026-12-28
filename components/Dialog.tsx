@@ -10,7 +10,7 @@ export type DialogSizeProps = {
   onResize?: (size: InspectorSize) => void;
 };
 
-export { hasOpenOverlay } from './openOverlay';
+export { hasOpenOverlay } from './open-overlay';
 
 export function DialogSummary({ children, details }: { children: string; details?: string }) {
   return details ? (

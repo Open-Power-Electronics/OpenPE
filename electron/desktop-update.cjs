@@ -178,7 +178,7 @@ function createDesktopUpdate({ installedVersion, installer, fetcher, onChange })
       if (!installed || !installer || shutdown.signal.aborted) return;
       const signal = AbortSignal.any([shutdown.signal, AbortSignal.timeout(checkTimeout)]);
       try {
-        const { readCatalogBytes } = await import('../server/online-library-fetch.mjs');
+        const { readCatalogBytes } = await import('../server/library/online-fetch.mjs');
         const bytes = await readCatalogBytes(
           'GitHub',
           fetcher,

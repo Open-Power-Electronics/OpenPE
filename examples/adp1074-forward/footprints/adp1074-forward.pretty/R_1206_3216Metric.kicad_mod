@@ -1,0 +1,101 @@
+(footprint "R_1206_3216Metric"
+  (version 20260206)
+  (generator "openpe")
+  (layer "F.Cu")
+  (property "Reference" "REF**"
+    (at 2.28 -1.12 0)
+    (unlocked yes)
+    (layer "F.SilkS")
+    (effects
+      (font
+        (size 0.762 0.762)
+        (thickness 0.1524))
+      (justify left top)))
+  (property "Value" "R_1206_3216Metric"
+    (at 0 2.032 0)
+    (unlocked yes)
+    (layer "F.Fab")
+    (effects
+      (font
+        (size 0.762 0.762)
+        (thickness 0.1524))
+      (justify left)))
+  (duplicate_pad_numbers_are_jumpers no)
+  (fp_line
+    (start 0.8995 -1.12)
+    (end -0.8995 -1.12)
+    (stroke
+      (width 0.1524)
+      (type solid))
+    (layer "F.SilkS"))
+  (fp_line
+    (start 0.8995 1.12)
+    (end -0.8995 1.12)
+    (stroke
+      (width 0.1524)
+      (type solid))
+    (layer "F.SilkS"))
+  (fp_rect
+    (start -2.28 -1.12)
+    (end 2.28 1.12)
+    (stroke
+      (width 0.00635)
+      (type solid))
+    (fill no)
+    (layer "F.CrtYd"))
+  (fp_rect
+    (start -2.28 -1.12)
+    (end 2.28 1.12)
+    (stroke
+      (width 0.0254)
+      (type default))
+    (fill no)
+    (layer "F.Fab"))
+  (fp_text user "${REFERENCE}"
+    (at 0 3.302 0)
+    (unlocked yes)
+    (layer "F.Fab")
+    (effects
+      (font
+        (size 0.762 0.762)
+        (thickness 0.1524))
+      (justify left)))
+  (pad "1" smd roundrect
+    (at -1.462 0 0)
+    (size 1.125 1.75)
+    (layers "F.Cu" "F.Mask" "F.Paste")
+    (roundrect_rratio 0.25)
+    (teardrops
+      (best_length_ratio 0.5)
+      (max_length 1)
+      (best_width_ratio 1)
+      (max_width 2)
+      (curved_edges yes)
+      (filter_ratio 0.9)
+      (enabled yes)
+      (allow_two_segments yes)
+      (prefer_zone_connections yes)))
+  (pad "2" smd roundrect
+    (at 1.462 0 0)
+    (size 1.125 1.75)
+    (layers "F.Cu" "F.Mask" "F.Paste")
+    (roundrect_rratio 0.25)
+    (teardrops
+      (best_length_ratio 0.5)
+      (max_length 1)
+      (best_width_ratio 1)
+      (max_width 2)
+      (curved_edges yes)
+      (filter_ratio 0.9)
+      (enabled yes)
+      (allow_two_segments yes)
+      (prefer_zone_connections yes)))
+  (embedded_fonts no)
+  (attr smd)
+  (model "${KIPRJMOD}/models/R_1206_3216Metric.step"
+    (offset
+      (xyz 0 0 0))
+    (scale
+      (xyz 1 1 1))
+    (rotate
+      (xyz 0 0 0))))

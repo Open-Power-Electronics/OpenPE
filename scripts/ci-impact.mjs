@@ -4,11 +4,11 @@ import { createRequire } from 'node:module';
 import { posix as path } from 'node:path';
 
 const docs =
-  /^(?:docs\/(?:releases\/)?[^/]+\.md|(?:AGENTS|CONTRIBUTING|DESIGN|README(?:\.zh-CN)?)\.md)$/;
+  /^(?:docs\/(?:[^/]+\/)*[^/]+\.md|(?:AGENTS|CONTRIBUTING|DESIGN|README(?:\.zh-CN)?)\.md)$/;
 const globalInput =
   /^(?:package(?:-lock)?\.json|tsconfig\.json|next\.config\.mjs|\.nvmrc|\.npmrc|\.gitattributes)$/;
-const rustInput = /^(?:rust\/|rust-toolchain\.toml$|scripts\/build-pcb-geometry\.mjs$)/;
-const wasmTests = ['pcb-geometry-kernel', 'pcb-geometry-service', 'sexpr-wasm', 'desktop-startup'];
+const rustInput = /^(?:rust\/|rust-toolchain\.toml$|scripts\/build-openpe-kernel\.mjs$)/;
+const kernelAsset = 'public/openpe-kernel.wasm';
 const formatInput =
   /^(?:(?:api|context|lib|plugins|resources|schemas|server)\/|scripts\/(?:build-format|build-manufacturing-font|owned-validator-source|ajv-length-guard)\.mjs$)/;
 
@@ -66,29 +66,28 @@ export function docsOnly(files) {
 
 // Prerequisites affect setup and full-shard placement, never test selection.
 export const resourceTests = new Map([
-  ['tests/component-model-service.test.ts', ['examples']],
-  ['tests/emc-analytical-models.test.ts', ['examples']],
-  ['tests/emc-flyback-assets.test.ts', ['examples']],
-  ['tests/library-preview-index.test.ts', ['examples']],
-  ['tests/lm2596-adjustable.test.ts', ['models']],
-  ['tests/pcb-layout.test.ts', ['libraries']],
-  ['tests/pfc-boost-stm32.test.ts', ['examples']],
-  ['tests/prepared-examples.test.ts', ['examples']],
-  ['tests/reference-assets.test.ts', ['examples', 'libraries']],
-  ['tests/simulation-model-files.test.ts', ['models']],
-  ['tests/spice-lm25017.test.ts', ['models']],
-  ['tests/spice-model-adapters.test.ts', ['models']],
-  ['tests/spice-model-picker.test.ts', ['models']],
-  ['tests/step-appearance.test.ts', ['examples']],
-  ['tests/step-previews.test.ts', ['examples']],
+  ['tests/assembly/component-model-service.test.ts', ['examples']],
+  ['tests/analysis/emc-analytical-models.test.ts', ['examples']],
+  ['tests/examples/emc-flyback-assets.test.ts', ['examples']],
+  ['tests/library/preview-index.test.ts', ['examples']],
+  ['tests/pcb/layout.test.ts', ['libraries']],
+  ['tests/examples/pfc-boost-stm32.test.ts', ['examples']],
+  ['tests/examples/preparation.test.ts', ['examples']],
+  ['tests/examples/reference-assets.test.ts', ['examples', 'libraries']],
+  ['tests/simulation/model-files.test.ts', ['models']],
+  ['tests/spice/lm25017.test.ts', ['models']],
+  ['tests/spice/lm2596-adjustable.test.ts', ['models']],
+  ['tests/spice/model-adapters.test.ts', ['models']],
+  ['tests/spice/model-picker.test.ts', ['models']],
+  ['tests/assembly/step-appearance.test.ts', ['examples']],
+  ['tests/assembly/step-previews.test.ts', ['examples']],
 ]);
 
 // Imports do not describe files loaded by the Rust builder, native readers,
 // generated workers or workflow commands.
 const related = [
-  [rustInput, wasmTests],
   // Exercise native resource preparation on a clean runner when its scheduling changes.
-  [/^scripts\/(?:ci|prepare-ci)\.mjs$/, ['prepared-examples']],
+  [/^scripts\/(?:ci|prepare-ci)\.mjs$/, ['examples/preparation']],
   [
     /^\.github\/workflows\/ci\.yml$/,
     ['ci-impact', 'ci-dependencies', 'ci-preparation', 'test-runner'],
@@ -97,25 +96,35 @@ const related = [
     /^\.github\/workflows\/release-build\.yml$/,
     ['ci-preparation', 'release-artifacts', 'solver-release'],
   ],
-  [/^scripts\/build-format\.mjs$/, ['project', 'owned-validation', 'ajv-length-guard']],
+  [/^scripts\/build-format\.mjs$/, ['core/project', 'owned-validation', 'ajv-length-guard']],
   [
     /^(?:examples\/|resources\/example-catalog\/|scripts\/build-home-previews\.mjs$)/,
-    ['home-distribution', 'native-example-portability', 'reference-home', 'prepared-examples'],
+    [
+      'examples/home-distribution',
+      'native/example-portability',
+      'examples/reference-home',
+      'examples/preparation',
+    ],
   ],
   [
-    /^(?:resources\/kicad\.lock\.json|scripts\/download-libraries\.mjs)$/,
-    ['pcb-layout', 'reference-assets'],
+    /^(?:resources\/kicad-lock\.json|scripts\/download-libraries\.mjs)$/,
+    ['pcb/layout', 'examples/reference-assets'],
   ],
   [
-    /^scripts\/(?:download-example-models\.ts|verify-emc-flyback-models\.ts)$/,
-    ['simulation-model-files', 'spice-model-adapters', 'prepared-examples'],
+    /^scripts\/(?:download-example-models\.ts|verify-power-models\.ts|examples\/shared\/pinned-file\.mjs)$/,
+    ['simulation/model-files', 'spice/model-adapters', 'examples/preparation'],
   ],
   [
-    /^scripts\/(?:prepare-default-examples\.ts|prepare-emc-analytical-models\.ts|download-manufacturer-models\.mjs|prepare-step-meshes\.mjs)$/,
-    ['emc-analytical-models', 'emc-flyback-assets', 'prepared-examples', 'step-previews'],
+    /^scripts\/(?:prepare-default-examples\.ts|prepare-emc-analytical-models\.ts|download-manufacturer-models\.mjs|prepare-step-meshes\.mjs|examples\/shared\/pinned-file\.mjs)$/,
+    [
+      'analysis/emc-analytical-models',
+      'examples/emc-flyback-assets',
+      'examples/preparation',
+      'assembly/step-previews',
+    ],
   ],
-  [/^tests\/fixtures\/schematic-hierarchy\//, ['schematic-files', 'kicad-project']],
-  [/^plugins\/power-simulation\/native\//, ['project-power-files', 'power-simulation']],
+  [/^tests\/fixtures\/schematic-hierarchy\//, ['schematic/files', 'kicad/project']],
+  [/^plugins\/power-simulation\/native\//, ['project/power-files', 'simulation/pulsim']],
 ];
 
 async function testDependents(root, tests) {
@@ -162,8 +171,9 @@ async function testDependents(root, tests) {
     if (!/\.[cm]?[jt]sx?$/.test(file)) continue;
     const source = await readFile(path.join(root, file), 'utf8');
     const fixture = file.startsWith('tests/');
-    if (!fixture && !/new\s+(?:URL|Worker)\s*\(|__dirname/.test(source)) continue;
-    if (fixture && !/\(\s*['"\x60](?:\.{1,2}\/|[\w-]+\/)/.test(source)) continue;
+    // A worker URL or test file read may contain comments before its
+    // arguments. Only the syntax tree can distinguish a call from a string.
+    if (!fixture && !/\b(?:URL|Worker|__dirname)\b/.test(source)) continue;
     function visit(node) {
       if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
         const [arg, name] = node.arguments ?? [];
@@ -177,7 +187,7 @@ async function testDependents(root, tests) {
           const ref = arg.text;
           if (ctor === 'Worker' && ref.startsWith('/') && !ref.startsWith('//'))
             add(path.join('public', ref), file);
-          else if (/^(?:\.{1,2}\/|[\w-]+\/).+\.\w+$/.test(ref))
+          else if (/^(?:\.{1,2}\/|[\w-]+\/).+\.[\w-]+$/.test(ref))
             add(ref.startsWith('.') ? path.join(path.dirname(file), ref) : ref, file);
         }
         if (
@@ -200,18 +210,29 @@ export function needsFormat(files) {
   return files === null || files.some((file) => globalInput.test(file) || formatInput.test(file));
 }
 
+function includeDependents(consumers, causes) {
+  // Map iteration visits new entries. Each affected node enters the queue once.
+  for (const [file, reason] of causes)
+    for (const parent of consumers.get(file) ?? [])
+      if (!causes.has(parent)) causes.set(parent, reason);
+}
+
 export async function affectedTests(root, tests, files) {
-  if (!tests.length) throw new Error('No test files found in tests/*.test.ts.');
+  if (!tests.length) throw new Error('No test files found under tests/.');
   const sharedInput = files === null ? 'no base' : files.find((file) => globalInput.test(file));
   const rust = files === null || files.some((file) => rustInput.test(file));
   const format = needsFormat(files);
   const causes = new Map();
+  const kernelReaders = new Map([[kernelAsset, kernelAsset]]);
   if (sharedInput) {
     for (const file of tests) causes.set(file, sharedInput);
   } else {
     for (const file of files) {
       if (docs.test(file)) continue;
       causes.set(file, file);
+      // The build produces a single module for all domains. Reach its tests
+      // through their reads of the asset, including shared fixture imports.
+      if (rustInput.test(file)) causes.set(kernelAsset, file);
       // The reader constructs filenames from the catalog at runtime.
       if (file.startsWith('examples/')) causes.set('scripts/standard-examples.mjs', file);
       for (const [pattern, names] of related)
@@ -219,10 +240,8 @@ export async function affectedTests(root, tests, files) {
           for (const name of names) causes.set('tests/' + name + '.test.ts', file);
     }
     const consumers = await testDependents(root, tests);
-    // Map iteration visits new entries. Each affected node enters the queue once.
-    for (const [file, reason] of causes)
-      for (const parent of consumers.get(file) ?? [])
-        if (!causes.has(parent)) causes.set(parent, reason);
+    includeDependents(consumers, causes);
+    includeDependents(consumers, kernelReaders);
   }
   const run = [...tests]
     .sort()
@@ -230,6 +249,6 @@ export async function affectedTests(root, tests, files) {
     .map((file) => ({ file, cause: causes.get(file) }));
   const resources = new Set(run.flatMap(({ file }) => resourceTests.get(file) ?? []));
   if (resources.has('examples')) resources.delete('models');
-  const geometry = wasmTests.some((name) => causes.has('tests/' + name + '.test.ts'));
-  return { rust, geometry, format, run, resources };
+  const kernel = Boolean(sharedInput) || run.some(({ file }) => kernelReaders.has(file));
+  return { rust, kernel, format, run, resources };
 }

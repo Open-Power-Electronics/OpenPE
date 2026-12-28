@@ -2,7 +2,7 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const fs = require('node:fs/promises');
 const { isUtf8 } = require('node:buffer');
-const { isPluginProjectData } = require('../server/plugin-project-format.cjs');
+const { isPluginProjectData } = require('../server/generated/plugin-project-format.cjs');
 const { designFile } = require('./project-locks.cjs');
 const { canonicalGrantPath } = require('../server/host-path.cjs');
 
@@ -187,7 +187,7 @@ function validateNativeFiles(bundle) {
 }
 
 async function importAssembly(content, resourceRoot) {
-  const { importAssemblyArchive } = await import('../server/freecad-reader.mjs');
+  const { importAssemblyArchive } = await import('../server/assembly/freecad/reader.mjs');
   return importAssemblyArchive(content, undefined, resourceRoot);
 }
 
@@ -278,7 +278,7 @@ async function readNativeProject(file, resourceRoot, locks, assemblySource = imp
   };
   let declaredRoot;
   if (/\.kicad_pro$/i.test(entry)) {
-    const { readKiCadProjectRoot } = await import('../server/project-format.mjs');
+    const { readKiCadProjectRoot } = await import('../server/generated/project-format.mjs');
     declaredRoot = readKiCadProjectRoot((await readSource(entry)).source);
     if (declaredRoot && !nativeName(declaredRoot))
       throw new Error('The top-level schematic must stay inside its project folder.');
@@ -439,7 +439,7 @@ async function preflightNativeProject(file, bundle, options = {}) {
     options.locks?.claim(target, info);
     const record = { item, target, info, remove: item === obsolete || retiring.has(item.name) };
     if (isAssembly(item.name)) {
-      const { assemblyModel } = await import('../server/project-format.mjs');
+      const { assemblyModel } = await import('../server/generated/project-format.mjs');
       if (!record.remove) record.model = assemblyModel(item.source);
       const expected = retiring.has(item.name)
         ? options.originalAssembly

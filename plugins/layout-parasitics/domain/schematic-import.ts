@@ -9,19 +9,19 @@ import {
   type Part,
   type Point,
 } from '../../../lib/circuit';
-import { symbolAnnotation, unitPins } from '../../../lib/library';
-import type { PCB } from '../../../lib/pcb';
-import { findSchematic, replaceSchematic, type Project } from '../../../lib/project';
+import { symbolAnnotation, unitPins } from '../../../lib/library/catalog';
+import type { PCB } from '../../../lib/pcb/board';
+import { findSchematic, replaceSchematic, type Project } from '../../../lib/project/model';
 import {
   prepareSchematicSheet,
   projectSchematicPages,
   projectSchematicSymbols,
   schematicSheetDimensions,
-} from '../../../lib/kicad-project';
-import { maxSchematicPages, type SheetPage } from '../../../lib/schematic-hierarchy';
-import { prepareSchematicSection } from '../../../lib/schematic-section';
-import { child, val } from '../../../lib/sexpr';
-import { symbolBodyBounds } from '../../../lib/symbol-bounds';
+} from '../../../lib/kicad/project';
+import { maxSchematicPages, type SheetPage } from '../../../lib/schematic/hierarchy';
+import { prepareSchematicSection } from '../../../lib/schematic/section';
+import { child, val } from '../../../lib/kicad/sexpr';
+import { symbolBodyBounds } from '../../../lib/schematic/symbol-bounds';
 import { type CopperConnectionBranch, reduceCopperNetwork } from './connection-simplification';
 import { measureLayoutParasitics, type ParasiticsMeasurementInput } from './measurement';
 import { extractLayoutParasiticsNetwork, type ParasiticsNetworkInput } from './network';

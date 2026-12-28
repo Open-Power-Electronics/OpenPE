@@ -1,5 +1,5 @@
 import { copyNativeExample, exampleNativeFiles } from '../lib/example-copy';
-import { projectFromNativeExample } from '../lib/kicad-project';
+import { projectFromNativeExample } from '../lib/kicad/project';
 import { exampleProvenance, readStandardExample } from './standard-examples.mjs';
 
 export function readExampleFiles(id: string) {

@@ -10,7 +10,7 @@ import {
 import { createPortal } from 'react-dom';
 import PanelFind from './PanelFind';
 import { findScopeAtPoint, isPanelFindShortcut, type FindScope } from './panel-find';
-import { hasOpenOverlay } from './openOverlay';
+import { hasOpenOverlay } from './open-overlay';
 
 export type PanelFindHandle = {
   open: () => void;

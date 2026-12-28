@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { Plus, Square, Trash2 } from 'lucide-react';
-import EditorAnalysisHeader from '../../../components/EditorAnalysisHeader';
+import EditorAnalysisHeader from '../../../components/analysis/EditorAnalysisHeader';
 import { RunIcon } from '../../../components/EditorIcons';
 import FooterAction from '../../../components/FooterAction';
 import PluginLogo from '../../../components/PluginLogo';
@@ -8,8 +8,8 @@ import QuantityInput from '../../../components/QuantityInput';
 import Select, { type SelectOption } from '../../../components/Select';
 import { formatFixedQuantity, readQuantity } from '../../../components/quantity-units';
 import type { Circuit } from '../../../lib/circuit';
-import { padCopperLayers } from '../../../lib/pcb-connectivity';
-import type { PCB } from '../../../lib/pcb';
+import { padCopperLayers } from '../../../lib/pcb/connectivity';
+import type { PCB } from '../../../lib/pcb/board';
 import { SPICE_PLUGIN_ID } from '../../catalog.mjs';
 import {
   PARASITICS_DEFAULTS,

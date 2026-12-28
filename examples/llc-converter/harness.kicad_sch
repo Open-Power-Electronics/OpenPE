@@ -3680,4 +3680,21 @@
         (size 2.3 2.3)
         (bold yes))
       (justify left))
-    (uuid "3c628ddc-37e6-5251-a409-7c1ac7c6826b")))
+    (uuid "3c628ddc-37e6-5251-a409-7c1ac7c6826b"))
+  (text "07   /   HARNESS AND WINDING"
+    (exclude_from_sim no)
+    (at 10.242 36.904 0)
+    (effects
+      (font
+        (size 2.8 2.8)
+        (bold yes))
+      (justify left))
+    (uuid "4af3fea4-f264-5037-a717-196e9442d3dd"))
+  (text "LLC   /   ISOLATED POWER + BIAS"
+    (exclude_from_sim no)
+    (at 133.94 36.904 0)
+    (effects
+      (font
+        (size 1.8 1.8))
+      (justify right))
+    (uuid "fa3a9db9-aed4-55db-ab3a-ca55c7858947")))

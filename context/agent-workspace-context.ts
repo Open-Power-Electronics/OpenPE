@@ -3,8 +3,8 @@ import {
   parseProject,
   projectSchematicFingerprint,
   projectSchematicPages,
-} from '../lib/project';
-import { isAgentWorkspaceDesignFile } from '../lib/agent-project-access';
+} from '../lib/project/model';
+import { isAgentWorkspaceDesignFile } from '../lib/agent/project-access';
 import { projectDatasheetContext, type ProjectDatasheetContext } from '../lib/example-datasheets';
 import type { AgentSimulationContext } from './agent-simulation-context';
 import { validateAgentThermalContext, type AgentThermalContext } from './agent-thermal-context';

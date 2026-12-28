@@ -1,10 +1,11 @@
 // Host-infrastructure tooling for reviewed reference assets; never imported by the app.
-import { createHash, randomUUID } from 'node:crypto';
-import { lstat, readFile, mkdir, writeFile, link, unlink } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { readStandardExample } from './standard-examples.mjs';
+import { publishPinnedFile, readPinnedFile } from './examples/shared/pinned-file.mjs';
 
 /**
  * @typedef {{category: string, unit: string, values: {min: number|null, typ: number|null, max: number|null}, conditions: string, source: {page: number, section: string, row: string}, notes?: string}} DatasheetParameter
@@ -23,7 +24,10 @@ import { tsImport } from 'tsx/esm/api';
 const repositoryRoot = fileURLToPath(new URL('../', import.meta.url));
 
 async function exampleComponents(id, root) {
-  const { parseSExpr, children, child, val } = await tsImport('../lib/sexpr.ts', import.meta.url);
+  const { parseSExpr, children, child, val } = await tsImport(
+    '../lib/kicad/sexpr.ts',
+    import.meta.url,
+  );
   const { files } = readStandardExample(id, { root });
   return files
     .filter(({ name }) => name.endsWith('.kicad_sch'))
@@ -233,36 +237,11 @@ function verifyBytes(data, record) {
     );
 }
 
-async function ensureDirectory(directory, create = false) {
-  // Check every ancestor before mkdir/read/write; do not follow linked asset folders.
-  const absolute = path.resolve(directory);
-  const parent = path.dirname(absolute);
-  if (parent !== absolute) await ensureDirectory(parent, create);
-  try {
-    const info = await lstat(absolute);
-    if (!info.isDirectory() || info.isSymbolicLink())
-      throw new Error(`Not an ordinary directory: ${absolute}`);
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-    if (create) await mkdir(absolute);
-  }
-}
-
 export async function verifyDatasheet(record, directory) {
-  await ensureDirectory(directory);
   const file = path.join(directory, record.datasheet.filename);
-  let info;
-  try {
-    info = await lstat(file);
-  } catch (error) {
-    if (error.code === 'ENOENT') return false;
-    throw error;
-  }
-  if (!info.isFile() || info.isSymbolicLink() || info.size !== record.datasheet.bytes)
-    throw new Error(
-      `${record.ic.family}: existing PDF has an unexpected type or size; it was preserved`,
-    );
-  verifyBytes(await readFile(file), record);
+  const bytes = await readPinnedFile(file, record.datasheet.bytes);
+  if (!bytes) return false;
+  verifyBytes(bytes, record);
   return true;
 }
 
@@ -319,19 +298,8 @@ async function downloadPinnedPdf(record, directory, fetchImpl = fetch) {
   }
   const data = Buffer.concat(chunks);
   verifyBytes(data, record);
-  await ensureDirectory(directory, true);
   const file = path.join(directory, record.datasheet.filename);
-  const temporary = `${file}.${randomUUID()}.tmp`;
-  try {
-    await writeFile(temporary, data, { flag: 'wx' });
-    // Publish a complete file without replacing a file created by another process.
-    await link(temporary, file);
-  } finally {
-    await unlink(temporary).catch((error) => {
-      if (error.code !== 'ENOENT') throw error;
-    });
-  }
-  return 'downloaded';
+  return (await publishPinnedFile(file, data, signal)) ? 'downloaded' : 'cached';
 }
 
 async function main() {

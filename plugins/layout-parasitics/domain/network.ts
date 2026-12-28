@@ -1,5 +1,5 @@
 import type { Circuit } from '../../../lib/circuit';
-import type { CopperLayer, PCB } from '../../../lib/pcb';
+import type { CopperLayer, PCB } from '../../../lib/pcb/board';
 import {
   parasiticsGeometry,
   prepareCopperGraph,

@@ -1,4 +1,4 @@
-import { polygonResolution } from '../../../lib/pcb-polygons';
+import { polygonResolution } from '../../../lib/pcb/polygons';
 import { coupledInductanceNh, type inductiveFilament } from './path-inductance';
 
 type Wire = NonNullable<ReturnType<typeof inductiveFilament>>;

@@ -9,9 +9,9 @@ import {
   type Part,
   type Point,
 } from '../../lib/circuit';
-import { unitGraphics } from '../../lib/library';
-import { children, child, val } from '../../lib/sexpr';
-import { createProject, exportKiCad } from '../../lib/project';
+import { unitGraphics } from '../../lib/library/catalog';
+import { children, child, val } from '../../lib/kicad/sexpr';
+import { createProject, exportKiCad } from '../../lib/project/model';
 
 export function switchingStageFixture(): Circuit {
   const d = emptyCircuit();

@@ -1,0 +1,2888 @@
+(kicad_symbol_lib
+  (version 20251024)
+  (generator "openpe")
+  (symbol "74435583300"
+    (body_styles demorgan)
+    (pin_names
+      (offset 0.254))
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (duplicate_pin_numbers_are_jumpers no)
+    (property "Reference" "L"
+      (at 6.985 5.08 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.524 1.524))))
+    (property "Value" "74435583300"
+      (at 6.985 -2.54 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.524 1.524))))
+    (property "Footprint" "OpenPE_BUCK:IND_2212-WE-HCI_WRE"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27)
+          (italic yes))))
+    (property "Datasheet" "https://www.we-online.com/catalog/datasheet/74435583300.pdf"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27)
+          (italic yes))))
+    (property "Description" ""
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ki_locked" ""
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ki_keywords" "74435583300"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ki_fp_filters" "IND_2212-WE-HCI_WRE IND_2212-WE-HCI_WRE-M IND_2212-WE-HCI_WRE-L"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (symbol "74435583300_1_1"
+      (polyline
+        (pts
+          (xy 2.54 0)
+          (xy 2.54 1.27))
+        (stroke
+          (width 0.2032)
+          (type default))
+        (fill
+          (type none)))
+      (arc
+        (start 2.54 1.27)
+        (mid 3.81 2.5344)
+        (end 5.08 1.27)
+        (stroke
+          (width 0.2032)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 5.08 0)
+          (xy 5.08 1.27))
+        (stroke
+          (width 0.2032)
+          (type default))
+        (fill
+          (type none)))
+      (arc
+        (start 5.08 1.27)
+        (mid 6.35 2.5344)
+        (end 7.62 1.27)
+        (stroke
+          (width 0.2032)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 7.62 0)
+          (xy 7.62 1.27))
+        (stroke
+          (width 0.2032)
+          (type default))
+        (fill
+          (type none)))
+      (arc
+        (start 7.62 1.27)
+        (mid 8.89 2.5344)
+        (end 10.16 1.27)
+        (stroke
+          (width 0.2032)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 10.16 0)
+          (xy 10.16 1.27))
+        (stroke
+          (width 0.2032)
+          (type default))
+        (fill
+          (type none)))
+      (arc
+        (start 10.16 1.27)
+        (mid 11.43 2.5344)
+        (end 12.7 1.27)
+        (stroke
+          (width 0.2032)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 12.7 0)
+          (xy 12.7 1.27))
+        (stroke
+          (width 0.2032)
+          (type default))
+        (fill
+          (type none)))
+      (pin passive line
+        (at 15.24 0 180)
+        (length 2.54)
+        (name "1"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "1"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 0 0 0)
+        (length 2.54)
+        (name "2"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "2"
+          (effects
+            (font
+              (size 1.27 1.27))))))
+    (symbol "74435583300_1_2"
+      (arc
+        (start -1.27 10.16)
+        (mid -2.5344 11.43)
+        (end -1.27 12.7)
+        (stroke
+          (width 0.2032)
+          (type default))
+        (fill
+          (type none)))
+      (arc
+        (start -1.27 7.62)
+        (mid -2.5344 8.89)
+        (end -1.27 10.16)
+        (stroke
+          (width 0.2032)
+          (type default))
+        (fill
+          (type none)))
+      (arc
+        (start -1.27 5.08)
+        (mid -2.5344 6.35)
+        (end -1.27 7.62)
+        (stroke
+          (width 0.2032)
+          (type default))
+        (fill
+          (type none)))
+      (arc
+        (start -1.27 2.54)
+        (mid -2.5344 3.81)
+        (end -1.27 5.08)
+        (stroke
+          (width 0.2032)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 0 12.7)
+          (xy -1.27 12.7))
+        (stroke
+          (width 0.2032)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 0 10.16)
+          (xy -1.27 10.16))
+        (stroke
+          (width 0.2032)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 0 7.62)
+          (xy -1.27 7.62))
+        (stroke
+          (width 0.2032)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 0 5.08)
+          (xy -1.27 5.08))
+        (stroke
+          (width 0.2032)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 0 2.54)
+          (xy -1.27 2.54))
+        (stroke
+          (width 0.2032)
+          (type default))
+        (fill
+          (type none)))
+      (pin passive line
+        (at 0 15.24 270)
+        (length 2.54)
+        (name "1"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "1"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 0 0 90)
+        (length 2.54)
+        (name "2"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "2"
+          (effects
+            (font
+              (size 1.27 1.27))))))
+    (embedded_fonts no))
+  (symbol "0451.750MRL"
+    (body_styles demorgan)
+    (pin_names
+      (offset 0.254))
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (duplicate_pin_numbers_are_jumpers no)
+    (property "Reference" "F"
+      (at 5.08 3.175 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.524 1.524))))
+    (property "Value" "0451.750MRL"
+      (at 5.08 -3.175 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.524 1.524))))
+    (property "Footprint" "OpenPE_BUCK:0451Series_LTF"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27)
+          (italic yes))))
+    (property "Datasheet" "0451.750MRL"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27)
+          (italic yes))))
+    (property "Description" ""
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ki_locked" ""
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ki_keywords" "0451.750MRL"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ki_fp_filters" "0451Series_LTF 0451Series_LTF-M 0451Series_LTF-L"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (symbol "0451.750MRL_1_1"
+      (arc
+        (start 2.54 0)
+        (mid 3.81 1.2645)
+        (end 5.08 0)
+        (stroke
+          (width 0.254)
+          (type default))
+        (fill
+          (type none)))
+      (arc
+        (start 7.62 0)
+        (mid 6.35 -1.2645)
+        (end 5.08 0)
+        (stroke
+          (width 0.254)
+          (type default))
+        (fill
+          (type none)))
+      (pin passive line
+        (at 0 0 0)
+        (length 2.54)
+        (name "1"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "1"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 10.16 0 180)
+        (length 2.54)
+        (name "2"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "2"
+          (effects
+            (font
+              (size 1.27 1.27))))))
+    (symbol "0451.750MRL_1_2"
+      (arc
+        (start 0 7.62)
+        (mid 1.2645 6.35)
+        (end 0 5.08)
+        (stroke
+          (width 0.254)
+          (type default))
+        (fill
+          (type none)))
+      (arc
+        (start 0 2.54)
+        (mid -1.2645 3.81)
+        (end 0 5.08)
+        (stroke
+          (width 0.254)
+          (type default))
+        (fill
+          (type none)))
+      (pin passive line
+        (at 0 0 90)
+        (length 2.54)
+        (name "1"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "1"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 0 10.16 270)
+        (length 2.54)
+        (name "2"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "2"
+          (effects
+            (font
+              (size 1.27 1.27))))))
+    (embedded_fonts no))
+  (symbol "BSC100N10NSF_G"
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (duplicate_pin_numbers_are_jumpers no)
+    (property "Reference" "Q"
+      (at 21.59 7.62 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left top)))
+    (property "Value" "BSC100N10NSF_G"
+      (at 21.59 5.08 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left top)))
+    (property "Footprint" "OpenPE_BUCK:BSC100N10NSFG"
+      (at 21.59 -94.92 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left top)))
+    (property "Datasheet" "https://www.infineon.com/dgdl/Infineon-BSC100N10NSF-DS-v02_08-en.pdf?fileId=db3a30431b3e89eb011b49a75b607b57"
+      (at 21.59 -194.92 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left top)))
+    (property "Description" "MOSFET N-Ch 100V 90A TDSON-8 OptiMOS 2"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Height" "1.1"
+      (at 21.59 -394.92 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left top)))
+    (property "Manufacturer_Name" "Infineon"
+      (at 21.59 -494.92 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left top)))
+    (property "Manufacturer_Part_Number" "BSC100N10NSF G"
+      (at 21.59 -594.92 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left top)))
+    (property "Mouser Part Number" "726-BSC100N10NSFG"
+      (at 21.59 -694.92 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left top)))
+    (property "Mouser Price/Stock" "https://www.mouser.co.uk/ProductDetail/Infineon-Technologies/BSC100N10NSF-G?qs=rr3AYcQpCdeapaW4v2qUWA%3D%3D"
+      (at 21.59 -794.92 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left top)))
+    (property "Arrow Part Number" ""
+      (at 21.59 -894.92 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left top)))
+    (property "Arrow Price/Stock" ""
+      (at 21.59 -994.92 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left top)))
+    (symbol "BSC100N10NSF_G_1_1"
+      (rectangle
+        (start 5.08 2.54)
+        (end 20.32 -12.7)
+        (stroke
+          (width 0.254)
+          (type default))
+        (fill
+          (type background)))
+      (pin passive line
+        (at 0 0 0)
+        (length 5.08)
+        (name "S_1"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "1"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 0 -2.54 0)
+        (length 5.08)
+        (name "S_2"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "2"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 0 -5.08 0)
+        (length 5.08)
+        (name "S_3"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "3"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 0 -7.62 0)
+        (length 5.08)
+        (name "G"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "4"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 0 -10.16 0)
+        (length 5.08)
+        (name "D_1"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "5"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 25.4 0 180)
+        (length 5.08)
+        (name "D_2"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "6"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 25.4 -2.54 180)
+        (length 5.08)
+        (name "D_3"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "7"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 25.4 -5.08 180)
+        (length 5.08)
+        (name "D_4"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "8"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 25.4 -7.62 180)
+        (length 5.08)
+        (name "D_5"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "9"
+          (effects
+            (font
+              (size 1.27 1.27))))))
+    (embedded_fonts no))
+  (symbol "Screw_Terminal_01x02"
+    (pin_names
+      (offset 1.016)
+      (hide yes))
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (duplicate_pin_numbers_are_jumpers no)
+    (property "Reference" "J"
+      (at 0 2.54 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "Screw_Terminal_01x02"
+      (at 0 -5.08 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_BUCK:TerminalBlock_MaiXu_MX126-5.0-02P_1x02_P5.00mm"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" "Generic screw terminal, single row, 01x02, script generated (kicad-library-utils/schlib/autogen/connector/)"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ki_keywords" "screw terminal"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ki_fp_filters" "TerminalBlock*:*"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (symbol "Screw_Terminal_01x02_1_1"
+      (rectangle
+        (start -1.27 1.27)
+        (end 1.27 -3.81)
+        (stroke
+          (width 0.254)
+          (type default))
+        (fill
+          (type background)))
+      (polyline
+        (pts
+          (xy -0.5334 0.3302)
+          (xy 0.3302 -0.508))
+        (stroke
+          (width 0.1524)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy -0.5334 -2.2098)
+          (xy 0.3302 -3.048))
+        (stroke
+          (width 0.1524)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy -0.3556 0.508)
+          (xy 0.508 -0.3302))
+        (stroke
+          (width 0.1524)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy -0.3556 -2.032)
+          (xy 0.508 -2.8702))
+        (stroke
+          (width 0.1524)
+          (type default))
+        (fill
+          (type none)))
+      (circle
+        (center 0 0)
+        (radius 0.635)
+        (stroke
+          (width 0.1524)
+          (type default))
+        (fill
+          (type none)))
+      (circle
+        (center 0 -2.54)
+        (radius 0.635)
+        (stroke
+          (width 0.1524)
+          (type default))
+        (fill
+          (type none)))
+      (pin passive line
+        (at -5.08 0 0)
+        (length 3.81)
+        (name "Pin_1"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "1"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at -5.08 -2.54 0)
+        (length 3.81)
+        (name "Pin_2"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "2"
+          (effects
+            (font
+              (size 1.27 1.27))))))
+    (embedded_fonts no))
+  (symbol "C"
+    (pin_numbers
+      (hide yes))
+    (pin_names
+      (offset 0.254))
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (duplicate_pin_numbers_are_jumpers no)
+    (property "Reference" "C"
+      (at 0.635 2.54 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "C"
+      (at 0.635 -2.54 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Footprint" ""
+      (at 0.9652 -3.81 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" "Unpolarized capacitor"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ki_keywords" "cap capacitor"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ki_fp_filters" "C_*"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (symbol "C_0_1"
+      (polyline
+        (pts
+          (xy -2.032 0.762)
+          (xy 2.032 0.762))
+        (stroke
+          (width 0.508)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy -2.032 -0.762)
+          (xy 2.032 -0.762))
+        (stroke
+          (width 0.508)
+          (type default))
+        (fill
+          (type none))))
+    (symbol "C_1_1"
+      (pin passive line
+        (at 0 3.81 270)
+        (length 2.794)
+        (name ""
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "1"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 0 -3.81 90)
+        (length 2.794)
+        (name ""
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "2"
+          (effects
+            (font
+              (size 1.27 1.27))))))
+    (embedded_fonts no))
+  (symbol "C_Polarized"
+    (pin_numbers
+      (hide yes))
+    (pin_names
+      (offset 0.254))
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (duplicate_pin_numbers_are_jumpers no)
+    (property "Reference" "C"
+      (at 0.635 2.54 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "C_Polarized"
+      (at 0.635 -2.54 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Footprint" "OpenPE_BUCK:CP_Elec_10x10"
+      (at 0.9652 -3.81 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" "Polarized capacitor"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ki_keywords" "cap capacitor"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ki_fp_filters" "CP_*"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (symbol "C_Polarized_0_1"
+      (rectangle
+        (start -2.286 0.508)
+        (end 2.286 1.016)
+        (stroke
+          (width 0)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy -1.778 2.286)
+          (xy -0.762 2.286))
+        (stroke
+          (width 0)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy -1.27 2.794)
+          (xy -1.27 1.778))
+        (stroke
+          (width 0)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start 2.286 -0.508)
+        (end -2.286 -1.016)
+        (stroke
+          (width 0)
+          (type default))
+        (fill
+          (type outline))))
+    (symbol "C_Polarized_1_1"
+      (pin passive line
+        (at 0 3.81 270)
+        (length 2.794)
+        (name ""
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "1"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 0 -3.81 90)
+        (length 2.794)
+        (name ""
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "2"
+          (effects
+            (font
+              (size 1.27 1.27))))))
+    (embedded_fonts no))
+  (symbol "R"
+    (pin_numbers
+      (hide yes))
+    (pin_names
+      (offset 0))
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (duplicate_pin_numbers_are_jumpers no)
+    (property "Reference" "R"
+      (at 2.032 0 90)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "R"
+      (at 0 0 90)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" ""
+      (at -1.778 0 90)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" "Resistor"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ki_keywords" "R res resistor"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ki_fp_filters" "R_*"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (symbol "R_0_1"
+      (rectangle
+        (start -1.016 -2.54)
+        (end 1.016 2.54)
+        (stroke
+          (width 0.254)
+          (type default))
+        (fill
+          (type none))))
+    (symbol "R_1_1"
+      (pin passive line
+        (at 0 3.81 270)
+        (length 1.27)
+        (name ""
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "1"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 0 -3.81 90)
+        (length 1.27)
+        (name ""
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "2"
+          (effects
+            (font
+              (size 1.27 1.27))))))
+    (embedded_fonts no))
+  (symbol "LM5116MHX_NOPB"
+    (pin_names
+      (offset 1.016))
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (duplicate_pin_numbers_are_jumpers no)
+    (property "Reference" "U"
+      (at -12.7 26.67 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left bottom)))
+    (property "Value" "LM5116MHX_NOPB"
+      (at -12.7 -27.94 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left bottom)))
+    (property "Footprint" "OpenPE_BUCK:SOP65P640X110-21N"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "Datasheet" ""
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" ""
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "L1_NOM" ""
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "E1_MIN" "4.3"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "B_NOM" "0.245"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "EMAX" ""
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "D_MAX" "6.6"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "PACKAGE_TYPE" ""
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "D1_NOM" ""
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "E1_NOM" "4.4"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "E2_MAX" "3.0"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "B_MIN" "0.19"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "SNAPEDA_PACKAGE_ID" ""
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "L1_MIN" ""
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "B_MAX" "0.3"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "Description_1" "6-100V Wide Vin, Current Mode Synchronous Buck Controller"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "EMIN" ""
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "Price" "None"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "D2_MAX" "4.2"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "ENOM" "0.65"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "D_NOM" "6.5"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "Purchase-URL" "https://www.snapeda.com/api/url_track_click_mouser/?unipart_id=524921&manufacturer=Texas Instruments&part_name=LM5116MHX/NOPB&search_term=None"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "VACANCIES" ""
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "L_MAX" "0.7"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "A_MAX" "1.1"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "D1_MAX" ""
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "Package" "HTSSOP-20 Texas Instruments"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "L1_MAX" ""
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "D1_MIN" ""
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "A_NOM" "1.1"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "Check_prices" "https://www.snapeda.com/parts/LM5116MHX/NOPB/Texas+Instruments/view-part/?ref=eda"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "A_MIN" "1.1"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "STANDARD" "IPC 7351B"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "PARTREV" "H"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "DNOM" ""
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "SnapEDA_Link" "https://www.snapeda.com/parts/LM5116MHX/NOPB/Texas+Instruments/view-part/?ref=snap"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "DMIN" ""
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "E_NOM" "6.4"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "DMAX" ""
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "PIN_COUNT" "20.0"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "L_NOM" "0.6"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "MANUFACTURER" "Texas Instruments"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "MF" "Texas Instruments"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "MAXIMUM_PACKAGE_HEIGHT" "1.1mm"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "A1_MIN" "0.05"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "E1_MAX" "4.5"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "E_MIN" "6.4"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "D_MIN" "6.4"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "MP" "LM5116MHX/NOPB"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "PINS" ""
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "L_MIN" "0.5"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "Availability" "In Stock"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "E_MAX" "6.4"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (symbol "LM5116MHX_NOPB_0_0"
+      (rectangle
+        (start -12.7 -25.4)
+        (end 12.7 25.4)
+        (stroke
+          (width 0.1524)
+          (type default))
+        (fill
+          (type background)))
+      (pin power_in line
+        (at -17.78 12.7 0)
+        (length 5.08)
+        (name "VIN"
+          (effects
+            (font
+              (size 1.016 1.016))))
+        (number "1"
+          (effects
+            (font
+              (size 1.016 1.016)))))
+      (pin input line
+        (at -17.78 10.16 0)
+        (length 5.08)
+        (name "UVLO"
+          (effects
+            (font
+              (size 1.016 1.016))))
+        (number "2"
+          (effects
+            (font
+              (size 1.016 1.016)))))
+      (pin input line
+        (at -17.78 0 0)
+        (length 5.08)
+        (name "RT/SYNC"
+          (effects
+            (font
+              (size 1.016 1.016))))
+        (number "3"
+          (effects
+            (font
+              (size 1.016 1.016)))))
+      (pin input line
+        (at -17.78 5.08 0)
+        (length 5.08)
+        (name "EN"
+          (effects
+            (font
+              (size 1.016 1.016))))
+        (number "4"
+          (effects
+            (font
+              (size 1.016 1.016)))))
+      (pin input line
+        (at -17.78 -2.54 0)
+        (length 5.08)
+        (name "RAMP"
+          (effects
+            (font
+              (size 1.016 1.016))))
+        (number "5"
+          (effects
+            (font
+              (size 1.016 1.016)))))
+      (pin power_in line
+        (at 17.78 -17.78 180)
+        (length 5.08)
+        (name "AGND"
+          (effects
+            (font
+              (size 1.016 1.016))))
+        (number "6"
+          (effects
+            (font
+              (size 1.016 1.016)))))
+      (pin input line
+        (at -17.78 -5.08 0)
+        (length 5.08)
+        (name "SS"
+          (effects
+            (font
+              (size 1.016 1.016))))
+        (number "7"
+          (effects
+            (font
+              (size 1.016 1.016)))))
+      (pin input line
+        (at 17.78 7.62 180)
+        (length 5.08)
+        (name "FB"
+          (effects
+            (font
+              (size 1.016 1.016))))
+        (number "8"
+          (effects
+            (font
+              (size 1.016 1.016)))))
+      (pin output line
+        (at 17.78 5.08 180)
+        (length 5.08)
+        (name "COMP"
+          (effects
+            (font
+              (size 1.016 1.016))))
+        (number "9"
+          (effects
+            (font
+              (size 1.016 1.016)))))
+      (pin input line
+        (at 17.78 12.7 180)
+        (length 5.08)
+        (name "VOUT"
+          (effects
+            (font
+              (size 1.016 1.016))))
+        (number "10"
+          (effects
+            (font
+              (size 1.016 1.016)))))
+      (pin input line
+        (at -17.78 -10.16 0)
+        (length 5.08)
+        (name "DEMB"
+          (effects
+            (font
+              (size 1.016 1.016))))
+        (number "11"
+          (effects
+            (font
+              (size 1.016 1.016)))))
+      (pin input line
+        (at -17.78 -12.7 0)
+        (length 5.08)
+        (name "CS"
+          (effects
+            (font
+              (size 1.016 1.016))))
+        (number "12"
+          (effects
+            (font
+              (size 1.016 1.016)))))
+      (pin input line
+        (at -17.78 -15.24 0)
+        (length 5.08)
+        (name "CSG"
+          (effects
+            (font
+              (size 1.016 1.016))))
+        (number "13"
+          (effects
+            (font
+              (size 1.016 1.016)))))
+      (pin power_in line
+        (at 17.78 -20.32 180)
+        (length 5.08)
+        (name "PGND"
+          (effects
+            (font
+              (size 1.016 1.016))))
+        (number "14"
+          (effects
+            (font
+              (size 1.016 1.016)))))
+      (pin output line
+        (at 17.78 -7.62 180)
+        (length 5.08)
+        (name "LO"
+          (effects
+            (font
+              (size 1.016 1.016))))
+        (number "15"
+          (effects
+            (font
+              (size 1.016 1.016)))))
+      (pin power_out line
+        (at 17.78 20.32 180)
+        (length 5.08)
+        (name "VCC"
+          (effects
+            (font
+              (size 1.016 1.016))))
+        (number "16"
+          (effects
+            (font
+              (size 1.016 1.016)))))
+      (pin input line
+        (at 17.78 22.86 180)
+        (length 5.08)
+        (name "VCCX"
+          (effects
+            (font
+              (size 1.016 1.016))))
+        (number "17"
+          (effects
+            (font
+              (size 1.016 1.016)))))
+      (pin input line
+        (at 17.78 17.78 180)
+        (length 5.08)
+        (name "HB"
+          (effects
+            (font
+              (size 1.016 1.016))))
+        (number "18"
+          (effects
+            (font
+              (size 1.016 1.016)))))
+      (pin output line
+        (at 17.78 -10.16 180)
+        (length 5.08)
+        (name "HO"
+          (effects
+            (font
+              (size 1.016 1.016))))
+        (number "19"
+          (effects
+            (font
+              (size 1.016 1.016)))))
+      (pin passive line
+        (at 17.78 -5.08 180)
+        (length 5.08)
+        (name "SW"
+          (effects
+            (font
+              (size 1.016 1.016))))
+        (number "20"
+          (effects
+            (font
+              (size 1.016 1.016)))))
+      (pin power_in line
+        (at 17.78 -22.86 180)
+        (length 5.08)
+        (name "EXP"
+          (effects
+            (font
+              (size 1.016 1.016))))
+        (number "21"
+          (effects
+            (font
+              (size 1.016 1.016))))))
+    (embedded_fonts no))
+  (symbol "SS26"
+    (pin_names
+      (offset 1.016))
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (duplicate_pin_numbers_are_jumpers no)
+    (property "Reference" "D"
+      (at -5.08 2.54 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left bottom)))
+    (property "Value" "SS26"
+      (at -5.08 -3.81 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left bottom)))
+    (property "Footprint" "OpenPE_BUCK:DIOM4336X265N"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "Datasheet" ""
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" ""
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "MF" "Taiwan Semiconductor"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "MAXIMUM_PACKAGE_HEIGHT" "2.65mm"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "Package" "SMB-2 Taiwan Semiconductor"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "Price" "None"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "Check_prices" "https://www.snapeda.com/parts/SS26/taiwan/view-part/?ref=eda"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "STANDARD" "Manufacturer Recommendations"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "PARTREV" "N2306"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "SnapEDA_Link" "https://www.snapeda.com/parts/SS26/taiwan/view-part/?ref=snap"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "MP" "SS26"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "Description_1" "2A, 60V, Schottky Rectifier"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "SNAPEDA_PN" "SS22"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "Availability" "In Stock"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (property "MANUFACTURER" "Taiwan Semiconductor"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify bottom)))
+    (symbol "SS26_0_0"
+      (polyline
+        (pts
+          (xy -2.54 0)
+          (xy -1.27 0))
+        (stroke
+          (width 0.254)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy -1.27 1.27)
+          (xy -1.27 0))
+        (stroke
+          (width 0.254)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy -1.27 0)
+          (xy -1.27 -1.27))
+        (stroke
+          (width 0.254)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy -1.27 -1.27)
+          (xy 1.27 0))
+        (stroke
+          (width 0.254)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 0.635 -1.016)
+          (xy 0.635 -1.27))
+        (stroke
+          (width 0.254)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 1.27 1.27)
+          (xy 1.27 0))
+        (stroke
+          (width 0.254)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 1.27 0)
+          (xy -1.27 1.27))
+        (stroke
+          (width 0.254)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 1.27 0)
+          (xy 1.27 -1.27))
+        (stroke
+          (width 0.254)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 1.27 -1.27)
+          (xy 0.635 -1.27))
+        (stroke
+          (width 0.254)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 1.905 1.27)
+          (xy 1.27 1.27))
+        (stroke
+          (width 0.254)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 1.905 1.27)
+          (xy 1.905 1.016))
+        (stroke
+          (width 0.254)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 2.54 0)
+          (xy 1.27 0))
+        (stroke
+          (width 0.254)
+          (type default))
+        (fill
+          (type none)))
+      (pin passive line
+        (at -5.08 0 0)
+        (length 2.54)
+        (name ""
+          (effects
+            (font
+              (size 1.016 1.016))))
+        (number "A"
+          (effects
+            (font
+              (size 1.016 1.016)))))
+      (pin passive line
+        (at 5.08 0 180)
+        (length 2.54)
+        (name ""
+          (effects
+            (font
+              (size 1.016 1.016))))
+        (number "C"
+          (effects
+            (font
+              (size 1.016 1.016))))))
+    (embedded_fonts no))
+  (symbol "BSC050N10NS5ATMA1"
+    (pin_names
+      (offset 1.016))
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (duplicate_pin_numbers_are_jumpers no)
+    (property "Reference" "Q"
+      (at 0 10.16 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "BSC050N10NS5ATMA1"
+      (at 0 12.7 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Footprint" "OpenPE_BUCK:Infineon-PG-TDSON-8-0-7-MFG"
+      (at 0 15.24 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Datasheet" "https://www.infineon.com/dgdl/Infineon-BSC050N10NS5-DataSheet-v02_03-EN.pdf?fileId=5546d462636cc8fb0164366daea34f7d"
+      (at 0 17.78 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Description" "BSC050N10NS5ATMA1"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "automotive" "No"
+      (at 0 20.32 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "category" "Trans"
+      (at 0 22.86 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "continuous drain current" "114A"
+      (at 0 25.4 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "depletion mode" "False"
+      (at 0 27.94 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "device class L1" "Discrete Semiconductors"
+      (at 0 30.48 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "device class L2" "Transistors"
+      (at 0 33.02 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "device class L3" "MOSFETs"
+      (at 0 35.56 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "digikey description" "MOSFET N-CH 100V 16A/100A TDSON"
+      (at 0 38.1 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "digikey part number" "448-BSC050N10NS5ATMA1CT-ND"
+      (at 0 40.64 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "drain to source breakdown voltage" "100V"
+      (at 0 43.18 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "drain to source resistance" "4.3mΩ"
+      (at 0 45.72 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "drain to source voltage" "100V"
+      (at 0 48.26 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "footprint url" "https://www.infineon.com/cms/en/product/packages/PG-TDSON/PG-TDSON-8-7/"
+      (at 0 50.8 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "gate charge at vgs" "49nC @ 10V"
+      (at 0 53.34 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "gate to source voltage" "20V"
+      (at 0 55.88 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "height" "1mm"
+      (at 0 58.42 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "input capacitace at vds" "3300pF @ 50V"
+      (at 0 60.96 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "lead free" "Yes"
+      (at 0 63.5 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "library id" "530d1ed3c0bebee2"
+      (at 0 66.04 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "manufacturer" "Infineon"
+      (at 0 68.58 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "max forward diode voltage" "1.1V"
+      (at 0 71.12 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "max junction temp" "+175°C"
+      (at 0 73.66 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "mouser description" "Mosfet, N-Ch, 100V, 100A, Pg-Tdson Rohs Compliant: Yes"
+      (at 0 76.2 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "mouser part number" "726-BSC050N10NS5ATMA"
+      (at 0 78.74 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "number of N channels" "1"
+      (at 0 81.28 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "number of channels" "1"
+      (at 0 83.82 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "package" "PowerTDFN8"
+      (at 0 86.36 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "power dissipation" "136W"
+      (at 0 88.9 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "pulse drain current" "456A"
+      (at 0 91.44 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "reverse recovery charge" "68nC"
+      (at 0 93.98 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "reverse recovery time" "46ns"
+      (at 0 96.52 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "rohs" "Yes"
+      (at 0 99.06 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "rthja max" "50K/W"
+      (at 0 101.6 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "temperature range high" "+175°C"
+      (at 0 104.14 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "temperature range low" "-55°C"
+      (at 0 106.68 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "threshold vgs max" "3.8V"
+      (at 0 109.22 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "threshold vgs min" "2.2V"
+      (at 0 111.76 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "transconductance" "100S"
+      (at 0 114.3 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "turn off delay time" "19ns"
+      (at 0 116.84 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "turn on delay time" "10ns"
+      (at 0 119.38 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "typ forward diode voltage" "0.87V"
+      (at 0 121.92 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "ki_locked" ""
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (symbol "BSC050N10NS5ATMA1_1_1"
+      (polyline
+        (pts
+          (xy 6.096 0)
+          (xy 6.096 5.08))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 6.858 4.572)
+          (xy 10.16 4.572))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 6.858 4.064)
+          (xy 6.858 5.08))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 6.858 3.048)
+          (xy 6.858 2.032))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 6.858 1.016)
+          (xy 6.858 0))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 6.858 0.508)
+          (xy 10.16 0.508))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 7.366 2.54)
+          (xy 8.636 3.302))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 7.366 2.54)
+          (xy 8.636 1.778))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 7.62 2.54)
+          (xy 10.16 2.54))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 8.382 2.794)
+          (xy 8.382 2.032))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 8.636 3.302)
+          (xy 8.636 1.778))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (circle
+        (center 10.16 4.572)
+        (radius 0.254)
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 10.16 0.508)
+          (xy 11.938 0.508))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (circle
+        (center 10.16 0.508)
+        (radius 0.254)
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 10.16 -2.286)
+          (xy 10.16 2.54))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (circle
+        (center 10.16 -2.54)
+        (radius 0.254)
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 11.43 2.032)
+          (xy 12.446 2.032))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 11.938 4.572)
+          (xy 10.16 4.572))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 11.938 3.048)
+          (xy 11.43 3.048))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 11.938 3.048)
+          (xy 11.43 2.032))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 11.938 3.048)
+          (xy 12.446 3.048))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 11.938 0.508)
+          (xy 11.938 4.572))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 12.446 2.032)
+          (xy 11.938 3.048))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (circle
+        (center 12.7 -2.54)
+        (radius 0.254)
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 15.24 -2.54)
+          (xy 10.414 -2.54))
+        (stroke
+          (width 0)
+          (type solid))
+        (fill
+          (type none)))
+      (pin passive line
+        (at 12.7 -5.08 90)
+        (length 2.54)
+        (name "SOURCE"
+          (effects
+            (font
+              (size 0 0))))
+        (number "1"
+          (effects
+            (font
+              (size 1.016 1.016)))))
+      (pin passive line
+        (at 15.24 -5.08 90)
+        (length 2.54)
+        (name "SOURCE"
+          (effects
+            (font
+              (size 0 0))))
+        (number "2"
+          (effects
+            (font
+              (size 1.016 1.016)))))
+      (pin passive line
+        (at 10.16 -5.08 90)
+        (length 5.08)
+        (name "SOURCE"
+          (effects
+            (font
+              (size 0 0))))
+        (number "3"
+          (effects
+            (font
+              (size 1.016 1.016)))))
+      (pin passive line
+        (at 2.54 0 0)
+        (length 3.556)
+        (name "GATE"
+          (effects
+            (font
+              (size 0 0))))
+        (number "4"
+          (effects
+            (font
+              (size 1.016 1.016)))))
+      (pin passive line
+        (at 10.16 7.62 270)
+        (length 3.048)
+        (name "DRAIN"
+          (effects
+            (font
+              (size 0 0))))
+        (number "5"
+          (effects
+            (font
+              (size 1.016 1.016))))))
+    (embedded_fonts no)))

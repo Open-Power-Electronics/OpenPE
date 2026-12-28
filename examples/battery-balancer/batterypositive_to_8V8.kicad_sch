@@ -3447,4 +3447,21 @@
         (size 2.3 2.3)
         (bold yes))
       (justify left))
-    (uuid "6ed18346-6334-5187-a96f-4d98e850c435")))
+    (uuid "6ed18346-6334-5187-a96f-4d98e850c435"))
+  (text "06   /   AUXILIARY SUPPLY"
+    (exclude_from_sim no)
+    (at 12.7 43.18 0)
+    (effects
+      (font
+        (size 2.8 2.8)
+        (bold yes))
+      (justify left))
+    (uuid "95500c82-2578-5431-a004-a9b0d7e9d86b"))
+  (text "BQ79616   /   16-CELL STACK"
+    (exclude_from_sim no)
+    (at 264.16 43.18 0)
+    (effects
+      (font
+        (size 1.8 1.8))
+      (justify right))
+    (uuid "ffbf856b-2c37-5395-a2c0-0e47bb51b179")))

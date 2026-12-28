@@ -255,7 +255,7 @@ test('pinned original SPICE source directories remain preparation inputs', async
 
 test('first-time models and circuits outputs remain cacheable while native footprint inputs invalidate preparation', async (t) => {
   const f = await fixture(t);
-  const project = path.join(f.root, 'examples/lm2596-to220-5-buck');
+  const project = path.join(f.root, 'examples/references/lm2596-to220-5-buck');
   const model = path.join(project, 'models/pinned.step');
   const circuit = path.join(project, 'models/pinned.lib');
   const footprint = path.join(project, 'footprints/custom.pretty/custom.kicad_mod');
@@ -294,7 +294,7 @@ test('first-time models and circuits outputs remain cacheable while native footp
 
 test('shared pinned model edits during preparation cannot certify a stale cache', async (t) => {
   const f = await fixture(t);
-  const model = path.join(f.root, 'examples/emc-flyback/models/EMC_flyback_control.lib');
+  const model = path.join(f.root, 'examples/emc-flyback/models/OpenPE_EMC.lib');
   await mkdir(path.dirname(model), { recursive: true });
   await writeFile(model, 'original model');
   await withDevPreparationCache({
@@ -317,23 +317,32 @@ test('generated formats are cacheable while pinned inputs stay distinct from dis
   const font = 'resources/third-party-source/newstroke-10.0.0/newstroke_font.cpp';
   const styles = 'node_modules/katex/dist/katex.min.css';
   const math = 'app/katex.generated.css';
-  const model = 'examples/emc-flyback/models/EMC_flyback_control.lib';
+  const strokeText = 'lib/pcb/stroke-text.ts';
+  const generatedFont = 'lib/pcb/stroke-font.json';
+  const model = 'examples/emc-flyback/models/OpenPE_EMC.lib';
   await put(font, 'pinned font');
   await put(styles, 'dependency CSS');
   await put(model, 'pinned EMC model');
-  await mkdir(path.join(f.root, 'lib'));
+  await put(strokeText, 'stroke renderer');
   await mkdir(path.join(f.root, 'server'));
   const run = () =>
     withDevPreparationCache({
       root: f.root,
       logger: { status: () => {}, error: () => {} },
       prepare: async () => {
-        await put('lib/manufacturing-font.json', 'generated font');
+        await put(generatedFont, 'generated font');
         await put(math, 'generated math CSS');
-        await put('server/manufacturing-format.mjs', 'generated format');
-        await put('server/datasheet-format.d.mts', 'generated declaration');
+        await put('server/generated/manufacturing-format.mjs', 'generated format');
+        await put('server/generated/datasheet-format.d.mts', 'generated declaration');
       },
     });
+  assert.equal(await run(), false);
+  assert.equal(await run(), true);
+  await put(generatedFont, 'corrupt font');
+  assert.equal(await run(), false);
+  assert.equal(await readFile(path.join(f.root, generatedFont), 'utf8'), 'generated font');
+  assert.equal(await run(), true);
+  await put(strokeText, 'updated stroke renderer');
   assert.equal(await run(), false);
   assert.equal(await run(), true);
   await put('examples/customer/notes.txt', 'ordinary project content');
@@ -389,25 +398,30 @@ test('relocated shared catalog and pinned footprints invalidate default preparat
 
 test('creating host services is cacheable and a damaged service invalidates preparation', async (t) => {
   const { root } = await fixture(t);
-  const server = path.join(root, 'server');
-  await mkdir(server);
-  const services = (await readdir('server')).filter((name) => name.endsWith('-format.mjs'));
-  const kernel = 'clipper-format.mjs';
-  assert.ok(services.includes(kernel));
+  const generated = path.join(root, 'server', 'generated');
+  await mkdir(path.dirname(generated));
+  const services = (await readdir('server/generated')).filter((name) =>
+    /\.(?:[cm]js|d\.mts)$/.test(name),
+  );
   const run = () =>
     withDevPreparationCache({
       root,
       logger: { status: () => {}, error: () => {} },
       prepare: async () => {
-        for (const name of services) await writeFile(path.join(server, name), name);
+        await mkdir(generated, { recursive: true });
+        for (const name of services) await writeFile(path.join(generated, name), name);
       },
     });
   assert.equal(await run(), false);
   assert.equal(await run(), true, 'Preparation can reuse the first complete generated set.');
-  await writeFile(path.join(server, kernel), 'corrupt');
-  assert.equal(await run(), false);
-  assert.equal(await readFile(path.join(server, kernel), 'utf8'), kernel);
-  assert.equal(await run(), true);
+  for (const name of ['clipper-format.mjs', 'agent-file-policy-format.cjs', 'project-format.d.mts']) {
+    assert.ok(services.includes(name));
+    const file = path.join(generated, name);
+    await writeFile(file, 'corrupt');
+    assert.equal(await run(), false);
+    assert.equal(await readFile(file, 'utf8'), name);
+    assert.equal(await run(), true);
+  }
 });
 
 test('preparation hashes complete input streams without whole-file reads', async (t) => {

@@ -1,0 +1,62 @@
+* OpenPE LT8710 switching study. L1 dot pins 3 and 1.
+.subckt PE_COUPLED a b c d
+R1 a n1 0.021
+R2 c n2 0.021
+L1 n1 b 6.8u
+L2 n2 d 6.8u
+K1 L1 L2 0.98
+.ends
+.subckt PE_TVS40 k a
+.model tv d(bv=48 ibv=1m rs=0.2)
+D1 a k tv
+.ends
+.subckt PE_INDICATOR k a
+B1 a k i=min(0.01,max(0,0.005*v(a,k)))
+.ends
+.subckt PE_SEPIC_P d g s
+.model ch sw(ron=0.019 roff=100meg vt=2.3 vh=0.25)
+S1 d s s g ch
+D1 d s pe_model_low
+C1 g s 1.1n
+C2 d s 210p
+.ends
+.subckt PE_KELVIN a ap bp b
+R1 a b 10m
+R2 a ap 1m
+R3 b bp 1m
+.ends
+.subckt PE_EN_ADJ a b
+R1 a b 100k
+.ends
+.subckt PE_FB_ADJ a b
+R1 a b 108.9k
+.ends
+.subckt PE_FREQ_ADJ a b
+R1 a b 100k
+.ends
+.subckt PE_LT8710 fb vc ss flag im isn isp bias vee tg bg vcc vin csn csp en mode rt sync g ep
+Vtri tri g pulse(0 1 0 1.655u 1.655u 10n 3.33333u)
+Rin vin g 3000
+Ren en g 200k
+Rsync sync g 1meg
+Breg raw g v=min(6,max(0,v(vin,g)-0.6))
+Rbias raw vcc 2
+Bneg vb bias v=-min(6,max(0,v(bias,g)))
+Rvee vb vee 2
+Rss vcc ss 16k
+Bimon g im i=max(0,min(200u,0.001*v(isp,isn)))
+Rim im g 10k
+* FBX reference current and error amplifier, compensated at VC.
+Ifb fb g 83.7u
+* The SS ramp sets a common voltage target for SEPIC feed-forward
+* and error integration. FBX has a nominal offset of 12 - 1.213 V.
+Bsoft target g v=12*min(1,max(0,v(ss,g)/3))
+Berr g vc i=max(-100u,min(100u,0.00011*(v(target,g)-10.787-v(fb,g))))
+Rcomp vc g 200k
+Bcmd cmd g v=min(0.72,max(0.02,v(target,g)/(v(target,g)+max(2,v(vin,g)))+0.013*(v(target,g)-10.787-v(fb,g))+0.012*v(vc,g)))
+Bok ok g v=min(1,max(0,3*(v(en,g)-1.2)))
+Bbg gn g v=v(ok,g)*v(vcc,g)*min(1,max(0,160*(v(cmd,tri)-0.015)))
+Btg gp bias v=v(ok,g)*v(vee,bias)*min(1,max(0,160*(v(tri,cmd)-0.015)))
+Rn gn bg 4
+Rp gp tg 4
+.ends

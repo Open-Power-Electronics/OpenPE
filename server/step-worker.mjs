@@ -1,6 +1,6 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import occtImport from 'occt-import-js';
-import { LibraryAssetUnavailable } from './library-asset-error.mjs';
+import { LibraryAssetUnavailable } from './library/asset-error.mjs';
 import { restoreStepAssemblyColors } from './step-appearance.mjs';
 import { preparedStepMeshes } from './step-previews.mjs';
 let parser;

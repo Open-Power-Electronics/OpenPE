@@ -1,0 +1,216 @@
+(footprint "IND_2212-WE-HCI_WRE"
+  (version 20260206)
+  (generator "openpe")
+  (layer "F.Cu")
+  (tags "74435583300 ")
+  (property "Reference" "REF**"
+    (at 0 0 0)
+    (unlocked yes)
+    (layer "F.SilkS")
+    (effects
+      (font
+        (size 1 1)
+        (thickness 0.15))))
+  (property "Value" "IND_2212-WE-HCI_WRE"
+    (at 0 0 0)
+    (unlocked yes)
+    (layer "F.Fab")
+    (hide yes)
+    (effects
+      (font
+        (size 1 1)
+        (thickness 0.15))))
+  (attr smd)
+  (duplicate_pad_numbers_are_jumpers no)
+  (fp_line
+    (start 11.8745 -11.6332)
+    (end -11.8745 -11.6332)
+    (stroke
+      (width 0.1524)
+      (type solid))
+    (layer "F.SilkS"))
+  (fp_line
+    (start -11.8745 -11.6332)
+    (end -11.8745 -2.58064)
+    (stroke
+      (width 0.1524)
+      (type solid))
+    (layer "F.SilkS"))
+  (fp_line
+    (start 11.8745 -2.58064)
+    (end 11.8745 -11.6332)
+    (stroke
+      (width 0.1524)
+      (type solid))
+    (layer "F.SilkS"))
+  (fp_line
+    (start -11.8745 2.58064)
+    (end -11.8745 11.6332)
+    (stroke
+      (width 0.1524)
+      (type solid))
+    (layer "F.SilkS"))
+  (fp_line
+    (start 11.8745 11.6332)
+    (end 11.8745 2.58064)
+    (stroke
+      (width 0.1524)
+      (type solid))
+    (layer "F.SilkS"))
+  (fp_line
+    (start -11.8745 11.6332)
+    (end 11.8745 11.6332)
+    (stroke
+      (width 0.1524)
+      (type solid))
+    (layer "F.SilkS"))
+  (fp_line
+    (start 12.0015 -11.7602)
+    (end 12.0015 -2.5019)
+    (stroke
+      (width 0.1524)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start -12.0015 -11.7602)
+    (end 12.0015 -11.7602)
+    (stroke
+      (width 0.1524)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start 12.1539 -2.5019)
+    (end 12.1539 2.5019)
+    (stroke
+      (width 0.1524)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start 12.0015 -2.5019)
+    (end 12.1539 -2.5019)
+    (stroke
+      (width 0.1524)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start -12.0015 -2.5019)
+    (end -12.0015 -11.7602)
+    (stroke
+      (width 0.1524)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start -12.1539 -2.5019)
+    (end -12.0015 -2.5019)
+    (stroke
+      (width 0.1524)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start 12.0015 2.5019)
+    (end 12.1539 2.5019)
+    (stroke
+      (width 0.1524)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start -12.0015 2.5019)
+    (end -12.1539 2.5019)
+    (stroke
+      (width 0.1524)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start -12.0015 2.5019)
+    (end -12.0015 11.7602)
+    (stroke
+      (width 0.1524)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start -12.1539 2.5019)
+    (end -12.1539 -2.5019)
+    (stroke
+      (width 0.1524)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start 12.0015 11.7602)
+    (end 12.0015 2.5019)
+    (stroke
+      (width 0.1524)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start -12.0015 11.7602)
+    (end 12.0015 11.7602)
+    (stroke
+      (width 0.1524)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start 11.7475 -11.5062)
+    (end -11.7475 -11.5062)
+    (stroke
+      (width 0.0254)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_line
+    (start -11.7475 -11.5062)
+    (end -11.7475 11.5062)
+    (stroke
+      (width 0.0254)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_line
+    (start -11.7475 -5.7531)
+    (end -5.9944 -11.5062)
+    (stroke
+      (width 0.0254)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_line
+    (start -11.7475 5.7531)
+    (end -5.9944 11.5062)
+    (stroke
+      (width 0.0254)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_line
+    (start 11.7475 11.5062)
+    (end 11.7475 -11.5062)
+    (stroke
+      (width 0.0254)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_line
+    (start -11.7475 11.5062)
+    (end 11.7475 11.5062)
+    (stroke
+      (width 0.0254)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_text user "${REFERENCE}"
+    (at 0 0 0)
+    (unlocked yes)
+    (layer "F.Fab")
+    (effects
+      (font
+        (size 1 1)
+        (thickness 0.15))))
+  (pad "1" smd rect
+    (at -8.3185 0 90)
+    (size 4.4958 7.1628)
+    (layers "F.Cu" "F.Mask" "F.Paste"))
+  (pad "2" smd rect
+    (at 8.3185 0 90)
+    (size 4.4958 7.1628)
+    (layers "F.Cu" "F.Mask" "F.Paste"))
+  (embedded_fonts no)
+  (model "${KIPRJMOD}/models/BUCK_L1.step"
+    (offset
+      (xyz 0 0 0))
+    (scale
+      (xyz 1 1 1))
+    (rotate
+      (xyz 0 0 0))))

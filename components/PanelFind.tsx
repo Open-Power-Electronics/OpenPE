@@ -6,13 +6,13 @@ import {
   revealPanelRange,
   type FindScope,
 } from './panel-find';
-import { hasOpenOverlay } from './openOverlay';
+import { hasOpenOverlay } from './open-overlay';
 import {
   queryModelPanel,
   locateModelPanel,
   modelFindChangedEvent,
   type ModelFindTarget,
-} from './model-panel-find';
+} from './assembly/model-panel-find';
 
 export default function PanelFind({
   root,

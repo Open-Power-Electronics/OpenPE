@@ -2,34 +2,41 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { projectFromNativeFiles, setProjectComponentTags } from '../lib/kicad-project';
-import { nativeIdentity } from '../lib/kicad-project-identity';
+import { projectFromNativeFiles, setProjectComponentTags } from '../lib/kicad/project';
+import { nativeIdentity } from '../lib/kicad/project-identity';
 import { ProjectCore } from '../core/project-core';
 import type { RuleCheckResult } from '../lib/design-rule-checks';
-import { child, children, copySExpr, parseSExpr, quote, type SExpr, val } from '../lib/sexpr';
+import { child, children, copySExpr, parseSExpr, quote, type SExpr, val } from '../lib/kicad/sexpr';
 import manifest from '../resources/example-catalog/sources/pfc-boost-stm32/manifest.json';
-import { pfcEnclosure } from './pfc-boost-stm32-model-cad';
-import { withModelCad } from '../lib/model-cad';
-import { projectNativeFiles } from '../lib/project';
+import { pfcEnclosure } from './examples/pfc-boost-stm32/model-cad';
+import { withModelCad } from '../lib/assembly/cad/geometry';
+import { projectNativeFiles } from '../lib/project/model';
 import { runModelCadStep } from '../server/model-cad-kernel.mjs';
-import { addPfcController, controllerPinout } from './pfc-controller';
+import { addPfcController, controllerPinout } from './examples/pfc-boost-stm32/controller';
 import { pfcModuleStep, moduleName } from './pfc-module-step';
-import { writeHomeExampleNativeFiles, writeExampleFile } from './example-native-files';
-import { exampleKiCad, placePowerAnnotations, field, ref, uuid, print } from './example-kicad';
-import { addSheetPowerFlags } from './example-power-flags';
-import { plans } from './power-sheet-plans';
-import { portableModelName } from './example-model-name';
-import { portableModelCatalog, moduleHash } from './pfc-boost-stm32-models';
-import { publishPowerGuides } from './power-project-guides';
-import { preparePowerDesign } from './power-overviews';
+import { writeHomeExampleNativeFiles, writeExampleFile } from './examples/shared/native-files';
+import {
+  exampleKiCad,
+  placePowerAnnotations,
+  field,
+  ref,
+  uuid,
+  print,
+} from './examples/shared/kicad';
+import { addSheetPowerFlags } from './examples/shared/power-flags';
+import { plans } from './examples/power/sheet-plans';
+import { portableModelName } from './examples/shared/model-name';
+import { portableModelCatalog, moduleHash } from './examples/pfc-boost-stm32/models';
+import { publishPowerGuides } from './examples/power/project-guides';
+import { preparePowerDesign } from './examples/power/overviews';
 import {
   fitPfcParts,
   pfcLibrary,
   pfcModels,
   pfcPackages,
   relaySheet,
-} from './pfc-boost-stm32-layout';
-import { makePfcFit } from './pfc-package-models';
+} from './examples/pfc-boost-stm32/layout';
+import { makePfcFit } from './examples/pfc-boost-stm32/package-models';
 
 const stem = 'pfc-boost-stm32';
 const source = 'resources/example-catalog/sources/' + stem;

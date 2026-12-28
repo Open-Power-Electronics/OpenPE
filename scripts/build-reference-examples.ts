@@ -1,4 +1,4 @@
-import { routeReference } from './example-routing';
+import { routeReference } from './examples/shared/routing';
 import { exampleModelPath } from '../lib/example-model-paths';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -6,26 +6,37 @@ import { createHash } from 'node:crypto';
 import { readFile, mkdir, mkdtemp } from 'node:fs/promises';
 import path from 'node:path';
 import manifest from '../resources/example-catalog/manifest.json';
-import { importDocument, projectFromNativeFiles, projectNativeFiles } from '../lib/project';
+import { importDocument, projectFromNativeFiles, projectNativeFiles } from '../lib/project/model';
 import { readStandardExample } from './standard-examples.mjs';
-import { parseSExpr, child, children, quote, val, writeSExpr, type SExpr } from '../lib/sexpr';
-import { convertExamplePCB } from './example-pcb';
-import { prepareReferenceSimulation, referenceProfile } from './reference-simulation';
-import { simulationModelDefinitions } from '../lib/simulation-models';
-import { partFields, unitGraphics } from '../lib/library';
+import {
+  parseSExpr,
+  child,
+  children,
+  quote,
+  val,
+  writeSExpr,
+  type SExpr,
+} from '../lib/kicad/sexpr';
+import { convertExamplePCB } from './examples/shared/pcb';
+import { prepareReferenceSimulation, referenceProfile } from './examples/references/simulation';
+import { simulationModelDefinitions } from '../lib/simulation/models';
+import { partFields, unitGraphics } from '../lib/library/catalog';
 import { pinPositions, type Circuit } from '../lib/circuit';
-import { samePoint } from '../lib/wiring';
-import { runSchematicERC } from '../lib/schematic-erc';
+import { samePoint } from '../lib/schematic/wiring';
+import { runSchematicERC } from '../lib/schematic/erc';
 import footprintAssets from '../resources/example-catalog/footprints/manifest.json';
 import { arrangeExampleText } from '../lib/example-layout';
-import { addLabeledPowerFlag } from './example-power-flags';
-import { referenceZoneInset, insetReferenceZoneBoundaries } from './reference-zone-boundaries';
-import { parseKiCadPCB } from '../lib/kicad-pcb';
+import { addLabeledPowerFlag } from './examples/shared/power-flags';
+import {
+  referenceZoneInset,
+  insetReferenceZoneBoundaries,
+} from './examples/references/zone-boundaries';
+import { parseKiCadPCB } from '../lib/kicad/pcb';
 import {
   prepareHomeExampleCustomFootprints,
   writeHomeExampleNativeFiles,
   writeExampleFile as writeFile,
-} from './example-native-files';
+} from './examples/shared/native-files';
 
 const directory = 'resources/example-catalog';
 const tpsClearance = 0.25;

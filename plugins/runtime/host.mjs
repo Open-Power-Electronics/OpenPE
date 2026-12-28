@@ -4,7 +4,7 @@ import { lstat, mkdir, open, readdir, rename, unlink, rmdir } from 'node:fs/prom
 import path from 'node:path';
 import { validatePluginManifest } from './manifest.mjs';
 import { bundledPlugins } from '../catalog.mjs';
-import { compileCapabilitySchema } from '../../server/capability-schema-format.mjs';
+import { compileCapabilitySchema } from '../../server/generated/capability-schema-format.mjs';
 
 const maxBytes = 4 * 1024 * 1024;
 const digest = (source) => createHash('sha256').update(source).digest('hex');

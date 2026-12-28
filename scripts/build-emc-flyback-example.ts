@@ -3,37 +3,48 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { importDocument, projectNativeFiles, projectFromNativeFiles } from '../lib/project';
-import { parseKiCadPCB } from '../lib/kicad-pcb';
-import { runPCBDesignRules } from '../lib/pcb-drc';
-import { runSchematicERC } from '../lib/schematic-erc';
+import { importDocument, projectNativeFiles, projectFromNativeFiles } from '../lib/project/model';
+import { parseKiCadPCB } from '../lib/kicad/pcb';
+import { runPCBDesignRules } from '../lib/pcb/checks/drc';
+import { runSchematicERC } from '../lib/schematic/erc';
 import { snap, type Circuit } from '../lib/circuit';
-import { offsetPolygons } from '../lib/pcb-polygons';
-import { parseSExpr, child, children, val, quote, writeSExpr, type SExpr } from '../lib/sexpr';
-import { KICAD_SCHEMATIC_VERSION } from '../lib/kicad-version';
-import { MODEL_CAD_EXTENSION } from '../lib/model-cad';
+import { offsetPolygons } from '../lib/pcb/polygons';
+import {
+  parseSExpr,
+  child,
+  children,
+  val,
+  quote,
+  writeSExpr,
+  type SExpr,
+} from '../lib/kicad/sexpr';
+import { KICAD_SCHEMATIC_VERSION } from '../lib/kicad/version';
+import { MODEL_CAD_EXTENSION } from '../lib/assembly/cad/geometry';
 import { arrangeExampleText } from '../lib/example-layout';
-import { addLabeledPowerFlag } from './example-power-flags';
+import { addLabeledPowerFlag } from './examples/shared/power-flags';
 import { emcFlybackModelCad } from './emc-flyback-model-cad';
-import { emcFlybackPassiveValue, prepareEmcFlybackValues } from './emc-flyback-values';
+import { emcFlybackPassiveValue, prepareEmcFlybackValues } from './examples/emc-flyback/values';
 import { homeExampleNativePath } from '../lib/home-examples';
-import models from '../resources/emc-flyback-models-lock.json';
-import { prepareEmcFlybackModelBindings } from './emc-flyback-model-bindings';
+import models from '../resources/power-models-lock.json';
+import { prepareEmcFlybackModelBindings } from './examples/emc-flyback/model-bindings';
 import {
   emcAnalyticalReplacement,
   mountingFootprints,
   mountingModelLink,
-} from './emc-flyback-analytical-models.mjs';
-import { prepareEmcFlybackTestbench } from './emc-flyback-testbench';
-import { tagEmcFlyback } from './emc-flyback-tags';
-import { publishPowerGuides } from './power-project-guides';
-import { preparePowerDesign } from './power-overviews';
-import { print } from './example-kicad';
-import { flybackLegends, flybackPackages } from './emc-flyback-layout';
-import { projectSchematicSymbols } from '../lib/kicad-project';
-import { flybackProjectSettings } from './emc-flyback-settings.mjs';
-import layout from './emc-flyback-layout.json';
-import { writeHomeExampleNativeFiles, writeExampleFile as writeFile } from './example-native-files';
+} from './examples/emc-flyback/analytical-models.mjs';
+import { prepareEmcFlybackTestbench } from './examples/emc-flyback/testbench';
+import { tagEmcFlyback } from './examples/emc-flyback/tags';
+import { publishPowerGuides } from './examples/power/project-guides';
+import { preparePowerDesign } from './examples/power/overviews';
+import { print } from './examples/shared/kicad';
+import { flybackLegends, flybackPackages } from './examples/emc-flyback/layout';
+import { projectSchematicSymbols } from '../lib/kicad/project';
+import { flybackProjectSettings } from './examples/emc-flyback/settings.mjs';
+import layout from './examples/emc-flyback/layout-data.json';
+import {
+  writeHomeExampleNativeFiles,
+  writeExampleFile as writeFile,
+} from './examples/shared/native-files';
 
 const root = 'resources/example-catalog/sources/emc-flyback';
 const digest = (bytes: string | Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -425,7 +436,7 @@ const project = importDocument(
   stableUpgrade(await readFile(`${conversion}/emc_flyback.kicad_sch`, 'utf8')),
 );
 project.name = 'EMC Flyback';
-project.simulationModels = models.models.map((model) => ({ ...model }));
+project.simulationModels = [{ ...models.projects['emc-flyback'] }];
 project.schematic.title = 'EMC Flyback';
 child(project.schematic.original!, 'version')![1] = KICAD_SCHEMATIC_VERSION;
 prepareEmcFlybackValues(project.schematic);

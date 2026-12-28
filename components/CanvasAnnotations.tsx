@@ -25,17 +25,17 @@ import {
   validateAnnotations,
   type AgentAnnotation,
   type AnnotationMarkup,
-} from '@/lib/agent-annotations';
-import { captureAnnotationSelection } from '@/lib/annotation-selection';
-import { capturePCBAnnotationSelection, pcbAnnotationFingerprint } from '@/lib/pcb-annotations';
-import type { PCB } from '@/lib/pcb';
-import type { ModelCAD } from '@/lib/model-cad';
-import { useAnnotationSelectionOutline } from './AnnotationSelectionOutline';
+} from '@/lib/agent/annotations';
+import { captureAnnotationSelection } from './drawing/annotation-selection';
+import { capturePCBAnnotationSelection, pcbAnnotationFingerprint } from '@/lib/pcb/annotations';
+import type { PCB } from '@/lib/pcb/board';
+import type { ModelCAD } from '@/lib/assembly/cad/geometry';
+import { useAnnotationSelectionOutline } from './useAnnotationSelectionOutline';
 import {
   annotationSelectionBounds,
   captureAnnotationImage,
   markupBounds,
-} from '@/lib/annotation-screenshot';
+} from './drawing/annotation-screenshot';
 
 export type AnnotationMode = 'element' | 'rectangle' | 'freehand';
 export type CanvasAnnotationsHandle = {

@@ -7143,4 +7143,21 @@
         (size 2.3 2.3)
         (bold yes))
       (justify left))
-    (uuid "17f01283-b8ad-523c-ab8b-7a8dc3e0b67a")))
+    (uuid "17f01283-b8ad-523c-ab8b-7a8dc3e0b67a"))
+  (text "05   /   LLC CONTROL"
+    (exclude_from_sim no)
+    (at 23.965 40.614 0)
+    (effects
+      (font
+        (size 2.8 2.8)
+        (bold yes))
+      (justify left))
+    (uuid "903afc0f-9243-5ada-a589-d52146348690"))
+  (text "LLC   /   ISOLATED POWER + BIAS"
+    (exclude_from_sim no)
+    (at 208.75 40.614 0)
+    (effects
+      (font
+        (size 1.8 1.8))
+      (justify right))
+    (uuid "87c45acc-6df2-59fc-a887-9b20d4ffd604")))

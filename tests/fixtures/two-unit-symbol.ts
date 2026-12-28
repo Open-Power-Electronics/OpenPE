@@ -1,5 +1,5 @@
 import { createPart, emptyCircuit, uid } from '../../lib/circuit';
-import { children, quote, val } from '../../lib/sexpr';
+import { children, quote, val } from '../../lib/kicad/sexpr';
 
 /** Two selectable units with the same physical reference and library definition. */
 export function twoUnitSymbol() {

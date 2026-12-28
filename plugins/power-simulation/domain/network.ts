@@ -1,16 +1,20 @@
 import type { Part } from '../../../lib/circuit';
-import { displayPartValue } from '../../../lib/library';
+import { displayPartValue } from '../../../lib/library/catalog';
 import { passiveValue } from '../../../lib/passive-value';
 import { PULSIM_TAG, tagMemberIds } from '../../../lib/component-tags';
-import { projectComponentTags, projectSchematicPages, type Project } from '../../../lib/project';
+import {
+  projectComponentTags,
+  projectSchematicPages,
+  type Project,
+} from '../../../lib/project/model';
 import {
   conflictingSchematicReferences,
   preferredNetNames,
   schematicConnectivity,
   schematicNetName,
   type Pin,
-} from '../../../lib/schematic-connectivity';
-import { hasSimulationNoConnects } from '../../../lib/simulation-participation';
+} from '../../../lib/schematic/connectivity';
+import { hasSimulationNoConnects } from '../../../lib/simulation/participation';
 
 export type PowerNode = { id: string; label: string };
 export type PowerBranch = {

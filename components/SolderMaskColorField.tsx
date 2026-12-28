@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from 'react';
 import ColorField from './ColorField';
+import { defaultModelSolderMaskColor } from './assembly/model-board-display';
 
 export default function SolderMaskColorField({
   value,
@@ -41,7 +42,7 @@ export default function SolderMaskColorField({
         text={text}
         disabled={disabled}
         composing={composing}
-        green={defaultValue}
+        green={defaultModelSolderMaskColor}
         resetDisabled={value === defaultValue}
         onReset={() => accept(defaultValue)}
         onEdit={setText}

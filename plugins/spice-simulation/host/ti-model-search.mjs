@@ -1,5 +1,5 @@
-import { controllerModelSources } from '../../../server/reference-model-format.mjs';
-import { CatalogHttpError, readCatalogBytes } from '../../../server/online-library-fetch.mjs';
+import { controllerModelSources } from '../../../server/generated/reference-model-format.mjs';
+import { CatalogHttpError, readCatalogBytes } from '../../../server/library/online-fetch.mjs';
 
 const productOrigin = 'https://www.ti.com';
 const pinnedArchives = new Map(controllerModelSources.map(({ archive, id }) => [archive, id]));

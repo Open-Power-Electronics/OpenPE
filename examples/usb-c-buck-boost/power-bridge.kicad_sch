@@ -2980,4 +2980,21 @@
     (at 144.78 139.7)
     (diameter 0)
     (color 0 0 0 0)
-    (uuid "d17b4028-0390-5570-a8a6-ed1495ed82d0")))
+    (uuid "d17b4028-0390-5570-a8a6-ed1495ed82d0"))
+  (text "03   /   POWER BRIDGE"
+    (exclude_from_sim no)
+    (at 20.32 57.15 0)
+    (effects
+      (font
+        (size 2.8 2.8)
+        (bold yes))
+      (justify left))
+    (uuid "4bc869d6-1ec0-5c91-a5c8-d8c8e943f247"))
+  (text "LM5176   /   POWER + CONTROL"
+    (exclude_from_sim no)
+    (at 281.94 57.15 0)
+    (effects
+      (font
+        (size 1.8 1.8))
+      (justify right))
+    (uuid "8f2d9e1f-6cf4-5ef5-a474-ea9f91a3405d")))

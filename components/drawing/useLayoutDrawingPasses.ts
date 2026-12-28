@@ -1,17 +1,17 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ZoneOutlineDrawing } from '../pcbPresentationAnalysis';
+import type { ZoneOutlineDrawing } from '../layout/pcb-presentation-analysis';
 import { createCopperTriangles } from './copper';
-import type { BoardLayer, BoardZone, CopperLayer, Footprint, PCB } from '@/lib/pcb';
-import type { PCBDisplay } from '@/lib/pcb-display';
-import type { Polygon } from '@/lib/pcb-polygons';
+import type { BoardLayer, BoardZone, CopperLayer, Footprint, PCB } from '@/lib/pcb/board';
+import type { PCBDisplay } from '@/lib/pcb/display';
+import type { Polygon } from '@/lib/pcb/polygons';
 import {
   stationaryExclusions,
   stationaryFootprintPasses,
   type layoutFootprintLayerPasses,
   type layoutTrackLayerPasses,
-} from '../layoutLayerPasses';
+} from '../layout/layout-layer-passes';
 import { artworkPlanes } from './artwork';
-import { zoomCaptionPlanes, zoomDrillPlane, zoomOutlinePlanes } from './layoutZoom';
+import { zoomCaptionPlanes, zoomDrillPlane, zoomOutlinePlanes } from './layout-zoom';
 import type { DrawingMask, PlanePaint, PlanePass } from './geometry';
 import {
   createFillGeometry,

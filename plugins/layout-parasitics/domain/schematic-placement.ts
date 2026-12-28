@@ -1,17 +1,17 @@
 import { pinPositions, snap, type Circuit, type Point } from '../../../lib/circuit';
-import { extraSymbolAnnotations, symbolAnnotation } from '../../../lib/library';
-import { schematicImageCorners } from '../../../lib/schematic-image';
+import { extraSymbolAnnotations, symbolAnnotation } from '../../../lib/library/catalog';
+import { schematicImageCorners } from '../../../lib/schematic/image';
 import {
   schematicNoteBoxCorners,
   schematicPolylines,
   schematicTexts,
-} from '../../../lib/schematic-text';
+} from '../../../lib/schematic/text';
 import {
   schematicInterfaceAnchors,
   schematicSheetBlocks,
   schematicSheetCorners,
-} from '../../../lib/schematic-hierarchy';
-import { symbolBodyBounds } from '../../../lib/symbol-bounds';
+} from '../../../lib/schematic/hierarchy';
+import { symbolBodyBounds } from '../../../lib/schematic/symbol-bounds';
 
 export const parasiticBlockInset = 2.54;
 

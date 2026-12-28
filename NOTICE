@@ -13,6 +13,12 @@ Created by:
 
 Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
+The Synchronous Buck and Active-Clamp Forward examples
+adapt MIT-licensed designs by harsh-hw-dev and ionutms.
+Synchronous SEPIC adapts the 0BSD design by Radovan Blažek. Each project
+includes the original license, revision and modification notices in
+LICENSE.txt and NOTICE.txt. See public/licenses/ for the distributed copies.
+
 Power Integrity adapts the copper-loss share calculation from Firedance's
 kicad-irdrop, licensed under the Apache License, Version 2.0. OpenPE groups its
 own modeled branch losses by copper layer or via and ranks their shares of the
@@ -22,6 +28,10 @@ The Pulsim plugin uses Pulsim 3.1.0 under the MIT license.
 Copyright (c) 2024-2026 Luiz Carlos Gili and Pulsim contributors.
 It also includes Eigen 3.4.0 with EIGEN_MPL2_ONLY. See the bundled
 pulsim/3.1.0/NOTICE.txt and third-party-source/eigen-3.4.0.tar.gz.
+
+Layout and Assembly use Mapbox Earcut 3.0.2 and a Rust adaptation for
+display tessellation. Copyright (c) 2024, Mapbox. See public/licenses/earcut.txt
+for the ISC license and attribution.
 
 The Layout renderer includes QR Code Generator for JavaScript.
 Copyright (c) 2009 Kazuhiko Arase.

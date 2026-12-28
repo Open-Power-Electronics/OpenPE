@@ -23,8 +23,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  geometry:
-    name: Build the shared PCB geometry module
+  kernel:
+    name: Build the shared OpenPE kernel
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -38,19 +38,19 @@ jobs:
         env:
           EXPECTED_VERSION: ${{ inputs.expected_version }}
         run: node scripts/release-artifacts.mjs --check-version
-      - run: cargo test --locked --offline --manifest-path rust/pcb-geometry/Cargo.toml
-      - run: npm run build:geometry
+      - run: cargo test --locked --offline --manifest-path rust/Cargo.toml
+      - run: npm run build:kernel
       - uses: actions/upload-artifact@v7
         with:
-          name: pcb-geometry
+          name: openpe-kernel
           retention-days: 1
           if-no-files-found: error
           path: |
-            public/pcb-geometry.wasm
-            rust/pcb-geometry/target/pcb-geometry.sha256
+            public/openpe-kernel.wasm
+            rust/target/openpe-kernel.sha256
 
   native:
-    needs: geometry
+    needs: kernel
     if: ${{ !inputs.linux_tests_only }}
     name: Build ${{ matrix.platform }}
     strategy:
@@ -81,7 +81,7 @@ jobs:
       - run: node scripts/release-artifacts.mjs --check
       - uses: actions/download-artifact@v7
         with:
-          name: pcb-geometry
+          name: openpe-kernel
       - run: npm run ci -- native-release
       - name: Package the native installer
         run: |
@@ -116,7 +116,7 @@ jobs:
           retention-days: 30
 
   linux:
-    needs: geometry
+    needs: kernel
     name: Build linux-x64 on Debian 13
     runs-on: ubuntu-24.04
     container: debian:13@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
@@ -155,7 +155,7 @@ jobs:
         if: ${{ !inputs.linux_tests_only }}
       - uses: actions/download-artifact@v7
         with:
-          name: pcb-geometry
+          name: openpe-kernel
       - name: Reproduce the locked Linux solver archives and run full checks
         run: npm run ci -- native-release
       - run: npm run package

@@ -1,21 +1,21 @@
 import { passiveValue } from '../../../lib/passive-value';
 import { partPinGeometry, libraries, type Circuit, type Part } from '../../../lib/circuit';
-import { displayPartValue, partFields, unitPins } from '../../../lib/library';
+import { displayPartValue, partFields, unitPins } from '../../../lib/library/catalog';
 import {
   activePassiveModel,
   canSelectPassiveSimulationModel,
   passiveConnectorSymbol,
   assertSimulationModelConfiguration,
   effectiveSimulationModelFields,
-} from '../../../lib/simulation-model-source';
+} from '../../../lib/simulation/model-source';
 import {
   primitiveInitialCondition,
   spiceInitialConditions,
   type SpiceInitialCondition,
-} from '../../../lib/simulation-initial-conditions';
-import { child, children, val, type SExpr } from '../../../lib/sexpr';
-import { onWire, samePoint } from '../../../lib/wiring';
-import { edgeBounds, makeBoundsIndex, queryBoundsIndex } from '../../../lib/pcb-collision';
+} from '../../../lib/simulation/initial-conditions';
+import { child, children, val, type SExpr } from '../../../lib/kicad/sexpr';
+import { onWire, samePoint } from '../../../lib/schematic/wiring';
+import { edgeBounds, makeBoundsIndex, queryBoundsIndex } from '../../../lib/pcb/collision';
 import { validateTransientTiming } from './spice-timing';
 import { powerGrounds } from './power-circuit';
 import { powerProfile, powerSupportError, powerTransient, buildPowerSpice } from './spice-power';
@@ -23,14 +23,14 @@ import {
   schematicSymbols,
   type SheetPage,
   type SchematicSymbols,
-} from '../../../lib/schematic-hierarchy';
-import { schematicAnchors } from '../../../lib/schematic-contacts';
-import { schematicConnectivity } from '../../../lib/schematic-connectivity';
+} from '../../../lib/schematic/hierarchy';
+import { schematicAnchors } from '../../../lib/schematic/contacts';
+import { schematicConnectivity } from '../../../lib/schematic/connectivity';
 import {
   participatesInSimulation,
   simulationParts,
   hasSimulationNoConnects,
-} from '../../../lib/simulation-participation';
+} from '../../../lib/simulation/participation';
 import {
   exampleSimulationProfile,
   exampleSimulationSupportError,

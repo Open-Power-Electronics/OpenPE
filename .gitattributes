@@ -15,8 +15,6 @@ examples/emc-flyback/manifest.json -text
 examples/emc-flyback/MODEL-SOURCES.md -text
 examples/emc-flyback/MOUNTING-HARDWARE.md -text
 examples/emc-flyback/WURTH-KICAD-LICENSE.txt -text
-examples/emc-flyback/models/EMC_flyback_control.lib -text
-examples/emc-flyback/models/EMC_board.lib text eol=lf
 resources/example-catalog/simulation/benches/*.lib text eol=lf
 examples/*/models/OpenPE_*.lib -text
 resources/example-catalog/footprints/emc-flyback/** -text

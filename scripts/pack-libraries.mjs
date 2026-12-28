@@ -5,8 +5,8 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { brotliCompress, constants } from 'node:zlib';
-import { libraryBlockBytes, libraryGroup, openLibraryPack } from '../server/library-pack.mjs';
-import { child, parseLibrary, val } from '../server/library-format.mjs';
+import { libraryBlockBytes, libraryGroup, openLibraryPack } from '../server/library/pack.mjs';
+import { child, parseLibrary, val } from '../server/generated/library-format.mjs';
 import { catalogStepDirectory, readCatalogStep } from '../server/catalog-steps.mjs';
 import { stepPreviewLock } from '../server/step-previews.mjs';
 import { assertContainedPath, canonicalDirectory } from '../server/host-path.cjs';
@@ -15,7 +15,7 @@ import reference from '../resources/example-catalog/footprints/manifest.json' wi
 import emc from '../resources/example-catalog/emc-flyback-assets.json' with { type: 'json' };
 import { writeGeneratedFile } from './write-generated-file.mjs';
 import { thermalPackage } from './pack-solver-sources.mjs';
-import lock from '../resources/kicad.lock.json' with { type: 'json' };
+import lock from '../resources/kicad-lock.json' with { type: 'json' };
 
 const compress = promisify(brotliCompress);
 const digest = (data) => createHash('sha256').update(data).digest('hex');

@@ -1,7 +1,7 @@
-import { maxAgentReferences, validReference, type DesignReference } from '../lib/agent-references';
-import { displayPartReference } from '../lib/library';
-import type { SheetPage } from '../lib/schematic-hierarchy';
-import { schematicNetIndex } from '../lib/schematic-net-highlight';
+import { maxAgentReferences, validReference, type DesignReference } from '../lib/agent/references';
+import { displayPartReference } from '../lib/library/catalog';
+import type { SheetPage } from '../lib/schematic/hierarchy';
+import { schematicNetIndex } from '../lib/schematic/net-highlight';
 
 export type ReferenceContext = DesignReference & {
   sheetName: string;

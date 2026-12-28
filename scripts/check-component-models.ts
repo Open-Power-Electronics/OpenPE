@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { ProjectCore } from '../core/project-core';
-import { serializeProject, projectNativeFiles } from '../lib/project';
+import { serializeProject, projectNativeFiles } from '../lib/project/model';
 import { startServer } from '../server/index.mjs';
 import { atomicWrite } from '../server/atomic-write.mjs';
 const root = await mkdtemp(path.join(tmpdir(), 'openpe-step-component-real-'));
@@ -89,7 +89,7 @@ try {
   server.close();
   file = copy;
   server = await launch({ ...options, dataDir: path.join(root, 'fresh-profile') });
-  const { projectFromNativeFiles } = await import('../lib/project');
+  const { projectFromNativeFiles } = await import('../lib/project/model');
   const reopened = projectFromNativeFiles(await readNativeProject(copy));
   const after = await post({ ...body, source: serializeProject(reopened) });
   assert.equal(after.status, 200);

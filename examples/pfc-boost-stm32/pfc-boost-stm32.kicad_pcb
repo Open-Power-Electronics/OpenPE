@@ -43481,13 +43481,13 @@
     (uuid "35cc2696-040b-5929-ada4-ba0000b76dff"))
   (segment
     (start 177.51223 52.82368)
-    (end 177.51223 54.30132)
+    (end 177.51223 54.30133)
     (width 1)
     (layer "B.Cu")
     (net "DC_380V")
     (uuid "db68278f-cc9a-4bde-86cb-2be1d6515429"))
   (segment
-    (start 177.51223 54.30132)
+    (start 177.51223 54.30133)
     (end 178.57632 55.36542)
     (width 1)
     (layer "B.Cu")

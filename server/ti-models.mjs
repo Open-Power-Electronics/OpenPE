@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { inflateRawSync } from 'node:zlib';
 import { mkdir, readFile, writeFile, rename, stat, unlink } from 'node:fs/promises';
 import path from 'node:path';
-import { controllerModelSources } from './reference-model-format.mjs';
+import { controllerModelSources } from './generated/reference-model-format.mjs';
 import { fetchModelResponse } from './model-download.mjs';
 
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');

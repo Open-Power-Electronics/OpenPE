@@ -6,13 +6,13 @@ import type { CapabilityHost } from '@/api/capabilities';
 import { RunIcon } from '@/components/EditorIcons';
 import FooterAction from '@/components/FooterAction';
 import PowerSettings from './PowerSettings';
-import SavedResultLoading from '@/components/SavedResultLoading';
+import SavedResultLoading from '@/components/analysis/SavedResultLoading';
 import Select from '@/components/Select';
-import SimulationWaveforms from '@/components/SimulationWaveforms';
-import type { WaveformOwner } from '@/components/waveform-capabilities';
+import SimulationWaveforms from '@/components/analysis/SimulationWaveforms';
+import type { WaveformOwner } from '@/components/analysis/waveform-capabilities';
 import { api } from '@/lib/bridge';
 import { paintLoading } from '@/lib/paint-loading';
-import { projectSchematicFingerprint, serializeProject, type Project } from '@/lib/project';
+import { projectSchematicFingerprint, serializeProject, type Project } from '@/lib/project/model';
 import manifest from '../manifest.json';
 import {
   compilePowerPlan,

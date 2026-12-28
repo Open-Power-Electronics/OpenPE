@@ -5082,4 +5082,21 @@
     (at 232.41 67.31)
     (diameter 0)
     (color 0 0 0 0)
-    (uuid "f689968b-0a07-574d-ad4d-915739aa4489")))
+    (uuid "f689968b-0a07-574d-ad4d-915739aa4489"))
+  (text "05   /   REGULATION"
+    (exclude_from_sim no)
+    (at 20.32 46.99 0)
+    (effects
+      (font
+        (size 2.8 2.8)
+        (bold yes))
+      (justify left))
+    (uuid "5e262719-5b02-5de8-a0ee-cd574ca02a9a"))
+  (text "LM5176   /   POWER + CONTROL"
+    (exclude_from_sim no)
+    (at 275.59 46.99 0)
+    (effects
+      (font
+        (size 1.8 1.8))
+      (justify right))
+    (uuid "d701cb5a-db26-5cfa-a9f6-7dce0ad932d2")))

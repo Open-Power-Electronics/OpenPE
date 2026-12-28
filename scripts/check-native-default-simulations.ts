@@ -5,8 +5,8 @@ import { createRequire } from 'node:module';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { homeExampleNativePath } from '../lib/home-examples';
-import { projectFromNativeFiles } from '../lib/project';
-import { projectSchematicPages } from '../lib/kicad-project';
+import { projectFromNativeFiles } from '../lib/project/model';
+import { projectSchematicPages } from '../lib/kicad/project';
 import {
   buildSpiceDeck,
   defaultTransient,
@@ -20,8 +20,8 @@ import {
 } from '../plugins/layout-thermal/domain/thermal';
 import { runSimulation } from '../plugins/spice-simulation/host/spice.mjs';
 import { runThermalSimulation } from '../plugins/layout-thermal/host/thermal-runtime.mjs';
-import { projectSimulationModels } from '../server/project-models.mjs';
-import { readProjectModelFile } from '../server/project-model-files.mjs';
+import { projectSimulationModels } from '../server/project/models.mjs';
+import { readProjectModelFile } from '../server/project/model-files.mjs';
 import { pairedSimulationExamples, verifyHomeOutput } from './home-simulation-verification';
 
 const { readNativeProject } = createRequire(import.meta.url)('../electron/native-project.cjs');

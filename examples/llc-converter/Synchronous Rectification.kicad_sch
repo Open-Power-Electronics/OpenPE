@@ -5686,4 +5686,21 @@
         (size 2.3 2.3)
         (bold yes))
       (justify left))
-    (uuid "f60a49df-3123-52b4-a1d6-322d872182d6")))
+    (uuid "f60a49df-3123-52b4-a1d6-322d872182d6"))
+  (text "04   /   SYNCHRONOUS RECTIFICATION"
+    (exclude_from_sim no)
+    (at 7.62 25.4 0)
+    (effects
+      (font
+        (size 2.8 2.8)
+        (bold yes))
+      (justify left))
+    (uuid "2076376b-1bd6-5c22-af45-9fc1844a80b4"))
+  (text "LLC   /   ISOLATED POWER + BIAS"
+    (exclude_from_sim no)
+    (at 151.765 25.4 0)
+    (effects
+      (font
+        (size 1.8 1.8))
+      (justify right))
+    (uuid "84e6a0b8-316e-5644-a0df-ce400ed03ee0")))

@@ -6,11 +6,11 @@ import {
   makeBoundsIndex,
   pointSegmentDistance,
   queryBoundsIndex,
-} from '../../../lib/pcb-collision';
-import type { CopperLayer, PCB } from '../../../lib/pcb';
-import { padDrillLine } from '../../../lib/pcb-layout';
-import { pcbViaLayerSections } from '../../../lib/pcb-padstack';
-import type { Polygon } from '../../../lib/pcb-polygons';
+} from '../../../lib/pcb/collision';
+import type { CopperLayer, PCB } from '../../../lib/pcb/board';
+import { padDrillLine } from '../../../lib/pcb/layout';
+import { pcbViaLayerSections } from '../../../lib/pcb/padstack';
+import type { Polygon } from '../../../lib/pcb/polygons';
 
 type Cell = { polygon: Polygon; value: number };
 type Track = {

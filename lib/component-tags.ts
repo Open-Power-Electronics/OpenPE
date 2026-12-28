@@ -1,6 +1,6 @@
 import type { Circuit, Part } from './circuit';
 
-import { participatesInSimulation } from './simulation-participation';
+import { participatesInSimulation } from './simulation/participation';
 
 export const SPICE_TAG = 'openpe:spice';
 export const PULSIM_TAG = 'openpe:pulsim';

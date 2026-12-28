@@ -1,13 +1,13 @@
 import type { Circuit, Part } from './circuit';
-import type { Footprint, PCB } from './pcb';
+import type { Footprint, PCB } from './pcb/board';
 import {
   hasConflictingPlacementDistances,
   placementDistanceKeys,
   type PlacementDistances,
 } from './placement-distance';
 import { placementPadTargets, type PlacementPadTarget } from './placement-rule-targets';
-import { projectSchematicPages, projectSchematicSymbols, type Project } from './project';
-import { partSchematicSection } from './schematic-section';
+import { projectSchematicPages, projectSchematicSymbols, type Project } from './project/model';
+import { partSchematicSection } from './schematic/section';
 
 export const MAX_COMPONENT_DISTANCE_MM = 1000;
 export const MAX_COMPONENT_RULES = 1000;

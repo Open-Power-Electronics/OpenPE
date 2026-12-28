@@ -1,10 +1,10 @@
 // Run from the repository root with node --import tsx. Does not write any example.
-import { referenceExamples } from '../lib/reference-catalog';
+import { homeExampleNativePath, homeExamples, homeReferences } from '../lib/home-examples';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { projectFromNativeFiles } from '../lib/project';
-import { pcbPadGroups } from '../lib/pcb-connectivity';
-import { preparePCBTrackAnchors } from '../lib/pcb-track-anchors';
+import { projectFromNativeFiles } from '../lib/project/model';
+import { pcbPadGroups } from '../lib/pcb/connectivity';
+import { preparePCBTrackAnchors } from '../lib/pcb/routing/track-anchors';
 import { prepareCopperGraph } from '../plugins/layout-parasitics/domain/analysis';
 import { meshPeec } from '../plugins/layout-parasitics/domain/peec';
 import { extractLayoutParasiticsNetwork } from '../plugins/layout-parasitics/domain/network';
@@ -27,11 +27,11 @@ const refinement = new Map([
 const phases = process.argv.includes('--phase');
 const refine = phases || process.argv.includes('--refine');
 async function run() {
-  const keys = [...referenceExamples.map(({ file }) => file), 'emc-flyback'];
-  for (const key of keys) {
+  const flyback = homeExamples.find(({ id }) => id === 'emc-flyback-demo')!;
+  for (const { id, file: key } of [...homeReferences, flyback]) {
     const subset = refine ? refinement.get(key) : undefined;
     if (refine && !subset) continue;
-    const entry = `examples/${key}/${key}.kicad_pro`;
+    const entry = homeExampleNativePath(id);
     const native = await readNativeProject(entry);
     const { pcb, schematic } = projectFromNativeFiles(native);
     assert.ok(pcb);

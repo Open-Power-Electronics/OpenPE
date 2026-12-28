@@ -22757,4 +22757,21 @@
       (at 213.36 287.02 0)
       (effects
         (font
-          (size 1.27 1.27)) hide))))
+          (size 1.27 1.27)) hide)))
+  (text "STM32F103   /   BOOST + SENSING"
+    (exclude_from_sim no)
+    (at 12.7 6.35 0)
+    (effects
+      (font
+        (size 2.8 2.8)
+        (bold yes))
+      (justify left))
+    (uuid "64a8b90b-826a-55c6-aaf1-6f193cc7fdf0"))
+  (text "J1    >    Rectifier    >    L1 + Q3 + D15    >    J10"
+    (exclude_from_sim no)
+    (at 444.5 6.35 0)
+    (effects
+      (font
+        (size 1.8 1.8))
+      (justify right))
+    (uuid "49ae5d58-2b20-5c68-aee0-1c78ec79fa64")))

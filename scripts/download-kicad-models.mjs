@@ -18,7 +18,7 @@ import { pipeline } from 'node:stream/promises';
 import { x } from 'tar';
 
 // Optional complete offline library. Keep the archive and original upstream notices.
-const lock = JSON.parse(await readFile('resources/kicad.lock.json', 'utf8'));
+const lock = JSON.parse(await readFile('resources/kicad-lock.json', 'utf8'));
 const { version, models } = lock;
 if (
   models.repository !== 'https://gitlab.com/kicad/libraries/kicad-packages3D' ||
@@ -78,7 +78,7 @@ async function inventory(dir) {
 async function verifyInstalled() {
   const source = JSON.parse(await readFile(path.join(destination, 'openpe-source.json'), 'utf8'));
   if (source.commit !== models.commit || source.sha256 !== models.sha256)
-    throw new Error('Installed 3D library revision does not match resources/kicad.lock.json.');
+    throw new Error('Installed 3D library revision does not match resources/kicad-lock.json.');
   return inventory(destination);
 }
 

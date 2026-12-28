@@ -1,6 +1,6 @@
 import type { Circuit, Part } from './circuit';
 import { isComponentDistance, MAX_COMPONENT_DISTANCE_MM } from './component-rules';
-import type { Footprint, Pad, PCB } from './pcb';
+import type { Footprint, Pad, PCB } from './pcb/board';
 import {
   hasConflictingPlacementDistances,
   placementDistanceKeys,
@@ -12,7 +12,7 @@ import {
   placementPadTargets,
   type PlacementPadTarget,
 } from './placement-rule-targets';
-import { projectSchematicSymbols, type Project } from './project';
+import { projectSchematicSymbols, type Project } from './project/model';
 
 export const MAX_PAD_PLACEMENT_RULES = 1000;
 export const DEFAULT_PAD_RULE_PAGE_SIZE = 50;

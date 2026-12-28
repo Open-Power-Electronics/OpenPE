@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
-import { piIsolationFlags, piToolAllowlistFlag } from '../../server/agent-provider-runtime.mjs';
+import { piIsolationFlags, piToolAllowlistFlag } from '../../server/agent/provider-runtime.mjs';
 const provider = process.argv[2];
 const raw = process.argv.includes('raw-kicad');
 if (process.argv.includes('--help')) {

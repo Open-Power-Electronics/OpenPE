@@ -1,0 +1,174 @@
+{
+  "version": 1,
+  "models": {
+    "lt8710-sepic/CP_Elec_10x12.5.step": {
+      "file": "models/CP_Elec_10x12.5.step",
+      "sha256": "75e886f2247e40fde24efffbec0a29df5482c88753450eb6f39915c29d9399bd",
+      "source": "KiCad · Capacitor_SMD.3dshapes/CP_Elec_10x12.5.step",
+      "references": [
+        "C11",
+        "C12",
+        "C13"
+      ]
+    },
+    "lt8710-sepic/C_0805_2012Metric.step": {
+      "file": "models/C_0805_2012Metric.step",
+      "sha256": "9a669c1a2f1ea25b88b401acef6efeaa80a067bd7da9db6993de719a7fbe155c",
+      "source": "KiCad · Capacitor_SMD.3dshapes/C_0805_2012Metric.step",
+      "references": [
+        "C3",
+        "C4",
+        "C5",
+        "C6",
+        "C20",
+        "C21",
+        "C22",
+        "C23",
+        "C24",
+        "C25"
+      ]
+    },
+    "lt8710-sepic/C_1206_3216Metric.step": {
+      "file": "models/C_1206_3216Metric.step",
+      "sha256": "11e948c72c90e2b6322436b72745f40ff4e8ba0da64fb2a0df943dfa61e89c1a",
+      "source": "KiCad · Capacitor_SMD.3dshapes/C_1206_3216Metric.step",
+      "references": [
+        "C1",
+        "C2",
+        "C7",
+        "C8",
+        "C9",
+        "C10",
+        "C14",
+        "C15",
+        "C16",
+        "C17",
+        "C18",
+        "C19"
+      ]
+    },
+    "lt8710-sepic/D_SMC.step": {
+      "file": "models/D_SMC.step",
+      "sha256": "30dab4c2e22239b7e3694a4d45304e04255c6b70a79d28e9c34c6072ba647991",
+      "source": "KiCad · Diode_SMD.3dshapes/D_SMC.step",
+      "references": [
+        "D1"
+      ]
+    },
+    "lt8710-sepic/D_SOD-123.step": {
+      "file": "models/D_SOD-123.step",
+      "sha256": "b3dc4065573abc72e3d5b4cca0e908f72a24205a41b6284b1f75ccacbe99adf8",
+      "source": "KiCad · Diode_SMD.3dshapes/D_SOD-123.step",
+      "references": [
+        "U2",
+        "U3"
+      ]
+    },
+    "lt8710-sepic/HTSSOP-20-1EP_4.4x6.5mm_P0.65mm_EP3.4x6.5mm_Mask2.75x3.43mm.step": {
+      "file": "models/HTSSOP-20-1EP_4.4x6.5mm_P0.65mm_EP3.4x6.5mm_Mask2.75x3.43mm.step",
+      "sha256": "d7c1c9a2e77c7a228fe855e4787b886cdb05a99fc5d590cad5601779912c460a",
+      "source": "KiCad · Package_SO.3dshapes/HTSSOP-20-1EP_4.4x6.5mm_P0.65mm_EP3.4x6.5mm_Mask2.75x3.43mm.step",
+      "references": [
+        "U1"
+      ]
+    },
+    "lt8710-sepic/LED_0805_2012Metric_Castellated.step": {
+      "file": "models/LED_0805_2012Metric_Castellated.step",
+      "sha256": "76d7c9a1ea6111393e7b4867c97b959c996ac238627a34d6329b3093c3a62441",
+      "source": "KiCad · LED_SMD.3dshapes/LED_0805_2012Metric_Castellated.step",
+      "references": [
+        "D2",
+        "D3",
+        "D4"
+      ]
+    },
+    "lt8710-sepic/PinHeader_1x02_P2.54mm_Vertical.step": {
+      "file": "models/PinHeader_1x02_P2.54mm_Vertical.step",
+      "sha256": "ea4d0799007ebdd3945072bf255d673d2fe87eb05fda85fd8d7993ad9397da41",
+      "source": "KiCad · Connector_PinHeader_2.54mm.3dshapes/PinHeader_1x02_P2.54mm_Vertical.step",
+      "references": [
+        "JP1"
+      ]
+    },
+    "lt8710-sepic/Potentiometer_Bourns_3296W_Vertical.step": {
+      "file": "models/Potentiometer_Bourns_3296W_Vertical.step",
+      "sha256": "6840ef2119b907fb521c96fbec3b264341231a06f36ecb9ee71e11da5bfcab4a",
+      "source": "KiCad · Potentiometer_THT.3dshapes/Potentiometer_Bourns_3296W_Vertical.step",
+      "references": [
+        "RV2"
+      ]
+    },
+    "lt8710-sepic/R_0805_2012Metric.step": {
+      "file": "models/R_0805_2012Metric.step",
+      "sha256": "ded342cdb394fb45395227beaaa75cc390613cf2581b29cd6d22c12abd6103b2",
+      "source": "KiCad · Resistor_SMD.3dshapes/R_0805_2012Metric.step",
+      "references": [
+        "R2",
+        "R5",
+        "R6",
+        "R7",
+        "R8",
+        "R9",
+        "R10",
+        "R11"
+      ]
+    },
+    "lt8710-sepic/R_2512_6332Metric.step": {
+      "file": "models/R_2512_6332Metric.step",
+      "sha256": "76b2052a3c120193de7cdc0af99157b6f375e9a4af7721e3e3d012968c877f27",
+      "source": "KiCad · Resistor_SMD.3dshapes/R_2512_6332Metric.step",
+      "references": [
+        "R3",
+        "R4"
+      ]
+    },
+    "lt8710-sepic/SEPIC_F1.step": {
+      "file": "models/SEPIC_F1.step",
+      "sha256": "bcdb3758681219649acc7997dd6931f6995e9a4f8b3c1fcdafe16a2f344e1ee2",
+      "source": "sources/SEPIC_F1.geo",
+      "references": [
+        "F1"
+      ]
+    },
+    "lt8710-sepic/SEPIC_J1.step": {
+      "file": "models/SEPIC_J1.step",
+      "sha256": "173e2178079eab62197f4af5b3046741b01fb807396bfbf4dae4f7bfb0ebe89b",
+      "source": "sources/SEPIC_J1.geo",
+      "references": [
+        "J1",
+        "J2"
+      ]
+    },
+    "lt8710-sepic/SEPIC_L1.step": {
+      "file": "models/SEPIC_L1.step",
+      "sha256": "647cf13d62760e6577b09fc9e025c5560bec8b6b801c2f63d70c196985cfa627",
+      "source": "sources/SEPIC_L1.geo",
+      "references": [
+        "L1"
+      ]
+    },
+    "lt8710-sepic/SEPIC_RV1.step": {
+      "file": "models/SEPIC_RV1.step",
+      "sha256": "163f98c706b8f0d085fe19e9a2acec252024646daa2ce1e49ae874ceec4ab261",
+      "source": "sources/SEPIC_RV1.geo",
+      "references": [
+        "RV1",
+        "RV3"
+      ]
+    },
+    "lt8710-sepic/TDSON-8-1.step": {
+      "file": "models/TDSON-8-1.step",
+      "sha256": "5a963e380dc0ff0eec7e2ba3f7e348613ee7c8d464841726d7b5dfbac6af3411",
+      "source": "KiCad · Package_TO_SOT_SMD.3dshapes/TDSON-8-1.step",
+      "references": [
+        "Q1",
+        "Q2"
+      ]
+    }
+  },
+  "spice": {
+    "id": "openpe-sepic",
+    "sha256": "f9d502a3002c39ac41b43ead10dbbff509cf0ea41185ba3de576ad7890e565a8",
+    "file": "models/OpenPE_SEPIC.lib"
+  }
+}

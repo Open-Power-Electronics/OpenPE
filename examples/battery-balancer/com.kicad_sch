@@ -3988,4 +3988,21 @@
         (size 2.3 2.3)
         (bold yes))
       (justify left))
-    (uuid "a0f17089-f009-5376-adbf-44d784152d68")))
+    (uuid "a0f17089-f009-5376-adbf-44d784152d68"))
+  (text "05   /   ISOLATED LINK"
+    (exclude_from_sim no)
+    (at 12.7 48.26 0)
+    (effects
+      (font
+        (size 2.8 2.8)
+        (bold yes))
+      (justify left))
+    (uuid "cb4a0c71-ad57-5b20-a472-f8572cfd959a"))
+  (text "BQ79616   /   16-CELL STACK"
+    (exclude_from_sim no)
+    (at 161.29 48.26 0)
+    (effects
+      (font
+        (size 1.8 1.8))
+      (justify right))
+    (uuid "77e82c92-61a7-5cd2-add8-cece76acf1d2")))

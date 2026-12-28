@@ -9204,4 +9204,21 @@
         (size 2.3 2.3)
         (bold yes))
       (justify left))
-    (uuid "cc8d273e-bbcd-50e3-a9a0-e860413218f9")))
+    (uuid "cc8d273e-bbcd-50e3-a9a0-e860413218f9"))
+  (text "02   /   CELL INPUTS"
+    (exclude_from_sim no)
+    (at 12.7 42.926 0)
+    (effects
+      (font
+        (size 2.8 2.8)
+        (bold yes))
+      (justify left))
+    (uuid "7782b3aa-a959-585d-a954-2b08fc4b00a7"))
+  (text "BQ79616   /   16-CELL STACK"
+    (exclude_from_sim no)
+    (at 328.93 42.926 0)
+    (effects
+      (font
+        (size 1.8 1.8))
+      (justify right))
+    (uuid "87208533-a970-58c1-a67f-b5df620e9ebd")))

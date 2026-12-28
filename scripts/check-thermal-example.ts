@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
 import { uid } from '../lib/circuit';
-import { serializeProject, type Project } from '../lib/project';
+import { serializeProject, type Project } from '../lib/project/model';
 import { readExampleProject } from './read-example-project';
 import { readStandardExample, sha256 } from './standard-examples.mjs';
-import { createEmptyPCB } from '../lib/pcb-layout';
+import { createEmptyPCB } from '../lib/pcb/layout';
 import {
   defaultThermalConfig,
   prepareThermalModel,

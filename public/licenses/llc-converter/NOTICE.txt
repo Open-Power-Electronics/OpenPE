@@ -49,6 +49,7 @@ The rear J6 and J7 options share the J1 input. J4 is upstream of the J5 fuse.
 HIGH VOLTAGE. For unpowered inspection only. See UPSTREAM-BUILD-NOTES.md,
 including the resonant capacitor failure report. No isolation, current rating,
 clearance, cooling, fit, power or safety claims have been verified by OpenPE.
+On 2026-12-28 OpenPE contributors organized the schematic sheets, aligned the copper routes to 45-degree increments, refilled zones and revised the enclosure and mask finish.
 
 The modified hardware and enclosure are distributed under CERN-OHL-W-2.0.
 See LICENSE.txt. This directory contains the editable KiCad design and the

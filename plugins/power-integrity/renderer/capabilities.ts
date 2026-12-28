@@ -20,7 +20,7 @@ import manifest from '../manifest.json';
 import type {
   PowerIntegrityWorkerRequest,
   PowerIntegrityWorkerResponse,
-} from './powerIntegrity.worker';
+} from './power-integrity.worker';
 
 export type PowerIntegrityRequest = PowerIntegrityInput & {
   boardId: string;
@@ -109,7 +109,7 @@ const spiceInputsSchema = {
 function runWorker(request: PowerIntegrityWorkerRequest, signal: AbortSignal) {
   return new Promise<PowerIntegrityResult>((resolve, reject) => {
     signal.throwIfAborted();
-    const worker = new Worker(new URL('./powerIntegrity.worker.ts', import.meta.url), {
+    const worker = new Worker(new URL('./power-integrity.worker.ts', import.meta.url), {
       type: 'module',
       name: 'OpenPE DC power integrity',
     });

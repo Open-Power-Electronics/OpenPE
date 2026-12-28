@@ -1,19 +1,22 @@
 import { snap, type Part } from './circuit';
-import { displayPartValue, partFields, singleSimulationParameter } from './library';
-import { editableSimulationParameters, simulationParameterValue } from './simulation-parameters';
-import { simulationParameterEntries } from './simulation-parameters';
-import { storagePrimitive, initialConditionField } from './simulation-initial-conditions';
+import { displayPartValue, partFields, singleSimulationParameter } from './library/catalog';
+import {
+  editableSimulationParameters,
+  simulationParameterValue,
+  simulationParameterEntries,
+} from './simulation/parameters';
+import { storagePrimitive, initialConditionField } from './simulation/initial-conditions';
 import {
   simulationModelSource,
   basicSimulationAvailable,
   effectiveSimulationModelFields,
-} from './simulation-model-source';
+} from './simulation/model-source';
 import {
   sourceParameterSpecs,
   simulationSourceParameterSpecs,
   simulationSourceValues,
   type SimulationSourceType,
-} from './simulation-source-parameters';
+} from './simulation/source-parameters';
 
 export type FieldRow = { name: string; value: string; fresh?: boolean; sourceKey?: string };
 

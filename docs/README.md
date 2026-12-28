@@ -1,34 +1,52 @@
 # OpenPE documentation
 
+[Install OpenPE](DEVELOPMENT.md#install-the-app) · [Open a project](projects/README.md#project-files) · [Browse example projects](examples/README.md#catalog) · [Run from source](DEVELOPMENT.md#run-from-source)
+
+[Using OpenPE](#using-openpe) · [Analysis](#analysis) · [Development](#developing-openpe) · [API reference](API.md) · [Architecture](ARCHITECTURE.md) · [Design](../DESIGN.md)
+
 ## Using OpenPE
 
-Read the [v0.3.0 upgrade notes](releases/v0.3.0.md#before-upgrading) before opening older projects with Assembly data.
+OpenPE works directly with the original project files. **Save** writes to the current project. **Save as** creates a separate working copy. [Altium Designer import](projects/README.md#altium-designer-import) creates a new project and leaves the selected files unchanged.
 
-<!-- prettier-ignore -->
-| Work | Read |
+For Assembly projects from versions earlier than 0.3.0, read the [Assembly upgrade guidance](projects/assembly.md#upgrading-older-assembly-projects).
+
+| Feature | Tasks and controls | Interfaces |
+| --- | --- | --- |
+| [Projects and files](projects/README.md) | [Home](projects/home.md) · [Source](projects/source.md) · [Save](projects/save.md) · [History](projects/version-history.md) · [Export](projects/export.md) | [Project and Workbench](projects/API.md) · [Desktop](projects/desktop.md) |
+| [Example projects](examples/README.md) | [Featured projects](examples/README.md#examples) · [Reference circuits](examples/README.md#reference-circuits) · [Testbenches](examples/TESTBENCHES.md) | [Catalog and discovery](examples/MAINTENANCE.md#catalog-identity-and-discovery) |
+| [Agent](agent/README.md) | [Conversation](agent/conversations.md) · [Composer](agent/composer.md) · [Review cards](agent/reviews.md) | [Tools](agent/tools.md) · [Chat](agent/chat.md) · [Sessions](agent/sessions.md) |
+| [Schematic](schematic/README.md) | [Hierarchy and connectivity](schematic/connectivity.md) · [Tags and nets](schematic/nets.md) | [Schematic API](schematic/API.md) |
+| [Components](components/README.md) | [Chooser](components/chooser.md) · [Properties](components/properties.md) · [Drawing](components/drawing.md) · [Datasheets](components/datasheets.md) | [Library API](components/API.md) · [Drawing API](components/drawing-api.md) |
+| [Layout](layout/README.md) | [Sync](layout/sync.md) · [Placement](layout/placement.md) · [Routing](layout/routing.md) · [Fills](layout/zones.md) · [Measurement](layout/measurement.md) | [Layout API](layout/API.md) |
+| [Assembly](assembly/README.md) | [Model CAD](assembly/cad.md) · [FreeCAD files](projects/assembly.md) · [Rendering](assembly/rendering.md) | [Assembly API](assembly/API.md) |
+| [Design rules](rules/README.md) | [Project Rules and reports](rules/controls.md) · [Layout DRC](rules/drc.md) | [Rule queries and commands](rules/API.md) |
+| [Plugins](plugins/README.md) | [Catalog](plugins/README.md#catalog) · [Controls](plugins/CONTROLS.md) · [Provider integrations](plugins/MAINTENANCE.md#provider-discovery-and-management) | [Plugin API](plugins/API.md) · [Local SDK](plugins/SDK.md) |
+
+## Analysis
+
+| Question | Tool and scope |
 | --- | --- |
-| Get started | [Install](DEVELOPMENT.md#install-the-app) · [Workspace controls](../DESIGN.md) · [Examples](EXAMPLES.md#catalog) · [Component selection](EXAMPLES.md#catalog-parts-and-project-guides) · [Six SPICE experiments](SIMULATION.md#power-hardware-transients) · [EMC Flyback](EMC-FLYBACK.md) · [Boost PFC](PFC-BOOST-STM32.md) · [Power hardware](POWER-EXAMPLES.md) |
-| Work with an Agent | [Conversation](../DESIGN.md#agent-conversation) · [Attachments](API.md#chat-attachments) · [Tools and providers](API.md#agent-tools) |
-| Edit circuits and components | [Schematic](../DESIGN.md#schematic-canvas) · [Sheet hierarchy](FORMAT.md#schematic-hierarchy) · [Libraries](LIBRARIES.md) · [Datasheets](DATASHEETS.md) |
-| Inspect and edit a board | [Layout](LAYOUT.md#layout-tools-and-navigation) · [Tags and nets](../DESIGN.md#properties-visualization-and-selection) · [Assembly](LAYOUT.md#assembly-rendering-and-lifetime) · [Model CAD](LAYOUT.md#model-cad) |
-| Check and analyze a design | [ERC, DRC and ARC](DESIGN-RULES.md) · [SPICE](SIMULATION.md) · [Pulsim](PULSIM.md) · [Layout Thermal](THERMAL.md) · [PCB parasitics](LAYOUT.md#layout-parasitics) · [Power Integrity](LAYOUT.md#power-integrity) · [EMC Analysis](EMC.md) |
-| Save, compare and export | [KiCad 10 files and Source](FORMAT.md) · [Version history](VERSION-HISTORY.md) · [Manufacturing files](FORMAT.md#manufacturing-export) |
+| Which checks apply to this design? | [ERC, DRC and ARC](rules/README.md) report supported electrical, geometric and model checks. Inspect incomplete coverage before interpreting the findings. |
+| How does a circuit respond over time? | [SPICE](plugins/spice-simulation.md) runs supported ngspice transients. Try a [featured experiment](examples/TESTBENCHES.md#power-hardware-transients) or a [controller profile](examples/TESTBENCHES.md#home-profiles-and-verification-scope). |
+| How do sampled controls drive switches? | [Pulsim](plugins/power-simulation.md) models control signals and switching with supported circuit elements. |
+| What is the steady PCB temperature? | [Layout Thermal](plugins/layout-thermal.md) uses board geometry and prescribed or supported SPICE losses. Junction temperature is outside the model. |
+| What resistance and inductance does a copper path contribute? | [Layout Parasitics](plugins/layout-parasitics.md) extracts copper networks and measures terminal pairs and tagged routes. |
+| How much voltage reaches each load? | [Power Integrity](plugins/power-integrity.md) calculates DC supply and return drops, current density and copper losses. |
+| Which layout features need an EMC review? | [EMC Analysis](plugins/emc-analysis.md) screens geometry and records manual findings. It cannot predict emissions or establish compliance. |
 
 ## Developing OpenPE
 
-<!-- prettier-ignore -->
 | Task | Start here |
 | --- | --- |
 | Set up a checkout | [Desktop](DEVELOPMENT.md#run-from-source) · [Browser](DEVELOPMENT.md#browser-development) · [Local artifacts](DEVELOPMENT.md#workspace-artifacts) |
-| Extend the workbench | [Architecture](ARCHITECTURE.md) · [Core](CORE.md) · [API](API.md) · [Plugins](PLUGINS.md) |
-| Work on rendering and geometry | [2D WebGPU and SVG](ARCHITECTURE.md#shared-2d-drawing) · [Airwires](LAYOUT.md#airwires-and-copper-display) · [Assembly](LAYOUT.md#assembly-rendering-and-lifetime) · [Rust module and workers](ARCHITECTURE.md#process-and-trust-boundaries) |
-| Measure performance and size | [Build and compare](DEVELOPMENT.md#performance-and-size-checks) · [Interaction latency](LAYOUT.md#interaction-latency-measurements) · [Generated files](ARCHITECTURE.md#storage-and-build-boundaries) |
-| Maintain examples | [Home thumbnails](EXAMPLES.md#thumbnail-and-project-data) · [Native projects](EXAMPLES.md#original-project-directories-and-portable-assets) · [Regeneration](EXAMPLES.md#regeneration-and-resource-preparation) |
-| Verify changes | [Commands](DEVELOPMENT.md#checks-and-generation) · [Focused checks](ARCHITECTURE.md#verification) · [Fixtures](../tests/fixtures/README.md) · [Contributing](../CONTRIBUTING.md) |
-| Build and release | [Package contents](ARCHITECTURE.md#storage-and-build-boundaries) · [Host installers](DEVELOPMENT.md#packaging) · [Release candidates](DEVELOPMENT.md#release-candidates) |
+| Locate code and contracts | [Architecture](ARCHITECTURE.md) · [Naming and directories](architecture/repository.md#file-names-and-test-locations) · [Ownership](ARCHITECTURE.md#ownership) · [UI design](../DESIGN.md) |
+| Extend the workbench | [Core transactions](CORE.md) · [Uniform API](API.md) · [Built-in plugins](plugins/MAINTENANCE.md#built-in-plugin-structure) · [Local plugin SDK](plugins/SDK.md) |
+| Work on rendering and geometry | [2D drawing](architecture/rendering.md) · [Airwires](layout/display.md#airwires-and-copper-display) · [3D rendering](assembly/rendering.md) · [Rust and WebAssembly](architecture/repository.md#rust-and-webassembly) |
+| Maintain examples | [Naming and discovery](examples/MAINTENANCE.md#catalog-identity-and-discovery) · [Home previews](examples/MAINTENANCE.md#thumbnail-and-project-data) · [Regeneration](examples/MAINTENANCE.md#regeneration-and-resource-preparation) · [Verification](examples/MAINTENANCE.md#verification-and-simulation-scope) |
+| Verify changes | [Engineering contract](../AGENTS.md) · [Commands](development/checks.md) · [Focused checks](development/verification.md) · [Fixtures](../tests/fixtures/README.md) · [Contributing](../CONTRIBUTING.md) |
+| Measure performance and size | [Build and compare](development/checks.md#performance-and-size-checks) · [Kernel and editor benchmarks](development/performance.md) · [Generated code](architecture/resources.md#generated-schemas-and-services) |
+| Build and release | [Package contents](architecture/resources.md#desktop-packages-and-resources) · [Host installers](development/packaging.md#packaging) · [Release candidates](development/packaging.md#release-candidates) |
 
 ## Coverage and limits
 
-OpenPE uses the native KiCad 10 format for local projects, including manual PCB placement and routing. [Native format](FORMAT.md) owns supported records, PCB admission and Save behavior. Model CAD has its own [documented operation bounds](LAYOUT.md#model-cad). General CAD/model import, complete KiCad ERC/DRC parity, autorouting and production qualification are outside its scope.
-
-Review CAM and assembly files before manufacturing.
+Check [electrical file compatibility](projects/electrical.md#electrical-file-compatibility) and [Assembly support](projects/assembly.md) before editing. Layout supports manual placement and routing. General CAD or model import, full KiCad ERC/DRC parity, autorouting and production qualification are outside the supported scope. Review CAM and assembly outputs before manufacturing.

@@ -1,9 +1,9 @@
-import type { BoardLayer, BoardLine, Footprint } from '@/lib/pcb';
-import { pcbArc } from '@/lib/pcb-geometry';
-import { boardOutlineMinWidth, pcbLayerColor, type PCBDisplay } from '@/lib/pcb-display';
-import { footprintPoint } from '@/lib/pcb-layout';
-import type { LayoutFootprintLayerPass } from '../layoutLayerPasses';
-import { pcbDisplayInk } from '../PCBSelectionPaint';
+import type { BoardLayer, BoardLine, Footprint } from '@/lib/pcb/board';
+import { pcbArc } from '@/lib/pcb/geometry';
+import { boardOutlineMinWidth, pcbLayerColor, type PCBDisplay } from '@/lib/pcb/display';
+import { footprintPoint } from '@/lib/pcb/layout';
+import type { LayoutFootprintLayerPass } from '../layout/layout-layer-passes';
+import { pcbDisplayInk } from '../layout/PCBSelectionPaint';
 import type { DrawingBatch } from './batch';
 import { drawingArcFits, fade, type Ink, type PlanePaint } from './geometry';
 

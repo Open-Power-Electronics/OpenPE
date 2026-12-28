@@ -1,15 +1,15 @@
 import { readFileSync } from 'node:fs';
-import { parseKiCadPCB } from '../lib/kicad-pcb';
-import type { BoardZone } from '../lib/pcb';
-import { fillCopperZones } from '../lib/pcb-polygons';
-import { createProject } from '../lib/project';
-import { child, children, num, parseSExpr, val } from '../lib/sexpr';
+import { parseKiCadPCB } from '../lib/kicad/pcb';
+import type { BoardZone } from '../lib/pcb/board';
+import { fillCopperZones } from '../lib/pcb/fill/solve';
+import { createProject } from '../lib/project/model';
+import { child, children, num, parseSExpr, val } from '../lib/kicad/sexpr';
 
 const referencePath = process.argv[2];
 if (!referencePath || process.argv.length !== 3)
   throw new Error('Pass the path to a KiCad reference copy of the LM25017 PCB.');
 
-const sourcePath = 'examples/lm25017-wson8-flybuck/lm25017-wson8-flybuck.kicad_pcb';
+const sourcePath = 'examples/references/lm25017-wson8-flybuck/lm25017-wson8-flybuck.kicad_pcb';
 const { board } = parseKiCadPCB(
   readFileSync(sourcePath, 'utf8'),
   createProject().schematic,

@@ -1,4 +1,4 @@
-import { projectFromNativeFiles, projectNativeFiles } from '../server/project-format.mjs';
+import { projectFromNativeFiles, projectNativeFiles } from '../server/generated/project-format.mjs';
 
 // Read through the public Copy action: the editor virtualizes long documents,
 // so textContent is incomplete. Intercept this one copy without using the OS clipboard.
@@ -101,7 +101,9 @@ export async function readNativeFiles(page) {
   // set independently of visibility and expand ancestors only when selecting.
   // Directory observations (including text STEP files) are outside Core/native
   // design. Source marks them private independently of whether they are editable.
-  const buttons = navigation.locator('button[data-source-file]:not([data-agent-private]), button[data-source-member="Document.xml"]');
+  const buttons = navigation.locator(
+    'button[data-source-file]:not([data-agent-private]), button[data-source-member="Document.xml"]',
+  );
   await buttons.first().waitFor({ state: 'attached' });
   const names = await buttons.evaluateAll((items) => items.map((item) => item.dataset.sourceFile));
   if (!names.length) throw new Error('Open Source before reading its native project files.');
@@ -112,14 +114,13 @@ export async function readNativeFiles(page) {
   try {
     for (const name of names) {
       await selectSourceFile(page, name);
-      const encoding = (
-        await page.locator('.source-editor .status-format').textContent()
-      )?.includes('ISO-8859-1');
-      files.push({
-        name,
-        source: await readSource(page),
-        ...(/\.fcstd$/i.test(name) ? { encoding: 'fcstd' } : encoding ? { encoding: 'latin1' } : {}),
-      });
+      const latin1 = (await page.locator('.source-editor .status-format').textContent())?.includes(
+        'ISO-8859-1',
+      );
+      const file = { name, source: await readSource(page) };
+      if (/\.fcstd$/i.test(name)) file.encoding = 'fcstd';
+      else if (latin1) file.encoding = 'latin1';
+      files.push(file);
     }
   } finally {
     if (selected) await selectSourceFile(page, selected);
@@ -134,13 +135,15 @@ export async function readNativeProject(page) {
   return projectFromNativeFiles(await readNativeFiles(page));
 }
 
-export async function fillNativeFiles(page, bundle) {
-  await updateNativeFiles(page, await readNativeFiles(page), bundle);
-}
-
-async function updateNativeFiles(page, current, bundle) {
-  const names = new Set(current.files.map((file) => file.name));
-  if (bundle.files.length !== names.size || bundle.files.some((file) => !names.has(file.name)))
+export async function fillNativeProject(page, project) {
+  const current = await readNativeFiles(page);
+  const bundle = projectNativeFiles(project, current.entry);
+  const sources = new Map(current.files.map(({ name, source }) => [name, source]));
+  if (
+    sources.size !== current.files.length ||
+    bundle.files.length !== sources.size ||
+    bundle.files.some(({ name }) => !sources.has(name))
+  )
     throw new Error(
       'Source edits existing native files; use project commands to add/remove files.',
     );
@@ -150,7 +153,7 @@ async function updateNativeFiles(page, current, bundle) {
     .getAttribute('data-source-file');
   try {
     for (const file of bundle.files) {
-      if (current.files.find((item) => item.name === file.name)?.source === file.source) continue;
+      if (sources.get(file.name) === file.source) continue;
       if (file.encoding === 'fcstd') throw new Error('Edit the FreeCAD document in Assembly.');
       await selectSourceFile(page, file.name);
       await fillSource(page, file.source);
@@ -158,9 +161,4 @@ async function updateNativeFiles(page, current, bundle) {
   } finally {
     if (selected) await selectSourceFile(page, selected);
   }
-}
-
-export async function fillNativeProject(page, project) {
-  const current = await readNativeFiles(page);
-  await updateNativeFiles(page, current, projectNativeFiles(project, current.entry));
 }

@@ -9,9 +9,9 @@ import {
   libraries,
   type Circuit,
 } from '../../lib/circuit';
-import { child, children, val, copySExpr } from '../../lib/sexpr';
-import { unitGraphics, createLibraryPart } from '../../lib/library';
-import { createProject, projectFromNativeFiles, projectNativeFiles } from '../../lib/project';
+import { child, children, val, copySExpr } from '../../lib/kicad/sexpr';
+import { unitGraphics, createLibraryPart } from '../../lib/library/catalog';
+import { createProject, projectFromNativeFiles, projectNativeFiles } from '../../lib/project/model';
 import {
   powerCircuit,
   powerDefaults,
@@ -20,41 +20,13 @@ import {
 } from '../../plugins/power-simulation/domain/power';
 import { switchingStageFixture } from './switching-stage';
 
-import { setProjectComponentTags } from '../../lib/kicad-project';
+import { setProjectComponentTags } from '../../lib/kicad/project';
 import { pulsimTag } from '../../lib/component-tags';
 
 export function powerProject(circuit: Circuit, parts = circuit.parts) {
   return setProjectComponentTags(createProject(circuit), [pulsimTag(parts.map((p) => p.id))]);
 }
 
-type Device = [Kind, string, string, ...string[]];
-export function connectedFixture(title: string, devices: Device[]) {
-  const d = emptyCircuit();
-  d.title = title;
-  const rows: Device[] = [...devices, ['GND', '#PWR1', 'GND', 'GND']];
-  rows.forEach(([kind, ref, value, ...net], i) => {
-    const x = 40.64 + (i % 4) * 55.88,
-      y = 38.1 + Math.floor(i / 4) * 38.1;
-    const p = createPart(d, kind, x, y);
-    p.ref = ref;
-    p.value = value;
-    d.parts.push(p);
-    const defs = unitGraphics(d.libraries[p.libId], 1).flatMap((s) => children(s, 'pin'));
-    pinPositions(p, d.libraries[p.libId]).forEach((point, j) => {
-      const num = Number(val(child(defs[j], 'number')));
-      const dx = point.x - x,
-        dy = point.y - y;
-      const end = {
-        x: point.x + (Math.abs(dx) > Math.abs(dy) ? Math.sign(dx) * 6.35 : 0),
-        y: point.y + (Math.abs(dx) <= Math.abs(dy) ? Math.sign(dy) * 5.08 : 0),
-      };
-      if (end.x !== point.x || end.y !== point.y) d.wires.push({ id: uid(), a: point, b: end });
-      if (!net[num - 1]) throw new Error('Undefined terminal: ' + ref + '.' + num);
-      d.labels.push({ id: uid(), text: net[num - 1], ...end });
-    });
-  });
-  return d;
-}
 // Editable schematic examples on a 100 mil grid. Derive wire endpoints
 // from the actual embedded symbols and attach power flags at source returns.
 const grid = (x: number, y: number): Point => ({

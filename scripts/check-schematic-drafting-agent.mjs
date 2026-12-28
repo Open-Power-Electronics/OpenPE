@@ -16,8 +16,8 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { tsImport } from 'tsx/esm/api';
-import { createAgentCapabilityBridge } from '../server/agent-capabilities.mjs';
-import { runAgent } from '../server/agents.mjs';
+import { createAgentCapabilityBridge } from '../server/agent/agent-capabilities.mjs';
+import { runAgent } from '../server/agent/service.mjs';
 
 // Opt-in real provider regression. No Electron, native file grant or solver is
 // exposed. The Agent edits an in-memory ProjectCore; the test exports native
@@ -57,18 +57,18 @@ const { registerProjectCapabilities } = await tsImport(
   import.meta.url,
 );
 const { projectFromNativeFiles, serializeProject } = await tsImport(
-  '../lib/project.ts',
+  '../lib/project/model.ts',
   import.meta.url,
 );
 const { projectNetGroups, projectPhysicalNetGroups } = await tsImport(
-  '../lib/project-net-groups.ts',
+  '../lib/project/net-groups.ts',
   import.meta.url,
 );
-const { partFields, unitGraphics } = await tsImport('../lib/library.ts', import.meta.url);
-const { symbolRole } = await tsImport('../lib/symbol-role.ts', import.meta.url);
-const { child, children, val } = await tsImport('../lib/sexpr.ts', import.meta.url);
-const { agentProject } = await tsImport('../lib/agent-project-access.ts', import.meta.url);
-const { resolveAgentCapability } = await tsImport('../lib/chat-stream.ts', import.meta.url);
+const { partFields, unitGraphics } = await tsImport('../lib/library/catalog.ts', import.meta.url);
+const { symbolRole } = await tsImport('../lib/schematic/symbol-role.ts', import.meta.url);
+const { child, children, val } = await tsImport('../lib/kicad/sexpr.ts', import.meta.url);
+const { agentProject } = await tsImport('../lib/agent/project-access.ts', import.meta.url);
+const { resolveAgentCapability } = await tsImport('../lib/agent/chat-stream.ts', import.meta.url);
 
 const json = (value) => JSON.stringify(value, null, 2) + '\n';
 const digest = (value) => createHash('sha256').update(value).digest('hex');

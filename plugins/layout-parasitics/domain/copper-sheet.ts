@@ -1,6 +1,6 @@
 import { type GeometryBounds, pointBounds } from '../../../lib/point-bounds';
 import type { Point } from '../../../lib/circuit';
-import type { CopperLayer, PCB } from '../../../lib/pcb';
+import type { CopperLayer, PCB } from '../../../lib/pcb/board';
 import {
   edgeBounds,
   insidePolygon,
@@ -10,7 +10,7 @@ import {
   queryBoundsIndex,
   squaredDistance,
   type BoundsIndex,
-} from '../../../lib/pcb-collision';
+} from '../../../lib/pcb/collision';
 import {
   borrowFilledCopperPolygons,
   circlePolygon,
@@ -24,8 +24,8 @@ import {
   unionCopperPolygons,
   worldZones,
   type Polygon,
-} from '../../../lib/pcb-polygons';
-import type { CenteredPCBTrackAnchor } from '../../../lib/pcb-track-anchors';
+} from '../../../lib/pcb/polygons';
+import type { CenteredPCBTrackAnchor } from '../../../lib/pcb/routing/track-anchors';
 
 import { appendCutSheet } from './cut-sheet';
 

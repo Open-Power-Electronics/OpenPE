@@ -1,5 +1,5 @@
 'use client';
-import { projectSchematicSymbols } from '@/lib/kicad-project';
+import { projectSchematicSymbols } from '@/lib/kicad/project';
 import QuantityInput from '../../../components/QuantityInput';
 
 import {
@@ -13,14 +13,14 @@ import {
   type RefObject,
 } from 'react';
 import { Crosshair, Download, Eye, Layers2, Square } from 'lucide-react';
-import EditorAnalysisHeader from '@/components/EditorAnalysisHeader';
+import EditorAnalysisHeader from '@/components/analysis/EditorAnalysisHeader';
 import { RunIcon } from '@/components/EditorIcons';
 import FooterAction from '@/components/FooterAction';
 import PluginLogo from '@/components/PluginLogo';
 import { createCapabilityHost, type CapabilityHost } from '@/api/capabilities';
 import { api } from '@/lib/bridge';
 import { saveDrawingPNG } from '@/lib/drawing-export';
-import { serializeProject, type Project } from '@/lib/project';
+import { serializeProject, type Project } from '@/lib/project/model';
 import {
   defaultThermalConfig,
   prepareThermalModel,
@@ -53,10 +53,10 @@ import {
 } from '@/context/agent-thermal-context';
 import Select from '../../../components/Select';
 import ThermalField from './ThermalField';
-import AnalysisComponents from '../../../components/AnalysisComponents';
+import AnalysisComponents from '../../../components/analysis/AnalysisComponents';
 import SavedResultLoading, {
   type SavedResultLoadingStage,
-} from '../../../components/SavedResultLoading';
+} from '../../../components/analysis/SavedResultLoading';
 import { paintLoading } from '@/lib/paint-loading';
 import { ThermalResultStatistics, type ThermalLayoutPresentation } from './ThermalLayoutResults';
 import styles from './ThermalSimulation.module.css';

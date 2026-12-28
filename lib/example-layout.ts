@@ -1,6 +1,6 @@
 import { serializeCircuit, snap, type Circuit } from './circuit';
-import { partFields } from './library';
-import { child, children, num, parseSExpr, val, type SExpr } from './sexpr';
+import { partFields } from './library/catalog';
+import { child, children, num, parseSExpr, val, type SExpr } from './kicad/sexpr';
 
 type Placement = [x: number, y: number, align?: 'left' | 'right'];
 

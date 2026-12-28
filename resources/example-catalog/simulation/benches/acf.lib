@@ -1,0 +1,49 @@
+* OpenPE ADP1074. Parallel primary, one effective secondary and bias winding.
+.subckt PE_PLANAR p n s r aux g
+Rp p pp 0.024
+Rs s sp 0.008
+Ra aux ap 0.19
+Lp pp n 94.5u
+Ls sp r 3.78u
+La ap g 15.12u
+Kps Lp Ls 0.9994
+Kpa Lp La 0.996
+Ksa Ls La 0.996
+.ends
+.subckt PE_Z11 k a
+.model dz d(bv=11 ibv=1m rs=0.3)
+D1 a k dz
+.ends
+.subckt PE_CLAMP_P d g s
+.model ch sw(ron=0.09 roff=100meg vt=2 vh=0.25)
+S1 d s s g ch
+D1 d s pe_model_fast
+C1 g s 0.55n
+C2 d s 90p
+.ends
+.subckt PE_ADP1074 ng pg g a reg vin en cs rt sync ss dmax mode good ss2 comp fb ovp vdd reg2 ag sg sr2 sr1 ep1 ep2
+* Isolated voltage feedback. Nominal 250 kHz clock and soft start.
+Vtri tri g pulse(0 1 0 1.99u 1.99u 10n 4u)
+Bbias src g v=min(7,max(0,v(vin,g)-0.7))
+Rreg src reg 5
+Ridle vin g 3900
+Raux vdd sg 3300
+Bsec src2 sg v=max(0,min(5,v(vdd,sg)-0.5))
+Rsec src2 reg2 5
+Rss reg ss 3300
+Rss2 reg2 ss2 2200
+Berr sg comp i=min(0.00015,max(-0.00015,0.0006*(min(1.2,v(ss,g))-v(fb,sg))))
+Rcomp comp sg 120k
+Bd cmd g v=max(0.018,min(0.69,0.445*min(1.2,v(ss,g))+0.22*(min(1.2,v(ss,g))-v(fb,sg))+0.006*v(comp,sg)))
+Bok ok g v=min(1,max(0,4*(v(en,g)-1.2)))
+Bfwd on g v=v(ok,g)*min(1,max(0,120*(v(cmd,tri)-0.017)))
+Bfree off g v=v(ok,g)*min(1,max(0,120*(v(tri,cmd)-0.017)))
+Bng gn g v=v(reg,g)*v(on,g)
+Bpg gp g v=v(reg,g)*(1-v(off,g))
+Bsr1 gs1 sg v=v(reg2,sg)*v(on,g)
+Bsr2 gs2 sg v=v(reg2,sg)*v(off,g)
+Rn gn ng 4
+Rp gp pg 4
+R1 gs1 sr1 4
+R2 gs2 sr2 4
+.ends

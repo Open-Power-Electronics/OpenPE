@@ -1,5 +1,5 @@
-import { exportNativeSupport } from './export-zip';
-import { validateKiCadProjectFiles, type KiCadProjectFiles } from './kicad-project';
+import { exportNativeSupport } from './export/zip';
+import { validateKiCadProjectFiles, type KiCadProjectFiles } from './kicad/project';
 
 // A browser can silently drop later downloads and flattens subdirectories.
 // Keep the project, board, root schematic and Assembly individually accessible.

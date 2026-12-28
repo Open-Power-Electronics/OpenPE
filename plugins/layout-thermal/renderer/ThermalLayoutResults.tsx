@@ -1,8 +1,8 @@
 'use client';
 
 import { memo, type ReactNode } from 'react';
-import type { Project } from '@/lib/project';
-import type { Footprint } from '@/lib/pcb';
+import type { Project } from '@/lib/project/model';
+import type { Footprint } from '@/lib/pcb/board';
 import type { ThermalConfig, ThermalResult } from '@/plugins/layout-thermal/domain/thermal';
 import {
   thermalColor,

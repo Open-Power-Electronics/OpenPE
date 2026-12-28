@@ -4,19 +4,19 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, writeFile, stat, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { parseProject, projectSchematicPages } from '../../../server/project-format.mjs';
+import { parseProject, projectSchematicPages } from '../../../server/generated/project-format.mjs';
 import {
   buildSpiceDeck,
   spiceCircuitForPages,
   validatedSimulationResult,
 } from './spice-format.mjs';
-import { validateSpiceConfig } from '../../../server/project-spice-files.mjs';
+import { validateSpiceConfig } from '../../../server/project/spice-files.mjs';
 import { createSimulationModelStore } from '../../../server/example-models.mjs';
 import { spiceRuntime } from './spice-runtime.mjs';
-import { projectSimulationModels } from '../../../server/project-models.mjs';
-import { verifyProjectModelBytes } from '../../../server/project-model-files.mjs';
-import { controllerModelSources } from '../../../server/reference-model-format.mjs';
-import { simulationModelDefinitions } from '../../../server/simulation-model-format.mjs';
+import { projectSimulationModels } from '../../../server/project/models.mjs';
+import { verifyProjectModelBytes } from '../../../server/project/model-files.mjs';
+import { controllerModelSources } from '../../../server/generated/reference-model-format.mjs';
+import { simulationModelDefinitions } from '../../../server/generated/simulation-model-format.mjs';
 import { spiceModelDeclarations } from './spice-model-declarations.cjs';
 import { searchTiModels, tiProductNumber } from './ti-model-search.mjs';
 import { importTiModelArchive, TiEncryptedModelError } from './ti-model-import.mjs';

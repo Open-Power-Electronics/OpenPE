@@ -1,5 +1,11 @@
-import { projectSchematicPages } from '../lib/kicad-project';
-import { spiceCircuitForPages } from '../plugins/spice-simulation/domain/spice';
+import { projectSchematicPages } from '../lib/kicad/project';
+import {
+  spiceCircuitForPages,
+  buildSpiceDeck,
+  defaultTransient,
+  simulationSupportError,
+  type SpiceDeck,
+} from '../plugins/spice-simulation/domain/spice';
 import { passiveValue } from '../lib/passive-value';
 import assert from 'node:assert/strict';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
@@ -8,20 +14,14 @@ import { createRequire } from 'node:module';
 import { createReadStream } from 'node:fs';
 import { createInterface } from 'node:readline';
 import path from 'node:path';
-import { projectFromNativeFiles, serializeProject } from '../lib/project';
-import {
-  buildSpiceDeck,
-  defaultTransient,
-  simulationSupportError,
-  type SpiceDeck,
-} from '../plugins/spice-simulation/domain/spice';
+import { projectFromNativeFiles, serializeProject } from '../lib/project/model';
 import { runSimulation } from '../plugins/spice-simulation/host/spice.mjs';
-import { projectSimulationModels } from '../server/project-models.mjs';
-import { readProjectModelFile } from '../server/project-model-files.mjs';
+import { projectSimulationModels } from '../server/project/models.mjs';
+import { readProjectModelFile } from '../server/project/model-files.mjs';
 import { validatedSimulationResult } from '../plugins/spice-simulation/domain/waveform';
 import { spiceVectorName } from '../plugins/spice-simulation/host/spice-raw.mjs';
-import { partFields } from '../lib/library';
-import { simulationSourceValues } from '../lib/simulation-source-parameters';
+import { partFields } from '../lib/library/catalog';
+import { simulationSourceValues } from '../lib/simulation/source-parameters';
 
 type MeasurementWindow = {
   startS: number;

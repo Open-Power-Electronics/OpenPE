@@ -7,8 +7,8 @@ import {
 } from '../domain/connection-simplification';
 import { padLabel } from '../domain/terminal-labels';
 import type { Point } from '../../../lib/circuit';
-import type { PCB } from '../../../lib/pcb';
-import { padPosition } from '../../../lib/pcb-layout';
+import type { PCB } from '../../../lib/pcb/board';
+import { padPosition } from '../../../lib/pcb/layout';
 import {
   arrangeConnectionNodes,
   connectionPath,

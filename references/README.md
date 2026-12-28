@@ -16,7 +16,7 @@ The Open Design links record source locations. The local snapshots are not autom
 
 The Open Design repository is distributed under Apache-2.0; depicted third-party example content retains its owners' rights. These screenshots are research material. OpenPE's UI and Signal E artwork are independently authored; schematic libraries and example designs retain their separate KiCad/dataset attribution and licenses.
 
-The token snapshot is a research reference. OpenPE uses its own semantic tokens with the website's green in both themes. Current dimensions, interactions and appearance rules come from [DESIGN.md](../DESIGN.md#shared-visual-foundation).
+The token snapshot is a research reference. OpenPE uses its own semantic tokens with the website's green in both themes. See the [visual foundation](../docs/design/foundation.md) for tokens and the [design index](../DESIGN.md) for behaviour.
 
 ## Signal E generation
 
@@ -28,9 +28,9 @@ After an intentional master change, regenerate assets from the repository root:
 node scripts/brand-assets.mjs
 ```
 
-The script writes SVG variants/lockups and transparent PNG/ICO production assets under `public/brand/` and `build/`, plus the three OpenPE preview files listed above. It does not recreate the Open Design research snapshots. Use the original charcoal Signal E mark on both light and dark application surfaces. The [Signal E design contract](../DESIGN.md#brand-signal-e) describes the README lockups.
+The script writes SVG variants/lockups and transparent PNG/ICO production assets under `public/brand/` and `build/`, plus the three OpenPE preview files listed above. It does not recreate the Open Design research snapshots. Use the original charcoal Signal E mark on both light and dark application surfaces. The [Signal E design contract](../docs/design/foundation.md#brand-signal-e) describes the README lockups.
 
-The logo presentation sheet supplies its own backgrounds. Production marks retain transparency. The title preview illustrates product identity; the actual Windows caption-toolbar layout is specified in DESIGN.md and implemented in `electron/main.cjs` and the renderer.
+The logo presentation sheet supplies its own backgrounds. Production marks retain transparency. The title preview illustrates product identity; `electron/main.cjs` and the renderer implement the Windows caption described in the [application shell](../docs/design/shell.md#caption-rail-and-file-menu).
 
 ## Maintenance and verification
 

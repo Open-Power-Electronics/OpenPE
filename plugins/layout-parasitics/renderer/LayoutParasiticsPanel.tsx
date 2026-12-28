@@ -8,21 +8,21 @@ import {
   type RefObject,
 } from 'react';
 import { Eraser, FileInput, RotateCcw } from 'lucide-react';
-import EditorAnalysisHeader from '@/components/EditorAnalysisHeader';
+import EditorAnalysisHeader from '@/components/analysis/EditorAnalysisHeader';
 import FooterAction from '@/components/FooterAction';
 import LoadingSignal from '@/components/LoadingSignal';
-import { useLayoutTagAnalysis } from '@/components/LayoutTagAnalysis';
+import { useLayoutTagAnalysis } from '@/components/layout/LayoutTagAnalysis';
 import { TagResults, TagSelection, useTagMeasurements } from './TagMeasurements';
 import type { CapabilityHost } from '@/api/capabilities';
 import type { Circuit } from '@/lib/circuit';
-import type { SheetPage } from '@/lib/schematic-hierarchy';
+import type { SheetPage } from '@/lib/schematic/hierarchy';
 import {
   PARASITICS_DEFAULTS,
   PARASITICS_PITCH_RANGE,
   PARASITICS_FREQUENCY_RANGE,
   PARASITICS_THICKNESS_RANGE,
 } from '@/plugins/layout-parasitics/domain/analysis';
-import type { PCB } from '@/lib/pcb';
+import type { PCB } from '@/lib/pcb/board';
 import CopyButton from '../../../components/CopyButton';
 import QuantityInput from '../../../components/QuantityInput';
 import Select from '../../../components/Select';

@@ -4,8 +4,8 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createJlcpcbLibrary } from '../server/jlcpcb-library.mjs';
-import { readLcscPrices } from '../server/library-prices.mjs';
+import { createJlcpcbLibrary } from '../server/library/jlcpcb.mjs';
+import { readLcscPrices } from '../server/library/prices.mjs';
 
 const args = process.argv.slice(2);
 const online = args[0] === '--online';

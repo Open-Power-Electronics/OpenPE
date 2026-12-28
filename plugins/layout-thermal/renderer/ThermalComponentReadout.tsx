@@ -1,8 +1,8 @@
 'use client';
 
-import { projectSchematicSymbols } from '@/lib/kicad-project';
+import { projectSchematicSymbols } from '@/lib/kicad/project';
 import { memo, useMemo } from 'react';
-import type { Footprint } from '@/lib/pcb';
+import type { Footprint } from '@/lib/pcb/board';
 import { prepareThermalModel } from '@/plugins/layout-thermal/domain/thermal';
 import { thermalPadReadouts } from '@/plugins/layout-thermal/domain/thermal-pad-view';
 import {

@@ -1,5 +1,5 @@
 import type { CapabilityHost } from '../api/capabilities';
-import { pluginProviderIds, mutablePluginProviders } from './agent-providers';
+import { pluginProviderIds, mutablePluginProviders } from './agent/providers';
 import { api } from './bridge';
 
 export function registerProviderPluginCapabilities(host: CapabilityHost) {

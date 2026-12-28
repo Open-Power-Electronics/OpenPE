@@ -1,7 +1,7 @@
 'use client';
 import { useLayoutEffect, useRef, useSyncExternalStore, type RefObject } from 'react';
 import { X } from 'lucide-react';
-import { modelScaleLength } from './model-scale';
+import { modelScaleLength } from './assembly/model-scale';
 import {
   measurementDistance,
   measurementAngles,

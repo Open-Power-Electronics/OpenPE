@@ -20,7 +20,7 @@ J5 models the commands, PWM and feedback of the plug-in DKX controller at the so
 
 OpenPE compiles all schematic pages and the native simulation settings. The bench is excluded from manufacturing. Connectors are terminal anchors. Unused pins, unpopulated options and mechanical details have no internal conduction unless explicitly modelled. The control equivalents represent the stated operating case at nominal temperature. The waveforms do not establish manufacturer accuracy or safe operating limits.
 
-Edit source parameters and supported passive values in Properties. Duration and maximum step are in the SPICE dialog. Changes to required connections or model bindings can take the circuit outside its reviewed profile. The example uses these checked local files.
+Edit source parameters and supported passive values in Properties. Duration and maximum step are in the SPICE dialog. Changes to required connections or model bindings can take the circuit outside its reviewed profile. The project uses one verified local SPICE library.
 
 - [models/OpenPE_PFC.lib](models/OpenPE_PFC.lib) · SHA-256 `876206ea5993d24dc9843d0e430ed46c05aa2e046e7b4d2c8406cfadcab7730c`
 

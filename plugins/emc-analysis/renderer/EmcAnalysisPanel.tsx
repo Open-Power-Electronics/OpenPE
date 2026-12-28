@@ -4,8 +4,8 @@ import { useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } fr
 import { Crosshair, FileCode2, FileJson, Plus, RotateCcw, ScanLine, Trash2 } from 'lucide-react';
 import type { CapabilityHost } from '../../../api/capabilities';
 import { compileCapabilitySchema } from '../../../api/capability-schema';
-import type { CopperLayer, PCB } from '../../../lib/pcb';
-import EditorAnalysisHeader from '../../../components/EditorAnalysisHeader';
+import type { CopperLayer, PCB } from '../../../lib/pcb/board';
+import EditorAnalysisHeader from '../../../components/analysis/EditorAnalysisHeader';
 import { RunIcon } from '../../../components/EditorIcons';
 import FooterAction from '../../../components/FooterAction';
 import LoadingSignal from '../../../components/LoadingSignal';

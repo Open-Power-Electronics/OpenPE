@@ -2,7 +2,10 @@ import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
-import { nextpcbSupplyBatchLimit, readNextpcbSupplyPrices } from '../server/nextpcb-prices.mjs';
+import {
+  nextpcbSupplyBatchLimit,
+  readNextpcbSupplyPrices,
+} from '../server/library/nextpcb-prices.mjs';
 
 const { values } = parseArgs({
   options: { cad: { type: 'string', multiple: true }, resume: { type: 'string' } },

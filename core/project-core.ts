@@ -1,15 +1,15 @@
-import { participatesInSimulation } from '../lib/simulation-participation';
+import { participatesInSimulation } from '../lib/simulation/participation';
 import { compileCapabilitySchema, type CapabilityValidation } from '../api/capability-schema';
 import type { CapabilityLevel } from '../api/capabilities';
-import { assertPCBGroupLockEdits, assertPCBLockedEdits } from '../lib/pcb-lock';
+import { assertPCBGroupLockEdits, assertPCBLockedEdits } from '../lib/pcb/lock';
 import {
   applyNativeSourceEdits,
   assertNativeSourceEdit,
   assertSourceDraft,
   nativeSourceEdits,
-} from '../lib/native-source-draft';
-import { MAX_NATIVE_PCB_BYTES, MAX_NATIVE_PCB_NODES } from '../lib/project-size-limits';
-import { prepareNetDeletion, type NetTarget } from '../lib/project-net-delete';
+} from '../lib/project/source-draft';
+import { MAX_NATIVE_PCB_BYTES, MAX_NATIVE_PCB_NODES } from '../lib/project/size-limits';
+import { prepareNetDeletion, type NetTarget } from '../lib/project/net-delete';
 import { type Circuit, type Point, uid } from '../lib/circuit';
 import {
   createProject,
@@ -18,27 +18,28 @@ import {
   parseProject,
   prepareProjectSource,
   type Project,
+  releaseProjectSourceText,
   replaceSchematic,
   sameProjectSource,
   serializeProject,
-} from '../lib/project';
+} from '../lib/project/model';
 import {
   assertImportedPCBCopperUnchanged,
   type PCB,
   invalidatePCBFill,
   pcbFillInputsChanged,
-} from '../lib/pcb';
-import { createEmptyPCB } from '../lib/pcb-layout';
-import { assertNativePCBArtworkUnchanged } from '../lib/pcb-text';
-import { planPCBFillRefresh, refreshPCBFill, type PCBFillPlan } from '../lib/pcb-polygons';
+} from '../lib/pcb/board';
+import { createEmptyPCB } from '../lib/pcb/layout';
+import { assertNativePCBArtworkUnchanged } from '../lib/pcb/text';
+import { planPCBFillRefresh, refreshPCBFill, type PCBFillPlan } from '../lib/pcb/fill/solve';
 import {
   applyPCBFillContours,
   type PCBFillContours,
   type PCBFillSolver,
-} from '../lib/pcb-fill-preparation';
-import type { PCBRuleChecker } from '../lib/pcb-rule-check';
-import { pcbDRCRuleContext, pcbFillRuleContext } from '../lib/pcb-clearance-sources';
-import { partFields, displayPartValue } from '../lib/library';
+} from '../lib/pcb/fill/preparation';
+import type { PCBRuleChecker } from '../lib/pcb/checks/rule-check';
+import { pcbDRCRuleContext, pcbFillRuleContext } from '../lib/pcb/clearance-sources';
+import { partFields, displayPartValue } from '../lib/library/catalog';
 import { preparePartGeometry, preparePartProperties, type FieldRow } from '../lib/part-properties';
 import {
   MAX_TAG_NAME,
@@ -78,7 +79,7 @@ import {
   replacePadPlacementRules,
 } from '../lib/pad-placement-rules';
 import { placementDistanceDirections, placementDistanceKeys } from '../lib/placement-distance';
-import { applyProposal, extractProposal } from '../lib/proposals';
+import { applyProposal, extractProposal } from '../lib/agent/proposals';
 import {
   duplicateSelection,
   moveSelection,
@@ -92,35 +93,35 @@ import {
   saveLabel,
   simplifyWires,
   transformSelection,
-} from '../lib/schematic-edit';
-import { commitWireRoute, commitWireRoutes } from '../lib/wiring';
-import { schematicDrafting } from '../lib/schematic-drafting';
-import { schematicConnectivity } from '../lib/schematic-connectivity';
-import { assertSheetConnectivity } from '../lib/schematic-sheet-extract';
-import { maxSheetPins, schematicSheetBlocks, sheetPinShapes } from '../lib/schematic-hierarchy';
-import { previewSchematicMove } from '../lib/schematic-move';
+} from '../lib/schematic/edit';
+import { commitWireRoute, commitWireRoutes } from '../lib/schematic/wiring';
+import { schematicDrafting } from '../lib/schematic/drafting';
+import { schematicConnectivity } from '../lib/schematic/connectivity';
+import { assertSheetConnectivity } from '../lib/schematic/sheet-extract';
+import { maxSheetPins, schematicSheetBlocks, sheetPinShapes } from '../lib/schematic/hierarchy';
+import { previewSchematicMove } from '../lib/schematic/move';
 import {
   moveSchematicSheetPin,
   resizeSchematicSheet,
   schematicSheetResizeDirections,
-} from '../lib/schematic-sheet-resize';
-import { child, val } from '../lib/sexpr';
+} from '../lib/schematic/sheet-resize';
+import { child, val } from '../lib/kicad/sexpr';
 import {
   prepareSymbolDrawing,
   readSymbolDrawing,
   symbolDrawingSchema,
   type SymbolDrawingInput,
-} from '../lib/symbol-drawing';
+} from '../lib/schematic/symbol-drawing';
 import {
   prepareFootprintDrawing,
   footprintDrawingSchema,
   type FootprintDrawingInput,
 } from '../lib/footprint-drawing';
 import layoutPropertySchemas from './layout-property-schemas.json';
-import { schematicNoteStrokeTypes, schematicTexts } from '../lib/schematic-text';
-import { prepareSchematicSection } from '../lib/schematic-section';
+import { schematicNoteStrokeTypes, schematicTexts } from '../lib/schematic/text';
+import { prepareSchematicSection } from '../lib/schematic/section';
 import { displayName, MAX_DISPLAY_NAME_LENGTH } from '../lib/display-name';
-import { isOwnedPCB, ownProject, ownProjectData } from '../lib/immutable-project';
+import { isOwnedPCB, ownProject, ownProjectData } from '../lib/project/immutable';
 import {
   maxPCBClearanceOverrides,
   pcbDesignRuleIds,
@@ -142,14 +143,14 @@ import {
   withModelCadBoard,
   type ModelCadObject,
   type ModelCadShape,
-} from '../lib/model-cad';
-import { extrudeModelCadSketch, modelCadSketchExtrusionSchema } from '../lib/model-cad-sketch';
+} from '../lib/assembly/cad/geometry';
+import { extrudeModelCadSketch, modelCadSketchExtrusionSchema } from '../lib/assembly/cad/sketch';
 import {
   machineModelCadSolid,
   machiningPartSchema,
   modelCadMachining,
   updateMachinedSolid,
-} from '../lib/model-cad-machining';
+} from '../lib/assembly/cad/machining';
 import {
   getProjectComponentRules,
   projectComponentTags,
@@ -172,7 +173,7 @@ import {
   withNativeProjectName,
   validateKiCadProjectFiles,
   type KiCadProjectFiles,
-} from '../lib/kicad-project';
+} from '../lib/kicad/project';
 import {
   executeLayout,
   planLayoutFill,
@@ -215,7 +216,7 @@ export type CoreDefinition = {
   level?: CapabilityLevel;
 };
 type CommitOrigin =
-  'edit' | 'footprint-position' | 'sheet-create' | 'sheet-structure' | 'net-delete' | 'source' | 'history';
+  'refill' | 'edit' | 'footprint-position' | 'sheet-create' | 'sheet-structure' | 'net-delete' | 'source' | 'history';
 type ProjectCoreOptions = {
   draft?: string | null;
   nativeEntryName?: string;
@@ -1258,8 +1259,7 @@ export class ProjectCore {
     const changed = !sameProjectSource(previous, baseline.project);
     if (!changed && this.sourceDraft === null) return;
     if (changed) {
-      this.previous = [...this.previous.slice(-59), previous];
-      this.following = [];
+      this.rememberUndo();
       this.project = baseline.project;
       this.source = baseline.source;
     }
@@ -1272,6 +1272,9 @@ export class ProjectCore {
     this.requireEditing();
     next = ownProject(next, this.project);
     const previous = this.project;
+    // Only the explicit layout.fill command supplies a solved board. Keep
+    // the native edit barrier on any further changes made by preparation.
+    const copperBasis = origin === 'refill' ? next.pcb : previous?.pcb;
     if (
       (origin === 'edit' || origin === 'net-delete') &&
       previous?.schematic.id === next.schematic.id &&
@@ -1296,7 +1299,7 @@ export class ProjectCore {
     }
     serializeProject(next);
     if (origin !== 'history') {
-      const retainPCB = origin === 'sheet-structure' || origin === 'net-delete';
+      const retainPCB = origin === 'refill' || origin === 'sheet-structure' || origin === 'net-delete';
       const prepared = this.options.prepare?.(next, this.project, retainPCB) ?? next;
       if (origin === 'net-delete' && prepared !== next && !sameProjectSource(prepared, next))
         throw new Error('The board changed during synchronization. Review the net again.');
@@ -1305,7 +1308,7 @@ export class ProjectCore {
       serializeProject(next);
     }
     if (origin !== 'source' && origin !== 'history') {
-      assertImportedPCBCopperUnchanged(this.project?.pcb, next.pcb);
+      assertImportedPCBCopperUnchanged(copperBasis, next.pcb);
       assertPCBGroupLockEdits(this.project?.pcb, next.pcb);
       assertNativePCBArtworkUnchanged(this.project, next, projectSchematicSymbols);
     }
@@ -1351,6 +1354,14 @@ export class ProjectCore {
     return this.publishCommit(next, type, origin === 'source');
   }
 
+  private rememberUndo(): void {
+    if (this.project) {
+      releaseProjectSourceText(this.project);
+      this.previous = [...this.previous.slice(-59), this.project];
+    }
+    this.following = [];
+  }
+
   private publishCommit(
     next: Project,
     type: ProjectCoreEvent['type'],
@@ -1361,8 +1372,7 @@ export class ProjectCore {
     if (!changed && !applyDraft) return true;
     if (changed) {
       const source = serializeProject(next);
-      if (this.project) this.previous = [...this.previous.slice(-59), this.project];
-      this.following = [];
+      this.rememberUndo();
       this.project = next;
       this.source = source;
     }
@@ -1825,24 +1835,23 @@ export class ProjectCore {
     }
   }
 
-  undo(): boolean {
+  private stepHistory(from: Project[], to: Project[]): boolean {
     this.requireAppliedSource();
-    if (!this.project || !this.previous.length) return false;
-    this.following.push(this.project);
-    this.project = this.previous.pop()!;
+    if (!this.project || !from.length) return false;
+    releaseProjectSourceText(this.project);
+    to.push(this.project);
+    this.project = from.pop()!;
     this.source = serializeProject(this.project);
     this.publish('history.changed');
     return true;
   }
 
+  undo(): boolean {
+    return this.stepHistory(this.previous, this.following);
+  }
+
   redo(): boolean {
-    this.requireAppliedSource();
-    if (!this.project || !this.following.length) return false;
-    this.previous.push(this.project);
-    this.project = this.following.pop()!;
-    this.source = serializeProject(this.project);
-    this.publish('history.changed');
-    return true;
+    return this.stepHistory(this.following, this.previous);
   }
 
   materialize(basis: Project, next: Project): boolean {
@@ -1888,7 +1897,7 @@ export class ProjectCore {
     if (id === 'schematic.erc') {
       const schematic = findSchematic(project, args.schematicId);
       if (!schematic) throw new Error('This schematic file is no longer in the project.');
-      const { runSchematicERC } = await import('../lib/schematic-erc');
+      const { runSchematicERC } = await import('../lib/schematic/erc');
       ready();
       return {
         ...runSchematicERC(project.schematic, args.settings?.severities, projectSchematicPages(project)),
@@ -1898,7 +1907,7 @@ export class ProjectCore {
     }
     if (!project.pcb || project.pcb.id !== args.boardId)
       throw new Error('This PCB layout is no longer in the project.');
-    const check = this.options.checkPCB ?? (await import('../lib/pcb-rule-check')).checkPCBGeometry;
+    const check = this.options.checkPCB ?? (await import('../lib/pcb/checks/rule-check')).checkPCBGeometry;
     ready();
     const settings = resolvePCBDesignRules(
       args.settings,
@@ -2306,7 +2315,10 @@ export class ProjectCore {
         const plan = planLayoutFill(project.pcb, args, pcbFillRuleContext(project));
         return this.withCalculatedCopper(plan, signal, (board) => {
           assertPCBLockedEdits(project.pcb!, board);
-          return this.replaceBoardWithFill(board, undefined, 'edit', signal);
+          const candidate = ownProject({ ...project, pcb: board }, project);
+          return this.withBoardSource(candidate, signal, () =>
+            this.commit(candidate, 'project.changed', 'refill'),
+          );
         }).then(() => ({ revision: String(this.revision) }));
       }
       const result = executeLayout(project.pcb, id, args, {
@@ -2316,7 +2328,7 @@ export class ProjectCore {
           : {}),
       });
       // Explicit Fill also enables its target and supplies the requested minimum.
-      if (id === 'layout.fill') this.commitProject({ ...project, pcb: result.board });
+      if (id === 'layout.fill') this.commit({ ...project, pcb: result.board }, 'project.changed', 'refill');
       else if (signal) {
         const accepted = this.replaceBoardWithFill(
           result.board,

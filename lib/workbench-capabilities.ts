@@ -5,9 +5,9 @@ import type {
   CapabilitySchema,
 } from '../api/capabilities';
 import { emptyCapabilityInput } from '../api/capabilities';
-import { projectExportFormats, type ProjectExportFormat } from './export-formats';
-import { agentProjectSource } from './agent-project-access';
-import { isAgentRestrictedFile } from './agent-file-policy';
+import { projectExportFormats, type ProjectExportFormat } from './export/formats';
+import { agentProjectSource } from './agent/project-access';
+import { isAgentRestrictedFile } from './agent/file-policy';
 
 /** Native and presentation ports stay outside the document engine. Both clients
  * use these same ports; the host never accepts native paths or commands. */

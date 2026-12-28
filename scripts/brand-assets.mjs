@@ -95,7 +95,6 @@ const windowIcon = master.replace('viewBox="0 0 64 64"', 'viewBox="4 4 56 56"');
 const windowIconSizes = [16, 24, 32, 48, 64, 128, 256];
 const renderWindowIcon = (size) =>
   sharp(Buffer.from(windowIcon)).resize(size, size).png().toBuffer();
-await writeIcon('build/openpe.ico', windowIconSizes, renderWindowIcon);
 await writeIcon('public/brand/openpe-window.ico', windowIconSizes, renderWindowIcon);
 
 // Setup uses 32/64 logical pixels. Rasterize common Windows DPI sizes from the
@@ -159,7 +158,7 @@ const installerSidebar = `<svg xmlns="http://www.w3.org/2000/svg" width="288" he
   <circle cx="72" cy="69" r="51" fill="url(#icon-clear)"/>
   <path d="M143.5 0v314" stroke="#ededed"/>
 </svg>`;
-await writeInstallerBitmap(installerSidebar, 'build/installerSidebar.bmp');
+await writeInstallerBitmap(installerSidebar, 'build/installer-sidebar.bmp');
 await writeInstallerUi(at('build/installer-ui.dll'));
 
 const icnsTypes = [

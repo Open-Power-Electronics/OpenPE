@@ -20,7 +20,7 @@ const allowMissing = (error) => {
   if (error.code !== 'ENOENT') throw error;
 };
 // The generated validator is shared with workspace recovery.
-const format = () => import('../server/workspace-format.mjs');
+const format = () => import('../server/generated/workspace-format.mjs');
 
 function identity(key) {
   const match = typeof key === 'string' && /^recent:([0-9a-f]{64})$/.exec(key);

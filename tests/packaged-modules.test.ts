@@ -86,7 +86,7 @@ test('service specifier scan detects literal dependencies and ignores bundled aj
   assert.deepEqual(specifiers.imported, ['express', 'occt-import-js', './agent-acp.mjs']);
   assert.deepEqual(specifiers.resolved, ['occt-import-js']);
   assert.deepEqual(specifiers.required, []);
-  const generated = readFileSync(path.join(root, 'server', 'project-format.mjs'), 'utf8');
+  const generated = readFileSync(path.join(root, 'server', 'generated', 'project-format.mjs'), 'utf8');
   const format = collectRuntimeSpecifiers(generated, 'project-format.mjs', {
     dynamicImports: true,
   });

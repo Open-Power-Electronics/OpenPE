@@ -3,7 +3,12 @@ import { lstat, open } from 'node:fs/promises';
 import path from 'node:path';
 import { assertContainedPath, canonicalDirectory } from './host-path.cjs';
 import { Worker } from 'node:worker_threads';
-import { datasheetRecord } from './datasheet-format.mjs';
+import { datasheetRecord } from './generated/datasheet-format.mjs';
+import homeManifest from '../resources/example-catalog/home-manifest.json' with { type: 'json' };
+
+const exampleDirectories = new Map(
+  [...homeManifest.examples, ...homeManifest.references].map(({ id, directory }) => [id, directory]),
+);
 
 function verify(bytes, record) {
   const expected = record.datasheet;
@@ -162,9 +167,11 @@ export function createDatasheetService({
     let bytes = cache.get(record.example.id);
     if (!bytes) {
       const root = roots?.examples;
+      const directory = exampleDirectories.get(record.example.id);
+      if (root && !directory) throw new Error('Unknown example project.');
       bytes = root
         ? await localPdf(
-            path.join(root, record.example.file, 'datasheets', record.datasheet.filename),
+            path.join(root, directory, 'datasheets', record.datasheet.filename),
             record,
           )
         : null;

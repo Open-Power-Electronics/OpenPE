@@ -19379,4 +19379,21 @@
       (at 149.86 186.69 0)
       (effects
         (font
-          (size 1.27 1.27)) hide))))
+          (size 1.27 1.27)) hide)))
+  (text "STM32G431   /   THREE-PHASE DRIVE"
+    (exclude_from_sim no)
+    (at 12.7 6.35 0)
+    (effects
+      (font
+        (size 2.8 2.8)
+        (bold yes))
+      (justify left))
+    (uuid "af42e62c-b4f5-5607-a09f-37d2bc1a1691"))
+  (text "J1    >    DC bus    >    U / V / W bridges    >    J3"
+    (exclude_from_sim no)
+    (at 528.32 6.35 0)
+    (effects
+      (font
+        (size 1.8 1.8))
+      (justify right))
+    (uuid "96030821-dd08-5f0b-ab6a-443926cd2433")))

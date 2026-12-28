@@ -7,7 +7,7 @@ import { RunIcon } from '@/components/EditorIcons';
 import FooterAction from '@/components/FooterAction';
 import Select from '../../../components/Select';
 import { api } from '@/lib/bridge';
-import { serializeProject, type Project } from '@/lib/project';
+import { serializeProject, type Project } from '@/lib/project/model';
 import {
   buildSpiceDeck,
   spiceCircuitForPages,
@@ -17,28 +17,29 @@ import {
   SPICE_SWITCH,
   type SimulationResult,
   type TransientConfig,
+  type ProbeTarget,
+  spiceNets,
 } from '@/plugins/spice-simulation/domain/spice';
 import { createPortal } from 'react-dom';
-import SimulationWaveforms from '@/components/SimulationWaveforms';
-import type { WaveformOwner } from '@/components/waveform-capabilities';
+import SimulationWaveforms from '@/components/analysis/SimulationWaveforms';
+import type { WaveformOwner } from '@/components/analysis/waveform-capabilities';
 import manifest from '../manifest.json';
 import SavedResultLoading, {
   type SavedResultLoadingStage,
-} from '../../../components/SavedResultLoading';
+} from '../../../components/analysis/SavedResultLoading';
 import { paintLoading } from '@/lib/paint-loading';
-import { type ProbeTarget, spiceNets } from '@/plugins/spice-simulation/domain/spice';
 import { validatedSimulationResult } from '@/plugins/spice-simulation/domain/waveform';
 import {
   appendSimulationSamples,
   readSimulationEvents,
 } from '@/plugins/spice-simulation/renderer/simulation-stream';
-import { displayPartValue } from '@/lib/library';
+import { displayPartValue } from '@/lib/library/catalog';
 import { exampleSimulationProfile } from '@/plugins/spice-simulation/domain/spice-examples';
 import { isEmcFlyback } from '@/plugins/spice-simulation/domain/spice-emc-flyback';
 import { powerProfile } from '@/plugins/spice-simulation/domain/spice-power';
-import { participatesInSimulation, simulationParts } from '@/lib/simulation-participation';
-import { validateSimulationModels, type SimulationModelReference } from '@/lib/simulation-models';
-import { projectSchematicFingerprint, projectSchematicPages } from '@/lib/kicad-project';
+import { participatesInSimulation, simulationParts } from '@/lib/simulation/participation';
+import { validateSimulationModels, type SimulationModelReference } from '@/lib/simulation/models';
+import { projectSchematicFingerprint, projectSchematicPages } from '@/lib/kicad/project';
 import {
   agentSimulationContext,
   type AgentSimulationContext,

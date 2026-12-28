@@ -1,0 +1,159 @@
+(footprint "Fuseholder_Cylinder-5x20mm_Schurter_OGN-SMD_Horizontal_Open"
+  (version 20260206)
+  (generator "openpe")
+  (layer "F.Cu")
+  (descr "Fuseholder horizontal open 5x20 Schurter 0031.8201, https://www.schurter.com/en/datasheet/typ_OGN.pdf")
+  (tags "Fuseholder horizontal open 5x20 Schurter 0031.8201")
+  (property "Reference" "REF**"
+    (at -13.1 4.1 180)
+    (layer "F.SilkS")
+    (effects
+      (font
+        (size 1 1)
+        (thickness 0.15))))
+  (property "Value" "Fuseholder_Cylinder-5x20mm_Schurter_OGN-SMD_Horizontal_Open"
+    (at -0.05 6 180)
+    (layer "F.Fab")
+    (effects
+      (font
+        (size 1 1)
+        (thickness 0.15))))
+  (attr through_hole)
+  (duplicate_pad_numbers_are_jumpers no)
+  (fp_line
+    (start 11.2 4.8)
+    (end 11.2 3.4)
+    (stroke
+      (width 0.12)
+      (type solid))
+    (layer "F.SilkS"))
+  (fp_line
+    (start 11.2 -3.4)
+    (end 11.2 -4.8)
+    (stroke
+      (width 0.12)
+      (type solid))
+    (layer "F.SilkS"))
+  (fp_line
+    (start -11.3 4.8)
+    (end 11.2 4.8)
+    (stroke
+      (width 0.12)
+      (type solid))
+    (layer "F.SilkS"))
+  (fp_line
+    (start -11.3 4.8)
+    (end -11.3 3.3)
+    (stroke
+      (width 0.12)
+      (type solid))
+    (layer "F.SilkS"))
+  (fp_line
+    (start -11.3 -3.3)
+    (end -11.3 -4.8)
+    (stroke
+      (width 0.12)
+      (type solid))
+    (layer "F.SilkS"))
+  (fp_line
+    (start -11.3 -4.8)
+    (end 11.2 -4.8)
+    (stroke
+      (width 0.12)
+      (type solid))
+    (layer "F.SilkS"))
+  (fp_line
+    (start 12.25 5.05)
+    (end -12.25 5.05)
+    (stroke
+      (width 0.05)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start 12.25 0)
+    (end 12.25 5.05)
+    (stroke
+      (width 0.05)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start 12.25 0)
+    (end 12.25 -5.05)
+    (stroke
+      (width 0.05)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start -12.25 5.05)
+    (end -12.25 0)
+    (stroke
+      (width 0.05)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start -12.25 0)
+    (end -12.25 -5.05)
+    (stroke
+      (width 0.05)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start -12.25 -5.05)
+    (end 12.25 -5.05)
+    (stroke
+      (width 0.05)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start 11.1 4.7)
+    (end 11.1 -4.7)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_line
+    (start 11.1 -4.7)
+    (end -11.2 -4.7)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_line
+    (start -11.2 4.7)
+    (end 11.1 4.7)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_line
+    (start -11.2 -4.7)
+    (end -11.2 4.7)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_text user "${REFERENCE}"
+    (at -0.05 4 180)
+    (layer "F.Fab")
+    (effects
+      (font
+        (size 1 1)
+        (thickness 0.15))))
+  (pad "1" smd roundrect
+    (at -9 0 0)
+    (size 6 6)
+    (layers "F.Cu" "F.Mask" "F.Paste")
+    (roundrect_rratio 0.033))
+  (pad "2" smd roundrect
+    (at 9 0 0)
+    (size 6 6)
+    (layers "F.Cu" "F.Mask" "F.Paste")
+    (roundrect_rratio 0.067))
+  (embedded_fonts no)
+  (model "${KIPRJMOD}/models/SEPIC_F1.step"
+    (offset
+      (xyz 0 0 0))
+    (scale
+      (xyz 1 1 1))
+    (rotate
+      (xyz 0 0 0))))

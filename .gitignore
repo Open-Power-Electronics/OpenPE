@@ -6,7 +6,7 @@ node_modules/
 /release-*/
 /build/installer-mark.ico
 /build/installer-ui.dll
-/build/installerSidebar.bmp
+/build/installer-sidebar.bmp
 /next-env.d.ts
 *.tsbuildinfo
 
@@ -14,8 +14,8 @@ node_modules/
 /.openpe/
 /arena/
 /test-results/
-/rust/pcb-geometry/target/
-/public/pcb-geometry.wasm
+/rust/target/
+/public/openpe-kernel.wasm
 /app/katex.generated.css
 /lib/home-preview-sheets.json
 /lib/home-project-data/
@@ -44,12 +44,15 @@ node_modules/
 
 # Prepared project assets. Only the reviewed, authored SPICE libraries are tracked.
 /examples/**/models/*
-!/examples/emc-flyback/models/*.lib
+!/examples/emc-flyback/models/OpenPE_EMC.lib
 !/examples/pfc-boost-stm32/models/OpenPE_PFC.lib
 !/examples/usb-c-buck-boost/models/OpenPE_USB.lib
 !/examples/bldc-inverter/models/OpenPE_BLDC.lib
 !/examples/battery-balancer/models/OpenPE_BMS.lib
 !/examples/llc-converter/models/OpenPE_LLC.lib
+!/examples/lm5116-buck/models/OpenPE_BUCK.lib
+!/examples/adp1074-forward/models/OpenPE_ACF.lib
+!/examples/lt8710-sepic/models/OpenPE_SEPIC.lib
 /examples/**/3D/*.step
 /examples/**/footprints/*.step
 /examples/**/licenses/

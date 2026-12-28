@@ -9,7 +9,7 @@ import { catalogSteps } from './pack-libraries.mjs';
 import { checkInstalledExamples } from './pack-examples.mjs';
 import { checkInstalledSolvers } from './pack-solver-sources.mjs';
 import { stepPreviewLock, stepPreviewLockFile } from '../server/step-previews.mjs';
-import { emcFlybackModelLock, powerModelLock } from '../server/example-models-lock.mjs';
+import { powerModelLock } from '../server/generated/example-models-lock.mjs';
 import {
   pulsimResources,
   pulsimVersion,
@@ -230,8 +230,6 @@ function runElectron(host, output) {
 
 export function checkPackagedExamples(directory) {
   const expected = new Map();
-  for (const model of emcFlybackModelLock.models)
-    expected.set(path.join('emc-flyback', model.file), model.sha256);
   for (const [stem, model] of Object.entries(powerModelLock.projects))
     expected.set(path.join(stem, model.file), model.sha256);
   for (const entry of readdirSync(directory, { recursive: true, withFileTypes: true })) {
@@ -279,7 +277,7 @@ async function checkPackagedLibraries(resources, asarPath) {
     )
   )
     throw new Error('Loose KiCad definitions duplicate the packaged library.');
-  const module = path.join(asarPath, 'server', 'libraries.mjs');
+  const module = path.join(asarPath, 'server', 'library', 'service.mjs');
   const { createLibraryService } = await import(pathToFileURL(module).href);
   const service = createLibraryService({ root: library, packed: true, allowModelDownloads: false });
   try {
@@ -345,10 +343,10 @@ async function checkPackagedSandbox(asarPath) {
 }
 
 async function checkPackagedParser(asarPath, resources) {
-  const kernel = readFileSync(path.join(asarPath, 'out/pcb-geometry.wasm'));
-  if (!kernel.equals(readFileSync(path.join(root, 'public/pcb-geometry.wasm'))))
+  const kernel = readFileSync(path.join(asarPath, 'out/openpe-kernel.wasm'));
+  if (!kernel.equals(readFileSync(path.join(root, 'public/openpe-kernel.wasm'))))
     throw new Error('Missing or changed KiCad parser in packaged WebAssembly.');
-  const service = (name) => import(pathToFileURL(path.join(asarPath, 'server', name)).href);
+  const service = (name) => import(pathToFileURL(path.join(asarPath, 'server', 'generated', name)).href);
   const { deferSExprParser } = await service('sexpr-format.mjs');
   const { projectFromNativeFiles } = await service('project-format.mjs');
   let loads = 0;

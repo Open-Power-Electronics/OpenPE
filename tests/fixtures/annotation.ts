@@ -1,6 +1,6 @@
 import { emptyCircuit, createPart } from '../../lib/circuit';
-import { captureAnnotationSelection } from '../../lib/annotation-selection';
-import type { AgentAnnotation } from '../../lib/agent-annotations';
+import { captureAnnotationSelection } from '../../components/drawing/annotation-selection';
+import type { AgentAnnotation } from '../../lib/agent/annotations';
 export function annotationFixture(): AgentAnnotation {
   const doc = emptyCircuit();
   doc.title = 'Fixture';

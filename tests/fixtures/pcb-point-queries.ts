@@ -2,17 +2,17 @@
 import { readExampleProject } from '../../scripts/read-example-project';
 import assert from 'node:assert/strict';
 import type { Point } from '../../lib/circuit';
-import type { PCB } from '../../lib/pcb';
-import { ownProjectData } from '../../lib/immutable-project';
-import { padPosition } from '../../lib/pcb-layout';
-import { defaultPCBDisplay, type PCBDisplay } from '../../lib/pcb-display';
+import type { PCB } from '../../lib/pcb/board';
+import { ownProjectData } from '../../lib/project/immutable';
+import { padPosition } from '../../lib/pcb/layout';
+import { defaultPCBDisplay, type PCBDisplay } from '../../lib/pcb/display';
 import {
   choosePCBPointCandidate,
   defaultPCBSelectionFilters,
   selectPCBPoint,
   type PCBSelectionFilters,
-} from '../../lib/pcb-selection';
-import { filledCopperPolygons } from '../../lib/pcb-polygons';
+} from '../../lib/pcb/selection';
+import { filledCopperPolygons } from '../../lib/pcb/polygons';
 
 export function compareQueries(
   board: PCB,

@@ -10,10 +10,10 @@ const captureKey = '__openpeRuleIssueActions';
 const result = await build({
   stdin: {
     contents: `
-      export {default as RuleCheckPanel} from './components/RuleCheckPanel';
-      export {default as RuleSettings} from './components/RuleSettings';
-      export {default as RuleStatus} from './components/RuleStatus';
-      export {ruleLimitDrafts} from './components/RuleLimits';
+      export {default as RuleCheckPanel} from './components/rules/RuleCheckPanel';
+      export {default as RuleSettings} from './components/rules/RuleSettings';
+      export {default as RuleStatus} from './components/rules/RuleStatus';
+      export {ruleLimitDrafts} from './components/rules/RuleLimits';
       export {workbenchPCBDesignRules} from './lib/design-rule-checks';
     `,
     resolveDir: process.cwd(),

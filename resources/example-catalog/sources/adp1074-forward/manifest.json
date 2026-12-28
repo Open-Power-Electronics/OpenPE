@@ -1,0 +1,51 @@
+{
+  "id": "adp1074-forward",
+  "repo": "https://github.com/ionutms/Minimal_ADP1074",
+  "revision": "5491be79ae34b4d19a204c9a6721662f44306977",
+  "license": "MIT",
+  "source": "minimal_adp1074/minimal_adp1074",
+  "files": {
+    "LICENSE": "78e88ce71cb817d288a15fcd21ec8e913ff3b0d656296fde06c470745cb1b521",
+    "minimal_adp1074.kicad_pcb": "2c9e5becff69d8ccdbca910bb93c7bb8b85ca9dacb9b1c4570c3d0e282eb3853",
+    "minimal_adp1074.kicad_pro": "4ea6d841b84ae57b3bb1b9a5bae9a83cf8d9daac2a4aabcdd64935a0d92e09e8",
+    "minimal_adp1074.kicad_sch": "7a2bd750444983915d0398cdb737c61c7e55c6d8b39daa24a32b302495b8f55e"
+  },
+  "models": {
+    "resistor_footprints:R_0402_1005Metric": {
+      "file": "Resistor_SMD.3dshapes/R_0402_1005Metric.step",
+      "sha256": "91507e5af4251cb4ef38e04889c9b98da29904432bd83786bba13ae9b605eacb"
+    },
+    "capacitor_footprints:C_1206_3216Metric": {
+      "file": "Capacitor_SMD.3dshapes/C_1206_3216Metric.step",
+      "sha256": "11e948c72c90e2b6322436b72745f40ff4e8ba0da64fb2a0df943dfa61e89c1a"
+    },
+    "diode_footprints:SOD323": {
+      "file": "Diode_SMD.3dshapes/D_SOD-323.step",
+      "sha256": "cd8619b2119cd95683a2c5e660ab4f2d4db674f696cd6f9e9756f221171a214d"
+    },
+    "capacitor_footprints:C_0402_1005Metric": {
+      "file": "Capacitor_SMD.3dshapes/C_0402_1005Metric.step",
+      "sha256": "03e44c4b2b727b8d4b6b1fd598cbd12dd5e614f1dfeefa96a92a07e3a3b312a2"
+    },
+    "capacitor_footprints:C_0603_1608Metric": {
+      "file": "Capacitor_SMD.3dshapes/C_0603_1608Metric.step",
+      "sha256": "4857b3dc717675bf1fb22edda622ac3b3ae03cf44d81eefaf3fa3ba3a86d84c1"
+    },
+    "resistor_footprints:R_1206_3216Metric": {
+      "file": "Resistor_SMD.3dshapes/R_1206_3216Metric.step",
+      "sha256": "f5d1ea5c47935091292bd1c6c698e0df88d3d4bbf92bf66b4c97e49df5be9ebc"
+    },
+    "diode_footprints:SOD_123": {
+      "file": "Diode_SMD.3dshapes/D_SOD-123.step",
+      "sha256": "b3dc4065573abc72e3d5b4cca0e908f72a24205a41b6284b1f75ccacbe99adf8"
+    },
+    "diode_footprints:SMA": {
+      "file": "Diode_SMD.3dshapes/D_SMA.step",
+      "sha256": "1cfddd4e3b1bf22b8fc6ee3258c2aade882ed7b85b528e23b9db42437775a1db"
+    },
+    "transistor_footprints:SOT23-3": {
+      "file": "Package_TO_SOT_SMD.3dshapes/SOT-23.step",
+      "sha256": "dd5d1711204e1d8d26cd11490923bd84340820baa69538c385a4300ec2539bc0"
+    }
+  }
+}

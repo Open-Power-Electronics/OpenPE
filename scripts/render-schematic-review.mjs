@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
-import { projectFromNativeFiles } from '../server/project-format.mjs';
+import { projectFromNativeFiles } from '../server/generated/project-format.mjs';
 
 // Read-only native input; actual SchematicDrawing, CSS and production PNG export.
 // No Electron window, Agent, solver, project Save or native source mutation.
@@ -42,9 +42,9 @@ const bundle = await build({
       import React from 'react';
       import { createRoot } from 'react-dom/client';
       import { flushSync } from 'react-dom';
-      import SchematicDrawing from './components/SchematicDrawing';
-      import { defaultSchematicLayers } from './lib/schematic-layers';
-      import { visibleJunctions } from './lib/schematic-view';
+      import SchematicDrawing from './components/schematic/SchematicDrawing';
+      import { defaultSchematicLayers } from './lib/schematic/layers';
+      import { visibleJunctions } from './lib/schematic/view';
       import { captureSchematicPNG } from './lib/drawing-export';
       const root = createRoot(document.getElementById('root'));
       const offset = () => ({x:0,y:0});

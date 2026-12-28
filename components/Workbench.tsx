@@ -3,7 +3,7 @@ import { OperationNotice, operationMessage } from './OperationNotice';
 import { registerPcbDesignCapability } from '../plugins/pe-layout-skill/renderer/capabilities';
 import { registerRuntimePluginCapabilities } from '../plugins/runtime/client';
 import PropertyDeleteButton from './PropertyDeleteButton';
-import { NumberField } from './LayoutPropertyFields';
+import { NumberField } from './layout/LayoutPropertyFields';
 import {
   lazy,
   memo,
@@ -21,8 +21,12 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { ProjectCore } from '@/core/project-core';
-import { scheduleSchematicMotion } from './schematicMotion';
-import { prepareBoardSource, prepareSettledPosition, scheduleProjectSteps } from './projectPreparation';
+import { scheduleSchematicMotion } from './schematic/schematic-motion';
+import {
+  prepareBoardSource,
+  prepareSettledPosition,
+  scheduleProjectSteps,
+} from './project/project-preparation';
 import { isCommandModifier } from '@/lib/command-modifier';
 import PanelFindController, { type PanelFindHandle } from './PanelFindController';
 import {
@@ -30,21 +34,21 @@ import {
   type ComponentHighlightOrigin,
   type ComponentMode,
   type ModelComponentFocus,
-} from './component-highlight';
+} from './parts/component-highlight';
 import type { CanvasMenuAction } from './CanvasContextMenu';
 import { desktopChrome } from '@/lib/desktop-chrome';
-import { createNativeProjectDirtyChecker } from '@/lib/native-project-dirty';
+import { createNativeProjectDirtyChecker } from '@/lib/project/native-dirty';
 import {
   createBlankProject,
   DEFAULT_PROJECT_FILENAME,
   DEFAULT_PROJECT_NAME,
-} from '@/lib/create-blank-project';
-import { modelCadFromProject, MODEL_CAD_EXTENSION } from '@/lib/model-cad';
-import { readAssemblyArchive } from '@/lib/assembly-fcstd';
-import { readBrowserAssembly, type BrowserAssembly } from './browser-assembly';
-import { prepareModelCadObjects } from './model-cad-preparation';
-import { createPCBDisplaySession, pcbCalculationPorts } from './pcbCommitFill';
-import { preparePCBGeometry } from './pcbGeometryRuntime';
+} from '@/lib/project/blank';
+import { modelCadFromProject, MODEL_CAD_EXTENSION } from '@/lib/assembly/cad/geometry';
+import { readAssemblyArchive } from '@/lib/assembly/freecad/document';
+import { readBrowserAssembly, type BrowserAssembly } from './assembly/browser-assembly';
+import { prepareModelCadObjects } from './assembly/cad/model-cad-preparation';
+import { createPCBDisplaySession, pcbCalculationPorts } from './layout/pcb-commit-fill';
+import { prepareOpenPEKernel } from './openpe-kernel';
 import { createCapabilityHost, type CapabilityActor } from '@/api/capabilities';
 import { registerProjectCapabilities } from '@/core/register-project';
 import {
@@ -63,7 +67,7 @@ import {
 import {
   registerProjectFileCapabilities,
   type ProjectFileCapabilityPorts,
-} from '@/lib/project-file-capabilities';
+} from '@/lib/project/file-capabilities';
 import type { AgentThermalContext } from '@/context/agent-thermal-context';
 import ThermalField, { ThermalFieldMarkers } from '../plugins/layout-thermal/renderer/ThermalField';
 import ThermalComponentHighlight from '../plugins/layout-thermal/renderer/ThermalComponentHighlight';
@@ -104,15 +108,15 @@ import {
   requestSchematicAction,
   schematicAgentActions,
   type SchematicAgentAction,
-} from './schematic-agent-actions';
+} from './schematic/schematic-agent-actions';
 import { guardButtonActivation } from './button-activation';
-import { cachedAgentModel } from './ModelSelect';
+import { cachedAgentModel } from './agent/ModelSelect';
 import {
   hasSchematicHierarchy,
   maxSchematicPages,
   schematicSheetBlocks,
   schematicSheetPorts,
-} from '@/lib/schematic-hierarchy';
+} from '@/lib/schematic/hierarchy';
 import {
   SheetProperties,
   SchematicSheetPath,
@@ -120,14 +124,15 @@ import {
   schematicPagePath,
   type SheetDetails,
   type SheetPropertiesDraft,
-} from './SchematicSheets';
+} from './schematic/SchematicSheets';
 import { api } from '@/lib/bridge';
 import { downloadBytes, downloadText, prepareProjectDownloads } from '@/lib/download';
-import { projectExportFormats, type ProjectExportFormat } from '@/lib/export-formats';
+import { projectExportFormats, type ProjectExportFormat } from '@/lib/export/formats';
 import {
   getProjectPadPlacementRules,
   newSubsheetIdentity,
   prepareCleanBoardSource,
+  projectAssemblyMaskColor,
   projectComponentRuleDocument,
   projectComponentTags,
   projectPCBDesignRules,
@@ -135,7 +140,7 @@ import {
   projectSchematicFingerprint,
   projectSchematicSymbols,
   withNativeProjectName,
-} from '@/lib/kicad-project';
+} from '@/lib/kicad/project';
 import {
   componentClearance,
   componentRuleParts,
@@ -144,10 +149,10 @@ import {
 import type {
   ComponentRuleTargetPicker,
   StartComponentRuleTargetPick,
-} from './component-rule-target';
-import { pcbFillRuleContext } from '@/lib/pcb-clearance-sources';
+} from './parts/component-rule-target';
+import { pcbFillRuleContext } from '@/lib/pcb/clearance-sources';
 import WorkspaceLoading, { type LoadingStatus } from './WorkspaceLoading';
-import { useProjectOpening, type ProjectOpening } from './useProjectOpening';
+import { useProjectOpening, type ProjectOpening } from './project/useProjectOpening';
 import LoadingSignal from './LoadingSignal';
 import {
   importDocumentForAdmission,
@@ -159,9 +164,9 @@ import {
   findSchematic,
   replaceSchematic,
   type Project,
-} from '@/lib/project';
-import { applyProposal, type Operation } from '@/lib/proposals';
-import { compareProjectFiles, restoreHistoryFile } from '@/lib/project-history';
+} from '@/lib/project/model';
+import { applyProposal, type Operation } from '@/lib/agent/proposals';
+import { compareProjectFiles, restoreHistoryFile } from '@/lib/project/history';
 import {
   selectedField,
   objectPosition,
@@ -172,23 +177,25 @@ import {
   transformSelection,
   prepareSchematicNoteProperties,
   saveLabel,
-} from '@/lib/schematic-edit';
+} from '@/lib/schematic/edit';
 import Select from './Select';
 import SidebarToggle from './SidebarToggle';
 import PluginLogo from './PluginLogo';
 import EditorDisplayDrawer from './EditorDisplayDrawer';
 import useEditorSidebarSections from './useEditorSidebarSections';
-import SchematicSelectionFilters from './SchematicSelectionFilters';
+import SchematicSelectionFilters from './schematic/SchematicSelectionFilters';
 import Canvas, {
   type Tool,
   type CanvasViewport,
   type SchematicMoveRequest,
   type SchematicNavigationRequest,
-} from './Canvas';
+} from './schematic/Canvas';
 import CanvasCoordinates, { createCanvasCoordinates } from './CanvasCoordinates';
-import ModelSketchCoordinates, { createModelSketchCoordinates } from './ModelSketchCoordinates';
-import type { Agent } from './Chat';
-import ConversationSession from './ConversationSession';
+import ModelSketchCoordinates, {
+  createModelSketchCoordinates,
+} from './assembly/cad/ModelSketchCoordinates';
+import type { Agent } from './agent/Chat';
+import ConversationSession from './agent/ConversationSession';
 import {
   createSession,
   openNewSession,
@@ -198,10 +205,10 @@ import {
   type SessionAction,
   type SessionState,
   type ChatSession,
-} from '@/lib/chat-sessions';
-import { agentCapabilitiesForHost, type ReasoningEffort } from '@/lib/chat-stream';
-import { locateAgentChange, type ChangeTarget } from '@/lib/agent-design-change';
-import PartIdentity from './PartIdentity';
+} from '@/lib/agent/chat-sessions';
+import { agentCapabilitiesForHost, type ReasoningEffort } from '@/lib/agent/chat-stream';
+import { locateAgentChange, type ChangeTarget } from '@/lib/agent/design-change';
+import PartIdentity from './parts/PartIdentity';
 import AppHeader from './AppHeader';
 import NavigationButton from './NavigationButton';
 import DesktopUpdateButton from './DesktopUpdateButton';
@@ -211,50 +218,52 @@ import RevealButton from './RevealButton';
 import EditorStatusBar from './EditorStatusBar';
 import CanvasModeSwitch, { useCanvasModes } from './CanvasModeSwitch';
 import { bindToolbarWheel } from './toolbar-scroll';
-import RuleStatus from './RuleStatus';
-import type { LayoutAnalysisTerminal } from './LayoutEditor';
-const loadLayoutEditor = () => import('./LayoutEditor');
+import RuleStatus from './rules/RuleStatus';
+import type { LayoutAnalysisTerminal } from './layout/LayoutEditor';
+const loadLayoutEditor = () => import('./layout/LayoutEditor');
 const LayoutEditor = lazy(loadLayoutEditor);
-import type { PCB3DViewState } from './PCBModelPreview';
+import type { PCB3DViewState } from './assembly/PCBModelPreview';
 import {
   applyAssemblyRuleSeverities,
   modelCheckObservation,
   type ModelCheckIssue,
   type ModelCheckFocus,
   type ModelCheckReport,
-} from './model-checks';
-import type { RuleCheckKind } from './RuleCheckPanel';
-import type { RuleSettingsDraft, RuleTab } from './RuleSettings';
-const PCBModelPreview = lazy(() => import('./PCBModelPreview'));
-import { type PCB, type Footprint } from '@/lib/pcb';
-import { findPCBGraphic } from '@/lib/pcb-layout';
-import { PCBProjectSync, type LayoutSyncStatus, type SyncedProject } from '@/lib/pcb-project-sync';
-import { loadLibraryFootprint, prepareSchematicPackage } from '@/lib/library-package';
-import { attachOnlineFootprint } from '@/lib/library-project-assets';
-import type { FootprintSource } from '@/lib/pcb-sync';
-import SchematicLayers from './SchematicLayers';
-import SchematicVisualization, { useSchematicNetVisibility } from './SchematicVisualization';
+} from './assembly/model-checks';
+import type { RuleCheckKind } from './rules/RuleCheckPanel';
+import type { RuleSettingsDraft, RuleTab } from './rules/RuleSettings';
+const PCBModelPreview = lazy(() => import('./assembly/PCBModelPreview'));
+import { type PCB, type Footprint } from '@/lib/pcb/board';
+import { findPCBGraphic } from '@/lib/pcb/layout';
+import { PCBProjectSync, type LayoutSyncStatus, type SyncedProject } from '@/lib/pcb/project-sync';
+import { loadLibraryFootprint, prepareSchematicPackage } from '@/lib/library/package';
+import { attachOnlineFootprint } from '@/lib/library/project-assets';
+import type { FootprintSource } from '@/lib/pcb/sync';
+import SchematicLayers from './schematic/SchematicLayers';
+import SchematicVisualization, {
+  useSchematicNetVisibility,
+} from './schematic/SchematicVisualization';
 import { PULSIM_TAG, simulationTags, tagMemberIds } from '@/lib/component-tags';
-import { ComponentTagProvider } from './TagVisualization';
-import { LayoutTagAnalysisProvider } from './LayoutTagAnalysis';
+import { ComponentTagProvider } from './tags/TagVisualization';
+import { LayoutTagAnalysisProvider } from './layout/LayoutTagAnalysis';
 import type { LayoutParasiticsMode } from '../plugins/layout-parasitics/renderer/LayoutParasiticsPanel';
-import { schematicOutlineIds, visibleSchematicIds } from '@/lib/schematic-view';
+import { schematicOutlineIds, visibleSchematicIds } from '@/lib/schematic/view';
 import {
   defaultSchematicSelectionFilters,
   selectableSchematicIds,
   selectableSchematicOutlineIds,
-} from '@/lib/schematic-selection-filters';
+} from '@/lib/schematic/selection-filters';
 import GridDensityControl, { editorGridSettings, type GridView } from './GridDensityControl';
-import AgentPicker from './AgentPicker';
-import Home from './Home';
-import { useExampleList } from './useExampleList';
-import { projectDisplayName } from './project-display-name';
+import AgentPicker from './agent/AgentPicker';
+import Home from './home/Home';
+import { useExampleList } from './home/useExampleList';
+import { projectDisplayName } from './project/project-display-name';
 import { homeExampleCatalog, type HomeExampleId as ExampleId } from '@/lib/home-examples';
 import { hasOpenOverlay } from './Dialog';
 import DeferredDialog from './DeferredDialog';
-import type { ComponentDrawingHandle } from './ComponentDrawingEditor';
-import { drawingModes, drawingTabForView, type DrawingTab } from './component-drawing-modes';
-import { defaultDrawingPresentation } from './component-drawing-presentation';
+import type { ComponentDrawingHandle } from './parts/ComponentDrawingEditor';
+import { drawingModes, drawingTabForView, type DrawingTab } from './parts/component-drawing-modes';
+import { defaultDrawingPresentation } from './parts/component-drawing-presentation';
 import DesktopTitlebar, {
   titlebarMenuOptions,
   runTitlebarMenuAction,
@@ -270,33 +279,33 @@ import {
 } from './edit-commands';
 import WorkspaceDivider from './WorkspaceDivider';
 import type { useAppearance } from './AppearanceSettings';
-import PartsList from './PartsList';
+import PartsList from './schematic/PartsList';
 import PropertiesEmptyState, { propertyHints } from './PropertiesEmptyState';
 import ConfirmationDialog, { type CloseLoss, type ConfirmationKind } from './ConfirmationDialog';
 import RenameDialog from './RenameDialog';
-import type { FootprintDetail } from './LibraryChooser';
-import PartProperties from './PartProperties';
-import FootprintModels, { UnassignedModelField } from './FootprintModels';
-import FieldProperties from './FieldProperties';
+import type { FootprintDetail } from './library/LibraryChooser';
+import PartProperties from './parts/PartProperties';
+import FootprintModels, { UnassignedModelField } from './parts/FootprintModels';
+import FieldProperties from './schematic/FieldProperties';
 import InspectorResize, { editorDockResizeBounds, type InspectorSize } from './InspectorResize';
 import BottomPanelResize from './BottomPanelResize';
 import type { ProbeTarget } from '@/plugins/spice-simulation/domain/spice';
 import SchematicNoteProperties, {
   type SchematicNoteDraft,
   type SchematicNoteTarget,
-} from './SchematicNoteProperties';
-import { validateAnnotations, type AgentAnnotation } from '@/lib/agent-annotations';
+} from './schematic/SchematicNoteProperties';
+import { validateAnnotations, type AgentAnnotation } from '@/lib/agent/annotations';
 import { captureAgentPresentation } from '@/context/agent-presentation';
 import { agentSource, type AgentWorkspaceContext } from '@/context/agent-workspace-context';
 import { resolveDesignTargets } from '@/context/agent-reference-context';
-import type { DesignReference } from '@/lib/agent-references';
+import type { DesignReference } from '@/lib/agent/references';
 import { captureAgentPadPlacementRules } from '@/context/agent-pad-placement-context';
 import {
   agentProject,
   agentWorkspaceProject,
   assertAgentHistoryRestoreSafe,
   assertAgentSourceDraftSafe,
-} from '@/lib/agent-project-access';
+} from '@/lib/agent/project-access';
 import type { AgentSimulationContext } from '@/context/agent-simulation-context';
 import {
   LAYOUT_PARASITICS_PLUGIN_ID,
@@ -322,15 +331,21 @@ import type {
   SpiceImportedInputs,
   SpiceImportSelection,
 } from '../plugins/power-integrity/domain/spice-import';
-import { schematicPolylines, schematicTextBoxes, schematicTexts } from '@/lib/schematic-text';
-import { createLibraryPart, displayPartValue, onlineFootprintLibrary, partFields, partFootprint } from '@/lib/library';
+import { schematicPolylines, schematicTextBoxes, schematicTexts } from '@/lib/schematic/text';
+import {
+  createLibraryPart,
+  displayPartValue,
+  onlineFootprintLibrary,
+  partFields,
+  partFootprint,
+} from '@/lib/library/catalog';
 import { preparePartGeometry, preparePartProperties } from '@/lib/part-properties';
-import { child, children, val, type SExpr } from '@/lib/sexpr';
+import { child, children, val, type SExpr } from '@/lib/kicad/sexpr';
 import ProjectNavigation, {
   type ProjectNavigationItem,
   type ProjectFileAction,
   type ProjectAction,
-} from './ProjectNavigation';
+} from './project/ProjectNavigation';
 import { emptyWorkspaceProjects } from './WorkspacePresentation';
 import {
   selectAgentProvider,
@@ -339,9 +354,9 @@ import {
   type DocumentState,
   type SavedProject,
 } from '@/lib/workspace-state';
-import { useProjectDirectory } from './useProjectDirectory';
-import { useProjectFolder } from './useProjectFolder';
-import type { FileCitation } from '@/lib/project-folder';
+import { useProjectDirectory } from './project/useProjectDirectory';
+import { useProjectFolder } from './project/useProjectFolder';
+import type { FileCitation } from '@/lib/project/folder';
 import { isCloseSnapshotUnsaved, type CloseChoice, type CloseSnapshot } from '@/lib/workspace-close';
 import type { DocumentController, DocumentUpdate } from './DesktopWorkspace';
 import {
@@ -361,8 +376,8 @@ declare global {
   var OPENPE_DESKTOP_PACKAGE: boolean | undefined;
 }
 
-const SourceEditor = lazy(() => import('./SourceEditor'));
-const ProjectFolderFile = lazy(() => import('./ProjectFolderFile'));
+const SourceEditor = lazy(() => import('./project/SourceEditor'));
+const ProjectFolderFile = lazy(() => import('./project/ProjectFolderFile'));
 const SimulationDialog = lazy(
   () => import('../plugins/spice-simulation/renderer/SimulationDialog'),
 );
@@ -378,11 +393,11 @@ const EmcAnalysisPanel = lazy(() => import('../plugins/emc-analysis/renderer/Emc
 const PowerIntegrityPanel = lazy(
   () => import('../plugins/power-integrity/renderer/PowerIntegrityPanel'),
 );
-const RuleCheckPanel = lazy(() => import('./RuleCheckPanel'));
-const RuleSettings = lazy(() => import('./RuleSettings'));
-const LibraryChooser = lazy(() => import('./LibraryChooser'));
-const ComponentDrawingEditor = lazy(() => import('./ComponentDrawingEditor'));
-const ProjectHistoryView = lazy(() => import('./ProjectHistoryView'));
+const RuleCheckPanel = lazy(() => import('./rules/RuleCheckPanel'));
+const RuleSettings = lazy(() => import('./rules/RuleSettings'));
+const LibraryChooser = lazy(() => import('./library/LibraryChooser'));
+const ComponentDrawingEditor = lazy(() => import('./parts/ComponentDrawingEditor'));
+const ProjectHistoryView = lazy(() => import('./project/ProjectHistoryView'));
 const PluginsPage = lazy(() => import('./PluginsPage'));
 const SettingsDialog = lazy(() => import('./SettingsDialog'));
 const AboutDialog = lazy(() => import('./AboutDialog'));
@@ -609,7 +624,7 @@ export default function Workbench({
   );
   const [pcbDisplay] = useState(createPCBDisplaySession);
   useEffect(() => {
-    void preparePCBGeometry();
+    void prepareOpenPEKernel();
   }, []);
   useLayoutEffect(() => pcbDisplay.dispose, [pcbDisplay, active, documentId]);
   const [core] = useState(() => {
@@ -960,8 +975,8 @@ export default function Workbench({
   const browserAssembly = useRef<BrowserAssembly | null>(initialBrowserAssembly ?? null);
   const confirmBusyRef = useRef(false);
   const [view, setView] = useState<EditorView>(sourceDraft !== null ? 'source' : 'canvas');
-  const [editorLoading, setEditorLoading] = useState<(LoadingStatus & { target: EditorView }) | null>(null);
-  const preparingLayout = (editorLoading?.target ?? view) === 'layout';
+  const [preparingView, setPreparingView] = useState<EditorView | null>(null);
+  const preparingLayout = (preparingView ?? view) === 'layout';
   useEffect(() => {
     if (
       !active ||
@@ -1049,7 +1064,8 @@ export default function Workbench({
   const sourceFileFrom = (files: ReturnType<ProjectCore['getNativeFiles']>['files']) =>
     files.find((file) => file.name === selectedSourceFile) ?? files[0];
   const [layoutOpened, setLayoutOpened] = useState(false);
-  const [objectOpened, setObjectOpened] = useState(false);
+  const [assemblyPhase, setAssemblyPhase] = useState<'closed' | 'opening' | 'open'>('closed');
+  const finishOpeningAssembly = useCallback(() => setAssemblyPhase('open'), []);
   const [modelDrawingBlocked, setModelDrawingBlocked] = useState(false);
   const pcb3DView = useRef<PCB3DViewState | null>(null);
   const layoutAgentContext = useRef<Record<string, unknown> | null>(null);
@@ -1212,6 +1228,7 @@ export default function Workbench({
     if (modelCheckRecheck.current?.()) setModelCheckFocus(null);
   });
   const nativeFiles = project?.nativeFiles;
+  const assemblyMaskColor = useMemo(() => projectAssemblyMaskColor(nativeFiles), [nativeFiles]);
   const fillRules = useMemo(() => pcbFillRuleContext({ nativeFiles }), [nativeFiles]);
   const drcSettings = useMemo(
     () => ({ ...projectPCBDesignRules(nativeFiles), severities: drcSeverities }),
@@ -2302,6 +2319,9 @@ export default function Workbench({
   const sourcePreparation = useRef<AbortController | null>(null);
   const editorPreparation = useRef<AbortController | null>(null);
   const editorProjectTitle = projectDisplayName(filename, project);
+  // Keep the same overlay mounted across navigation, lazy import and board preparation.
+  const openingAssembly = assemblyPhase === 'opening' && view === '3d' && !!project?.pcb;
+  const editorLoading = preparingView ?? (openingAssembly ? '3d' : null);
   const navigationIntent = useRef(0);
   function cancelPendingNavigation() {
     navigationIntent.current++;
@@ -2386,14 +2406,7 @@ export default function Workbench({
     try {
       if (control) {
         editorPreparation.current = control;
-        setEditorLoading({
-          target: next,
-          label:
-            next !== 'source' && sourcePending
-              ? `Validating Source edits before opening ${editorViewLabels[next]}`
-              : `Preparing the ${editorViewLabels[next]} editor`,
-          detail: editorProjectTitle,
-        });
+        setPreparingView(next);
         await paintLoading(control.signal);
         const opening = core.getSnapshot();
         if (next === 'layout' && !layoutOpened && opening.sourceDraft === null && opening.project?.pcb) {
@@ -2407,7 +2420,8 @@ export default function Workbench({
       navigationSignal?.throwIfAborted();
       if (intent !== navigationIntent.current) return false;
       if (next === 'source' && !opened) setSourceOpened(true);
-      if (next === '3d') setObjectOpened(true);
+      if (next === '3d' && next !== view)
+        setAssemblyPhase(core.getSnapshot().project?.pcb ? 'opening' : 'open');
       if (next === 'layout') setLayoutOpened(true);
       if (next === 'layout' || next === '3d') retryLayoutSync();
       if ((next !== view || opened) && !preserveDrawing) setModal(null);
@@ -2420,7 +2434,7 @@ export default function Workbench({
     } finally {
       if (control && editorPreparation.current === control) {
         editorPreparation.current = null;
-        setEditorLoading(null);
+        setPreparingView(null);
       }
     }
   }
@@ -2747,7 +2761,7 @@ export default function Workbench({
         });
         if (!result) return 'cancelled';
       } else {
-        const { exportProjectFile } = await import('@/lib/manufacturing-export');
+        const { exportProjectFile } = await import('@/lib/export/manufacturing');
         checkExportBasis();
         const output = exportProjectFile(snapshot, format, filename);
         downloadBytes(output.bytes, output.name, output.mime);
@@ -5256,8 +5270,8 @@ export default function Workbench({
     if (!currentThermalPresentation?.shown) return undefined;
     const presentation = currentThermalPresentation;
     return (
-      footprint: import('@/lib/pcb').Footprint,
-      layers: import('@/lib/pcb-display').PCBDisplay,
+      footprint: import('@/lib/pcb/board').Footprint,
+      layers: import('@/lib/pcb/display').PCBDisplay,
       scale: number,
     ) => (
       <ThermalComponentHighlight
@@ -7368,7 +7382,7 @@ export default function Workbench({
                     </div>
                   </LayoutTagAnalysisProvider>
                 )}
-                {objectOpened && project && (
+                {assemblyPhase !== 'closed' && project && (
                   <div
                     className="file-editor-surface pcb-3d-surface"
                     hidden={view !== '3d'}
@@ -7408,17 +7422,11 @@ export default function Workbench({
                     )}
                     <div className="pcb-3d-preview-surface">
                       {project.pcb ? (
-                        <Suspense
-                          fallback={
-                            <WorkspaceLoading
-                              panel
-                              detail={editorProjectTitle}
-                              label="Loading the Assembly editor"
-                            />
-                          }
-                        >
+                        <Suspense fallback={null}>
                           <RetainedModelPreview
                             canvasModes={canvasModes}
+                            onSceneSettled={openingAssembly ? finishOpeningAssembly : undefined}
+                            defaultMaskColor={assemblyMaskColor}
                             projectTitle={editorProjectTitle}
                             revertAction={projectRevertAction}
                             getComponentActions={modelComponentActions}
@@ -7572,7 +7580,15 @@ export default function Workbench({
                 )}
                 {editorLoading && (
                   <div className="editor-mode-loading" data-editor-mode-loading>
-                    <WorkspaceLoading panel {...editorLoading} />
+                    <WorkspaceLoading
+                      panel
+                      label={
+                        editorLoading !== 'source' && sourcePending
+                          ? `Validating Source edits before opening ${editorViewLabels[editorLoading]}`
+                          : `Preparing the ${editorViewLabels[editorLoading]} editor`
+                      }
+                      detail={editorProjectTitle}
+                    />
                   </div>
                 )}
               </div>

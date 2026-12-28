@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import manifest from '../resources/example-catalog/footprints/emc-flyback/manifest.json' with { type: 'json' };
 import { prepareEmcCmbModel, emcCmbSource } from './prepare-emc-cmb-model.mjs';
+import { publishPinnedFile, readPinnedFile } from './examples/shared/pinned-file.mjs';
 
 const root = fileURLToPath(
   new URL('../resources/example-catalog/footprints/emc-flyback/', import.meta.url),
@@ -42,7 +43,8 @@ async function fetchPinned(url, hosts, signal) {
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get('location');
       await response.body?.cancel();
-      if (!location) throw new Error(`Pinned manufacturer download redirect from ${current} has no location.`);
+      if (!location)
+        throw new Error(`Pinned manufacturer download redirect from ${current} has no location.`);
       current = new URL(location, current).href;
       continue;
     }
@@ -60,30 +62,6 @@ async function fetchPinned(url, hosts, signal) {
     return Buffer.concat(chunks);
   }
   throw new Error(`Pinned manufacturer download exceeded the redirect limit for ${url}.`);
-}
-
-async function existing(file) {
-  const info = await lstat(file).catch((error) => {
-    if (error.code === 'ENOENT') return null;
-    throw error;
-  });
-  if (!info) return null;
-  if (!info.isFile() || info.isSymbolicLink())
-    throw new Error(`Manufacturer model ${file} must be a regular file.`);
-  return readFile(file);
-}
-
-async function publish(file, bytes) {
-  await mkdir(path.dirname(file), { recursive: true });
-  const temporary = `${file}.${process.pid}.tmp`;
-  try {
-    await writeFile(temporary, bytes, { flag: 'wx' });
-    await rename(temporary, file);
-  } finally {
-    await unlink(temporary).catch((error) => {
-      if (error.code !== 'ENOENT') throw error;
-    });
-  }
 }
 
 const notices = new Map(manifest.licenses.map((entry) => [entry.file, entry.sha256]));
@@ -109,7 +87,7 @@ for (const entry of Object.values(manifest.models)) {
   try {
     const file = path.join(root, entry.file);
     const hosts = approvedHosts(entry);
-    const present = await existing(file);
+    const present = await readPinnedFile(file, entry.size);
     if (present) {
       if (digest(present) !== entry.sha256 || present.length !== entry.size)
         throw new Error(
@@ -124,18 +102,19 @@ for (const entry of Object.values(manifest.models)) {
       assertStep(downloaded, `${entry.file} source`);
       if (digest(downloaded) !== entry.sourceSha256)
         throw new Error(`Manufacturer source ${entry.file} failed its pinned source checksum.`);
-      if (
-        entry.sourceCommit !== emcCmbSource.commit ||
-        entry.sourceSha256 !== emcCmbSource.sha256
-      )
+      if (entry.sourceCommit !== emcCmbSource.commit || entry.sourceSha256 !== emcCmbSource.sha256)
         throw new Error(`Manufacturer source ${entry.file} is not the pinned CMB model.`);
       bytes = prepareEmcCmbModel(downloaded);
     }
     assertStep(bytes, entry.file);
     if (digest(bytes) !== entry.sha256 || bytes.length !== entry.size)
       throw new Error(`Manufacturer model ${entry.file} failed its pinned checksum.`);
-    await publish(file, bytes);
-    console.log(`${entry.file}: downloaded and verified ${bytes.length} bytes.`);
+    const installed = await publishPinnedFile(file, bytes);
+    console.log(
+      installed
+        ? `${entry.file}: downloaded and verified ${bytes.length} bytes.`
+        : `${entry.file}: pinned bytes already present.`,
+    );
   } catch (error) {
     failures.push(error.message);
   }

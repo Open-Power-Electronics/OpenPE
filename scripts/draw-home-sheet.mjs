@@ -1,9 +1,9 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import sax from 'sax';
-import SchematicThumbnail from '../components/SchematicThumbnail.tsx';
+import SchematicThumbnail from '../components/schematic/SchematicThumbnail.tsx';
 import { parseCircuitTree } from '../lib/circuit.ts';
-import { parseOwnedSExpr } from '../lib/sexpr.ts';
+import { parseOwnedSExpr } from '../lib/kicad/sexpr.ts';
 
 // Compile the same thumbnail as Recent. Distribute only drawing primitives.
 // Keep CSS variables, stroke widths, local symbol reuse and text escaping.

@@ -1,7 +1,7 @@
 import catalog from '../resources/example-catalog/ic-datasheets.json';
-import { projectSchematicPages, type Project } from './project';
-import { partFootprint } from './library';
-import { child, val } from './sexpr';
+import { projectSchematicPages, type Project } from './project/model';
+import { partFootprint } from './library/catalog';
+import { child, val } from './kicad/sexpr';
 
 export type ICDatasheetRecord = {
   $schema: string;

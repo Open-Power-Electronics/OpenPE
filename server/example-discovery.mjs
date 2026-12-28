@@ -56,27 +56,34 @@ export async function discoverExamples(root, nativeName) {
   };
   inspect(top, '');
   let directories = 0;
-  for (const entry of top) {
-    const directory = entry.name;
-    if (entry.isSymbolicLink()) {
-      warnings.push(`Skipped linked example entry: ${directory}`);
-      continue;
+  // Only references/ adds a level. Never descend into project contents.
+  async function inspectDirectories(items, prefix) {
+    for (const entry of items) {
+      const directory = prefix + entry.name;
+      if (entry.isSymbolicLink()) {
+        warnings.push(`Skipped linked example entry: ${directory}`);
+        continue;
+      }
+      if (
+        !entry.isDirectory() ||
+        privateFolder.test(entry.name) ||
+        !nativeName(`${directory}/project.kicad_pro`)
+      )
+        continue;
+      const group = directory === 'references';
+      if (!group && ++directories > 128)
+        throw new Error('Example discovery exceeds 128 project directories.');
+      let children;
+      try {
+        children = await entries(path.join(root, directory), rooted);
+      } catch (error) {
+        warnings.push(`Could not inspect ${directory}: ${error.message}`);
+        continue;
+      }
+      if (group) await inspectDirectories(children, directory + '/');
+      else inspect(children, directory);
     }
-    if (
-      !entry.isDirectory() ||
-      privateFolder.test(directory) ||
-      !nativeName(`${directory}/project.kicad_pro`)
-    )
-      continue;
-    if (++directories > 128) throw new Error('Example discovery exceeds 128 project directories.');
-    let children;
-    try {
-      children = await entries(path.join(root, directory), rooted);
-    } catch (error) {
-      warnings.push(`Could not inspect ${directory}: ${error.message}`);
-      continue;
-    }
-    inspect(children, directory);
   }
+  await inspectDirectories(top, '');
   return { projects, warnings };
 }

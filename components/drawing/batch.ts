@@ -1,4 +1,4 @@
-import { Earcut } from 'three/src/extras/Earcut.js';
+import { displayTriangleIndices } from './triangulation';
 import type { Point } from '@/lib/circuit';
 import {
   instanceFloats,
@@ -531,7 +531,7 @@ export function triangulateDrawing(outer: readonly Point[], holes: readonly Poin
     }
     area += (offsets.length ? -1 : 1) * Math.abs(sum);
   }
-  const indices = Earcut.triangulate(vertices, offsets);
+  const indices = displayTriangleIndices(vertices, offsets);
   const triangles = new Float64Array(indices.length * 2);
   let covered = 0;
   for (let i = 0; i < indices.length; i += 3) {

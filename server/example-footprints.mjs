@@ -14,7 +14,7 @@ import {
   modelReferenceKey,
   resolveExampleModelRelative,
   portableExampleModelSource,
-} from './library-format.mjs';
+} from './generated/library-format.mjs';
 import {
   emcFootprintDetail,
   emcModelBytes,

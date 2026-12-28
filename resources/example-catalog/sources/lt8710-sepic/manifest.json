@@ -1,0 +1,64 @@
+{
+  "id": "lt8710-sepic",
+  "repo": "https://github.com/blazra/sepic",
+  "revision": "6daf7505fb38e8d51d824e1b3037f360eb696293",
+  "license": "0BSD",
+  "source": "kicad/sepic/sepic",
+  "files": {
+    "LICENSE-0BSD.txt": "a1cad6bfa507e5bd2f86e7661a712de602fccaf4c139db8cbaba16a62fe544c8",
+    "sepic-cache.lib": "bab913b180c89496f865645f3112972b5cef411c47c47f4056cf8e921aa0b642",
+    "sepic.kicad_pcb": "41521ad94604d2b2428898812acf48c7a9b4593d82794b7ccbc0533e2730ba8c",
+    "sepic.pro": "b9e56ad32d142667e5a2f8012863e5c3023a00e9f53777031b4748aa6c943efb",
+    "sepic.sch": "0b1214d3d053d6fc8374e178de13fabcd712162f8d85b00b03f5f6288550d348"
+  },
+  "models": {
+    "Package_TO_SOT_SMD:TDSON-8-1": {
+      "file": "Package_TO_SOT_SMD.3dshapes/TDSON-8-1.step",
+      "sha256": "5a963e380dc0ff0eec7e2ba3f7e348613ee7c8d464841726d7b5dfbac6af3411"
+    },
+    "Resistor_SMD:R_0805_2012Metric": {
+      "file": "Resistor_SMD.3dshapes/R_0805_2012Metric.step",
+      "sha256": "ded342cdb394fb45395227beaaa75cc390613cf2581b29cd6d22c12abd6103b2"
+    },
+    "Package_SO:HTSSOP-20-1EP_4.4x6.5mm_P0.65mm_EP3.4x6.5mm_Mask2.75x3.43mm_ThermalVias_HandSolder": {
+      "file": "Package_SO.3dshapes/HTSSOP-20-1EP_4.4x6.5mm_P0.65mm_EP3.4x6.5mm_Mask2.75x3.43mm.step",
+      "sha256": "d7c1c9a2e77c7a228fe855e4787b886cdb05a99fc5d590cad5601779912c460a"
+    },
+    "Diode_SMD:D_SMC": {
+      "file": "Diode_SMD.3dshapes/D_SMC.step",
+      "sha256": "30dab4c2e22239b7e3694a4d45304e04255c6b70a79d28e9c34c6072ba647991"
+    },
+    "Moje:R_2512_6332Metric": {
+      "file": "Resistor_SMD.3dshapes/R_2512_6332Metric.step",
+      "sha256": "76b2052a3c120193de7cdc0af99157b6f375e9a4af7721e3e3d012968c877f27"
+    },
+    "Capacitor_SMD:C_1206_3216Metric": {
+      "file": "Capacitor_SMD.3dshapes/C_1206_3216Metric.step",
+      "sha256": "11e948c72c90e2b6322436b72745f40ff4e8ba0da64fb2a0df943dfa61e89c1a"
+    },
+    "Capacitor_SMD:C_0805_2012Metric": {
+      "file": "Capacitor_SMD.3dshapes/C_0805_2012Metric.step",
+      "sha256": "9a669c1a2f1ea25b88b401acef6efeaa80a067bd7da9db6993de719a7fbe155c"
+    },
+    "Capacitor_SMD:CP_Elec_10x12.5": {
+      "file": "Capacitor_SMD.3dshapes/CP_Elec_10x12.5.step",
+      "sha256": "75e886f2247e40fde24efffbec0a29df5482c88753450eb6f39915c29d9399bd"
+    },
+    "Diode_SMD:D_SOD-123": {
+      "file": "Diode_SMD.3dshapes/D_SOD-123.step",
+      "sha256": "b3dc4065573abc72e3d5b4cca0e908f72a24205a41b6284b1f75ccacbe99adf8"
+    },
+    "Potentiometer_THT:Potentiometer_Bourns_3296W_Vertical": {
+      "file": "Potentiometer_THT.3dshapes/Potentiometer_Bourns_3296W_Vertical.step",
+      "sha256": "6840ef2119b907fb521c96fbec3b264341231a06f36ecb9ee71e11da5bfcab4a"
+    },
+    "LED_SMD:LED_0805_2012Metric_Castellated": {
+      "file": "LED_SMD.3dshapes/LED_0805_2012Metric_Castellated.step",
+      "sha256": "76d7c9a1ea6111393e7b4867c97b959c996ac238627a34d6329b3093c3a62441"
+    },
+    "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical": {
+      "file": "Connector_PinHeader_2.54mm.3dshapes/PinHeader_1x02_P2.54mm_Vertical.step",
+      "sha256": "ea4d0799007ebdd3945072bf255d673d2fe87eb05fda85fd8d7993ad9397da41"
+    }
+  }
+}

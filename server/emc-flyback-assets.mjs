@@ -13,7 +13,7 @@ import {
   exampleModelPath,
   modelReferenceKey,
   resolveExampleModelRelative,
-} from './library-format.mjs';
+} from './generated/library-format.mjs';
 import { assertContainedPath, canonicalDirectory } from './host-path.cjs';
 import { readCatalogStep } from './catalog-steps.mjs';
 

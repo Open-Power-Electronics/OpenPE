@@ -7,7 +7,7 @@ import library from '../resources/example-catalog/footprints/manifest.json' with
 import portable from '../server/portable-example-assets.mjs';
 import emc from '../resources/example-catalog/emc-flyback-assets.json' with { type: 'json' };
 import { exampleModelBytes } from '../server/example-footprints.mjs';
-import { createStepParserPool } from '../server/libraries.mjs';
+import { createStepParserPool } from '../server/library/service.mjs';
 import {
   previewDigest,
   readPreparedStep,
@@ -18,7 +18,7 @@ import {
 import { writeGeneratedFile } from './write-generated-file.mjs';
 import { prepareTasks } from './prepare-tasks.mjs';
 
-async function producerDigest() {
+export async function stepPreviewProducerDigest() {
   const sources = await Promise.all(
     [
       'server/step-worker.mjs',
@@ -45,7 +45,7 @@ export function encodeStepPreview(meshes) {
 /** The build can only resolve catalogue component links. A project path,
  * local model or editable document never becomes a preparation input. */
 export async function prepareStepPreviews({ refreshLock = false, verify = false } = {}) {
-  const producer = await producerDigest();
+  const producer = await stepPreviewProducerDigest();
   const lock = refreshLock ? null : await stepPreviewLock();
   if (lock && lock.producer !== producer)
     throw new Error(

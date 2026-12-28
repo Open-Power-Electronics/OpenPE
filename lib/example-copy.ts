@@ -1,6 +1,6 @@
 import { uid } from './circuit';
-import { assemblyModel, readAssemblyArchive } from './assembly-fcstd';
-import { projectFromNativeExample, type KiCadProjectFiles } from './kicad-project';
+import { assemblyModel, readAssemblyArchive } from './assembly/freecad/document';
+import { projectFromNativeExample, type KiCadProjectFiles } from './kicad/project';
 
 /** Decode only the catalog's native UTF-8 files and bounded FreeCAD archives. */
 export function exampleNativeFiles({

@@ -1,0 +1,487 @@
+{
+  "version": 1,
+  "models": {
+    "llc-converter/AMASS_XT60-F_1x02_P7.2mm_Vertical.step": {
+      "file": "models/AMASS_XT60-F_1x02_P7.2mm_Vertical.step",
+      "sha256": "935d90c13e60840265a66348a2d4c8da96051e99b6726b2b006e2334b7841d7a",
+      "source": "KiCad · Connector_AMASS.3dshapes/AMASS_XT60-F_1x02_P7.2mm_Vertical.step",
+      "references": [
+        "J5"
+      ]
+    },
+    "llc-converter/CP_Radial_D12.5mm_P5.00mm.step": {
+      "file": "models/CP_Radial_D12.5mm_P5.00mm.step",
+      "sha256": "4af2049efd64e317802a3024f620e8378a4d9f92536ceecd120b2aa4b5462163",
+      "source": "KiCad · Capacitor_THT.3dshapes/CP_Radial_D12.5mm_P5.00mm.step",
+      "references": [
+        "C11",
+        "C13"
+      ]
+    },
+    "llc-converter/CP_Radial_D8.0mm_P3.50mm.step": {
+      "file": "models/CP_Radial_D8.0mm_P3.50mm.step",
+      "sha256": "abedfe603cd28231e16fb158d7b3f8875be74514f602e356364f48f073d0ef8e",
+      "source": "KiCad · Capacitor_THT.3dshapes/CP_Radial_D8.0mm_P3.50mm.step",
+      "references": [
+        "C_start1"
+      ]
+    },
+    "llc-converter/C_0603_1608Metric.step": {
+      "file": "models/C_0603_1608Metric.step",
+      "sha256": "4857b3dc717675bf1fb22edda622ac3b3ae03cf44d81eefaf3fa3ba3a86d84c1",
+      "source": "KiCad · Capacitor_SMD.3dshapes/C_0603_1608Metric.step",
+      "references": [
+        "C14",
+        "C16",
+        "C17",
+        "C19",
+        "C25",
+        "C26",
+        "C28",
+        "C29",
+        "C30",
+        "C31",
+        "C32",
+        "C43",
+        "C44",
+        "C45",
+        "C47",
+        "C48",
+        "C49",
+        "C53"
+      ]
+    },
+    "llc-converter/C_0805_2012Metric.step": {
+      "file": "models/C_0805_2012Metric.step",
+      "sha256": "9a669c1a2f1ea25b88b401acef6efeaa80a067bd7da9db6993de719a7fbe155c",
+      "source": "KiCad · Capacitor_SMD.3dshapes/C_0805_2012Metric.step",
+      "references": [
+        "C5",
+        "C8",
+        "C12",
+        "C15",
+        "C18",
+        "C27",
+        "C33",
+        "C40",
+        "C41",
+        "C42",
+        "C46",
+        "C54"
+      ]
+    },
+    "llc-converter/C_1206_3216Metric.step": {
+      "file": "models/C_1206_3216Metric.step",
+      "sha256": "11e948c72c90e2b6322436b72745f40ff4e8ba0da64fb2a0df943dfa61e89c1a",
+      "source": "KiCad · Capacitor_SMD.3dshapes/C_1206_3216Metric.step",
+      "references": [
+        "C6",
+        "C9",
+        "C39"
+      ]
+    },
+    "llc-converter/C_1210_3225Metric.step": {
+      "file": "models/C_1210_3225Metric.step",
+      "sha256": "f8510481c5044113cf49b0fa6dd54ddab9224508bd6808e1afab8ef0cefdefc9",
+      "source": "KiCad · Capacitor_SMD.3dshapes/C_1210_3225Metric.step",
+      "references": [
+        "C20",
+        "C21",
+        "C22",
+        "C23",
+        "C24",
+        "C34",
+        "C35",
+        "C36",
+        "C37"
+      ]
+    },
+    "llc-converter/D_SMA.step": {
+      "file": "models/D_SMA.step",
+      "sha256": "1cfddd4e3b1bf22b8fc6ee3258c2aade882ed7b85b528e23b9db42437775a1db",
+      "source": "KiCad · Diode_SMD.3dshapes/D_SMA.step",
+      "references": [
+        "D9",
+        "D13"
+      ]
+    },
+    "llc-converter/D_SMF.step": {
+      "file": "models/D_SMF.step",
+      "sha256": "975744dfb68222ac12c4526a1d1a96cde7f8c71c46bcd23a886ac44532259021",
+      "source": "KiCad · Diode_SMD.3dshapes/D_SMF.step",
+      "references": [
+        "D11",
+        "D12"
+      ]
+    },
+    "llc-converter/D_SOD-123.step": {
+      "file": "models/D_SOD-123.step",
+      "sha256": "b3dc4065573abc72e3d5b4cca0e908f72a24205a41b6284b1f75ccacbe99adf8",
+      "source": "KiCad · Diode_SMD.3dshapes/D_SOD-123.step",
+      "references": [
+        "D2",
+        "D10",
+        "D17",
+        "D18"
+      ]
+    },
+    "llc-converter/D_SOD-323.step": {
+      "file": "models/D_SOD-323.step",
+      "sha256": "cd8619b2119cd95683a2c5e660ab4f2d4db674f696cd6f9e9756f221171a214d",
+      "source": "KiCad · Diode_SMD.3dshapes/D_SOD-323.step",
+      "references": [
+        "D8",
+        "D15",
+        "D16"
+      ]
+    },
+    "llc-converter/ETD39 Transformer v9-3.step": {
+      "file": "models/ETD39 Transformer v9-3.step",
+      "sha256": "332d1bf354c684020fc31f670bf6c6f70649c9c65fc34226a4e5697748b5f84b",
+      "source": "Upstream · llc-converter/kicad/DC-DC 3D-Lib/ETD39 Transformer v9-3.step",
+      "references": [
+        "T1"
+      ]
+    },
+    "llc-converter/LED_0603_1608Metric.step": {
+      "file": "models/LED_0603_1608Metric.step",
+      "sha256": "98343205ec260ec165026ba2d44329a23096779ac36c553ea84aa7b370242e6d",
+      "source": "KiCad · LED_SMD.3dshapes/LED_0603_1608Metric.step",
+      "references": [
+        "D1",
+        "D3",
+        "D4",
+        "D5",
+        "D6",
+        "D7"
+      ]
+    },
+    "llc-converter/LLC_ASPI_4030S.step": {
+      "file": "models/LLC_ASPI_4030S.step",
+      "sha256": "0bd1d43607ced89b9e616e87cf21d140384bf880f3f3d889811e2abddff3fc55",
+      "source": "sources/LLC_ASPI_4030S.geo",
+      "references": [
+        "L1",
+        "L3"
+      ]
+    },
+    "llc-converter/LLC_Film_P27.5.step": {
+      "file": "models/LLC_Film_P27.5.step",
+      "sha256": "e903dc2679f11216f1f2e8ad799d5d8997ab2c8df885daa035d1a1c2044b10b6",
+      "source": "sources/LLC_Film_P27.5.geo",
+      "references": [
+        "C1"
+      ]
+    },
+    "llc-converter/LLC_Fuse_2410.step": {
+      "file": "models/LLC_Fuse_2410.step",
+      "sha256": "a8f6333ea9a6050da28419b6312cde279f666613e25f1fdf4c04a75e3820b215",
+      "source": "sources/LLC_Fuse_2410.geo",
+      "references": [
+        "F3"
+      ]
+    },
+    "llc-converter/LLC_Fuse_Clips_6.35x32.step": {
+      "file": "models/LLC_Fuse_Clips_6.35x32.step",
+      "sha256": "a4fe2387e387a27aba74a670da8ffd9f93f5dcda2bbb34a8566677ce9021ed6a",
+      "source": "sources/LLC_Fuse_Clips_6.35x32.geo",
+      "references": [
+        "F1"
+      ]
+    },
+    "llc-converter/LLC_Fuse_Holder_0154.step": {
+      "file": "models/LLC_Fuse_Holder_0154.step",
+      "sha256": "64a1452dd6e70f5d0172e3bb1f87a2917660caea33184a8d48d7e4c1dd1ecadb",
+      "source": "sources/LLC_Fuse_Holder_0154.geo",
+      "references": [
+        "F2"
+      ]
+    },
+    "llc-converter/LLC_HCM_1411.step": {
+      "file": "models/LLC_HCM_1411.step",
+      "sha256": "febb439bc6ae0f7c4c01e04e568a0da1d13db3035df4ce571439d34a7626d240",
+      "source": "sources/LLC_HCM_1411.geo",
+      "references": [
+        "L2"
+      ]
+    },
+    "llc-converter/LLC_Isolated_SIP7.step": {
+      "file": "models/LLC_Isolated_SIP7.step",
+      "sha256": "5f3a5878501bb171087c567635f9bdf94205710b0c4f07a99a0f6e64270f0f30",
+      "source": "sources/LLC_Isolated_SIP7.geo",
+      "references": [
+        "U1"
+      ]
+    },
+    "llc-converter/LLC_MicroFit_2.step": {
+      "file": "models/LLC_MicroFit_2.step",
+      "sha256": "3e17105c5638e7551d2a43613a2cea2db2e55866247dc0628f852cb94eafe59a",
+      "source": "sources/LLC_MicroFit_2.geo",
+      "references": [
+        "J3"
+      ]
+    },
+    "llc-converter/LLC_MicroFit_3.step": {
+      "file": "models/LLC_MicroFit_3.step",
+      "sha256": "3f12cd6f4180a624a19af8f3497d961079c494208e9367a8ff2e95208f09eeb2",
+      "source": "sources/LLC_MicroFit_3.geo",
+      "references": [
+        "J1"
+      ]
+    },
+    "llc-converter/LLC_PG-DSO-14_300mil.step": {
+      "file": "models/LLC_PG-DSO-14_300mil.step",
+      "sha256": "9df0f9133a81afc834b328639a675ca2f529091af13966d0e47725335013b195",
+      "source": "sources/LLC_PG-DSO-14_300mil.geo",
+      "references": [
+        "U11"
+      ]
+    },
+    "llc-converter/LLC_SODFL5226.step": {
+      "file": "models/LLC_SODFL5226.step",
+      "sha256": "796ee8bee156f861a7d26a6087741d23a1467d126117e41162b567dbdd99e24b",
+      "source": "sources/LLC_SODFL5226.geo",
+      "references": [
+        "D14"
+      ]
+    },
+    "llc-converter/LLC_TDSON_5x6.step": {
+      "file": "models/LLC_TDSON_5x6.step",
+      "sha256": "5823160bfbe398b2ab34b879d70cf61c5db1baa2420df49b4837ea9e6c70d6dc",
+      "source": "sources/LLC_TDSON_5x6.geo",
+      "references": [
+        "Q8",
+        "Q9"
+      ]
+    },
+    "llc-converter/LLC_TO220_Staggered.step": {
+      "file": "models/LLC_TO220_Staggered.step",
+      "sha256": "71ea81e508d9563c89a69c0c14d5051c0b8b749db9c4623c51b59538812ea427",
+      "source": "sources/LLC_TO220_Staggered.geo",
+      "references": [
+        "Q3",
+        "Q4"
+      ]
+    },
+    "llc-converter/LLC_VY1_D15_P10.step": {
+      "file": "models/LLC_VY1_D15_P10.step",
+      "sha256": "ed602511d7669bc6d560e18b9975df54cfe17741f409cb791ea336b404a461a9",
+      "source": "sources/LLC_VY1_D15_P10.geo",
+      "references": [
+        "C4"
+      ]
+    },
+    "llc-converter/LLC_WDFN8_2x2.step": {
+      "file": "models/LLC_WDFN8_2x2.step",
+      "sha256": "e78b62ba09532260e4dbfacf2451b57e8737a536110808336a160f69affc512b",
+      "source": "sources/LLC_WDFN8_2x2.geo",
+      "references": [
+        "U5",
+        "U8"
+      ]
+    },
+    "llc-converter/L_0603_1608Metric.step": {
+      "file": "models/L_0603_1608Metric.step",
+      "sha256": "b0136ad7160588d2f5dac8c85da84a35646db656b5bc54bbb873b6b548eedbb3",
+      "source": "KiCad · Inductor_SMD.3dshapes/L_0603_1608Metric.step",
+      "references": [
+        "FB1"
+      ]
+    },
+    "llc-converter/PinHeader_1x02_P2.54mm_Vertical.step": {
+      "file": "models/PinHeader_1x02_P2.54mm_Vertical.step",
+      "sha256": "ea4d0799007ebdd3945072bf255d673d2fe87eb05fda85fd8d7993ad9397da41",
+      "source": "KiCad · Connector_PinHeader_2.54mm.3dshapes/PinHeader_1x02_P2.54mm_Vertical.step",
+      "references": [
+        "J2",
+        "J4",
+        "J8"
+      ]
+    },
+    "llc-converter/Potentiometer_Bourns_3296W_Vertical.step": {
+      "file": "models/Potentiometer_Bourns_3296W_Vertical.step",
+      "sha256": "6840ef2119b907fb521c96fbec3b264341231a06f36ecb9ee71e11da5bfcab4a",
+      "source": "KiCad · Potentiometer_THT.3dshapes/Potentiometer_Bourns_3296W_Vertical.step",
+      "references": [
+        "RV2"
+      ]
+    },
+    "llc-converter/Potentiometer_Bourns_3314G_Vertical.step": {
+      "file": "models/Potentiometer_Bourns_3314G_Vertical.step",
+      "sha256": "083bb736e1805f5d01eebddf02e6df5e3135eacf3d5d6d07aa25510203af4b00",
+      "source": "KiCad · Potentiometer_SMD.3dshapes/Potentiometer_Bourns_3314G_Vertical.step",
+      "references": [
+        "RV1"
+      ]
+    },
+    "llc-converter/R_0603_1608Metric.step": {
+      "file": "models/R_0603_1608Metric.step",
+      "sha256": "1875571c326d0d9e96f36b4efeb8094068ef7619f0a449c781caf0b49c2e5861",
+      "source": "KiCad · Resistor_SMD.3dshapes/R_0603_1608Metric.step",
+      "references": [
+        "R5",
+        "R7",
+        "R8",
+        "R9",
+        "R10",
+        "R11",
+        "R12",
+        "R15",
+        "R16",
+        "R17",
+        "R18",
+        "R21",
+        "R22",
+        "R23",
+        "R24",
+        "R25",
+        "R26",
+        "R27",
+        "R28",
+        "R29",
+        "R30",
+        "R31",
+        "R33",
+        "R34",
+        "R35",
+        "R36",
+        "R37",
+        "R38",
+        "R39",
+        "R40",
+        "R41",
+        "R43",
+        "R44",
+        "R45",
+        "R47",
+        "R48",
+        "R49",
+        "R50",
+        "R51",
+        "R52",
+        "R53",
+        "R55",
+        "R57",
+        "R59",
+        "R60",
+        "R61",
+        "R62",
+        "R63",
+        "R64",
+        "R65",
+        "R66",
+        "R67",
+        "R68",
+        "R69",
+        "R70",
+        "R75",
+        "TH2"
+      ]
+    },
+    "llc-converter/R_0805_2012Metric.step": {
+      "file": "models/R_0805_2012Metric.step",
+      "sha256": "ded342cdb394fb45395227beaaa75cc390613cf2581b29cd6d22c12abd6103b2",
+      "source": "KiCad · Resistor_SMD.3dshapes/R_0805_2012Metric.step",
+      "references": [
+        "R2",
+        "R72"
+      ]
+    },
+    "llc-converter/R_1206_3216Metric.step": {
+      "file": "models/R_1206_3216Metric.step",
+      "sha256": "f5d1ea5c47935091292bd1c6c698e0df88d3d4bbf92bf66b4c97e49df5be9ebc",
+      "source": "KiCad · Resistor_SMD.3dshapes/R_1206_3216Metric.step",
+      "references": [
+        "R6",
+        "R13",
+        "R19",
+        "R32",
+        "R42",
+        "R46",
+        "R54",
+        "R56",
+        "R58"
+      ]
+    },
+    "llc-converter/R_2512_6332Metric.step": {
+      "file": "models/R_2512_6332Metric.step",
+      "sha256": "76b2052a3c120193de7cdc0af99157b6f375e9a4af7721e3e3d012968c877f27",
+      "source": "KiCad · Resistor_SMD.3dshapes/R_2512_6332Metric.step",
+      "references": [
+        "R1",
+        "R71"
+      ]
+    },
+    "llc-converter/SO-4_4.4x2.3mm_P1.27mm.step": {
+      "file": "models/SO-4_4.4x2.3mm_P1.27mm.step",
+      "sha256": "5b1c63799589955fd2137446a4e4259f2a053d37e3b9eea414d74c4e6544c520",
+      "source": "KiCad · Package_SO.3dshapes/SO-4_4.4x2.3mm_P1.27mm.step",
+      "references": [
+        "U9"
+      ]
+    },
+    "llc-converter/SOIC-8-1EP_3.9x4.9mm_P1.27mm_EP2.29x3mm.step": {
+      "file": "models/SOIC-8-1EP_3.9x4.9mm_P1.27mm_EP2.29x3mm.step",
+      "sha256": "2d6f7e774e8143e3320cbd59eb5be9f3b7864614644e3b072006e1eb05fb7fa6",
+      "source": "KiCad · Package_SO.3dshapes/SOIC-8-1EP_3.9x4.9mm_P1.27mm_EP2.29x3mm.step",
+      "references": [
+        "U3"
+      ]
+    },
+    "llc-converter/SOIC-8_3.9x4.9mm_P1.27mm.step": {
+      "file": "models/SOIC-8_3.9x4.9mm_P1.27mm.step",
+      "sha256": "07f46cff378d30e6c27dfd5a03092c795323f86d91c71fc7e743f4f418dc553a",
+      "source": "KiCad · Package_SO.3dshapes/SOIC-8_3.9x4.9mm_P1.27mm.step",
+      "references": [
+        "U12"
+      ]
+    },
+    "llc-converter/SOT-23-6.step": {
+      "file": "models/SOT-23-6.step",
+      "sha256": "c9fe686b4d1b56927a41fa84a9bc1efb61d8a45a123a3db43bcaa05c2891d635",
+      "source": "KiCad · Package_TO_SOT_SMD.3dshapes/SOT-23-6.step",
+      "references": [
+        "U4"
+      ]
+    },
+    "llc-converter/SOT-23-8.step": {
+      "file": "models/SOT-23-8.step",
+      "sha256": "b9dc5b435d49868df7491668d5322debfe5d699dbb41c2ad93a41518ec9b5007",
+      "source": "KiCad · Package_TO_SOT_SMD.3dshapes/SOT-23-8.step",
+      "references": [
+        "U6",
+        "U10",
+        "U14"
+      ]
+    },
+    "llc-converter/SOT-23-dd5d1711.step": {
+      "file": "models/SOT-23-dd5d1711.step",
+      "sha256": "dd5d1711204e1d8d26cd11490923bd84340820baa69538c385a4300ec2539bc0",
+      "source": "KiCad · Package_TO_SOT_SMD.3dshapes/SOT-23.step",
+      "references": [
+        "Q1",
+        "Q2",
+        "Q5",
+        "Q6",
+        "Q7",
+        "U2",
+        "U7",
+        "U13"
+      ]
+    },
+    "llc-converter/TO-263-7_TabPin8.step": {
+      "file": "models/TO-263-7_TabPin8.step",
+      "sha256": "34b8121b216e7b6490402befe573a69b06919acafd33d6e8da88bd238574da52",
+      "source": "KiCad · Package_TO_SOT_SMD.3dshapes/TO-263-7_TabPin8.step",
+      "references": [
+        "Q10",
+        "Q11"
+      ]
+    }
+  },
+  "spice": {
+    "id": "openpe-llc",
+    "sha256": "85902e71e0039f904194b6d172e976a92705d1d9c8551397fecf93ea03f463b9",
+    "file": "models/OpenPE_LLC.lib"
+  }
+}

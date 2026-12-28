@@ -1,10 +1,10 @@
 'use client';
 
-import { projectSchematicSymbols } from '@/lib/kicad-project';
+import { projectSchematicSymbols } from '@/lib/kicad/project';
 import { memo } from 'react';
-import type { Footprint } from '@/lib/pcb';
-import type { PCBDisplay } from '@/lib/pcb-display';
-import { pcbFootprintBodyBounds } from '@/lib/pcb-display';
+import type { Footprint } from '@/lib/pcb/board';
+import type { PCBDisplay } from '@/lib/pcb/display';
+import { pcbFootprintBodyBounds } from '@/lib/pcb/display';
 import type { ThermalLayoutPresentation } from './ThermalLayoutResults';
 
 /** Selection above the temperature field, independent of native artwork. */

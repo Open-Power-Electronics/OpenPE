@@ -11881,4 +11881,21 @@
         (size 2.3 2.3)
         (bold yes))
       (justify left))
-    (uuid "e2a09598-1a84-5609-a151-f69a5f57a53f")))
+    (uuid "e2a09598-1a84-5609-a151-f69a5f57a53f"))
+  (text "06   /   BIAS AND PROTECTION"
+    (exclude_from_sim no)
+    (at 13.97 44.52 0)
+    (effects
+      (font
+        (size 2.8 2.8)
+        (bold yes))
+      (justify left))
+    (uuid "f428e4c0-6f5a-5c1f-a0df-03ee52606c39"))
+  (text "LLC   /   ISOLATED POWER + BIAS"
+    (exclude_from_sim no)
+    (at 290.195 44.52 0)
+    (effects
+      (font
+        (size 1.8 1.8))
+      (justify right))
+    (uuid "555d7645-517f-58a3-afb6-2dd54810f64b")))

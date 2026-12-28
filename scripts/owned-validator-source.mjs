@@ -256,7 +256,7 @@ export function ownedValidatorSource(source) {
   }
   if (!validators) throw new Error('No generated schema validators were found.');
   const output = [
-    'import {wasValidatedOwned as __openpeWasValidatedOwned,rememberValidatedOwned as __openpeRememberValidatedOwned} from "./immutable-project-ownership.mjs";\n',
+    'import {wasValidatedOwned as __openpeWasValidatedOwned,rememberValidatedOwned as __openpeRememberValidatedOwned} from "./ownership.mjs";\n',
     `function __openpeIssue(${fields}){return {${fields}}}\n`,
     `const __openpePaths=${JSON.stringify([...paths.keys()])},__openpeIssues=[${[...issues.keys()]}];\n`,
     `function __openpeReject(validator,instancePath,prefix,index){

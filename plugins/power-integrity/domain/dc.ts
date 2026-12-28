@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import type { CopperLayer, PCB } from '../../../lib/pcb';
+import type { CopperLayer, PCB } from '../../../lib/pcb/board';
 import {
   parasiticsGeometry,
   preparePowerIntegrityGraph,

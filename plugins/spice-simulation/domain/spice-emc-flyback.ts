@@ -1,13 +1,18 @@
 import { passiveValue } from '../../../lib/passive-value';
 import { libraries, type Circuit, type Part } from '../../../lib/circuit';
-import { displayPartValue, partFields, partFootprint, unitPins } from '../../../lib/library';
-import { primitiveInitialCondition } from '../../../lib/simulation-initial-conditions';
+import {
+  displayPartValue,
+  partFields,
+  partFootprint,
+  unitPins,
+} from '../../../lib/library/catalog';
+import { primitiveInitialCondition } from '../../../lib/simulation/initial-conditions';
 import {
   activePassiveModel,
   assertSimulationModelConfiguration,
   effectiveSimulationModelFields,
-} from '../../../lib/simulation-model-source';
-import { child, children, val } from '../../../lib/sexpr';
+} from '../../../lib/simulation/model-source';
+import { child, children, val } from '../../../lib/kicad/sexpr';
 import {
   spiceLibrary,
   spicePinSignature,
@@ -19,10 +24,10 @@ import {
   type TransientConfig,
 } from './spice';
 import { transientOutputStep, validateTransientTiming } from './spice-timing';
-import { simulationSourceExpression } from '../../../lib/simulation-source-parameters';
-import { participatesInSimulation } from '../../../lib/simulation-participation';
+import { simulationSourceExpression } from '../../../lib/simulation/source-parameters';
+import { participatesInSimulation } from '../../../lib/simulation/participation';
 import profile from '../../../lib/emc-flyback-simulation.json';
-import models from '../../../resources/emc-flyback-models-lock.json';
+import models from '../../../resources/power-models-lock.json';
 import {
   emcFlybackCapacitorEsr,
   emcFlybackInitialNodeGroups,
@@ -269,7 +274,7 @@ export function buildEmcFlybackSpice(d: Circuit, c: TransientConfig): SpiceDeck 
     'OpenPE EMC Flyback closed-loop behavioural transient',
     '.options method=gear reltol=0.001 abstol=1e-9 gmin=1e-10 itl4=100',
     '.param CTR=1 FOPTO=20k RDIV=30k',
-    ...models.models.map((_, index) => `.include example-model-${index}.lib`),
+    '.include example-model-0.lib',
   ];
   const currents: SpiceTrace[] = [];
   const addNodes = (...ns: string[]) => ns.forEach((n) => nodes.add(n));
@@ -488,7 +493,7 @@ export function buildEmcFlybackSpice(d: Circuit, c: TransientConfig): SpiceDeck 
     '',
   );
   return {
-    modelIds: models.models.map((model) => model.id),
+    modelIds: [models.projects['emc-flyback'].id],
     netlist: lines.join('\n'),
     traces,
     stop: c.stop,

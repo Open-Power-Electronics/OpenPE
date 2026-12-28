@@ -3,7 +3,7 @@ import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import path from 'node:path';
-import { createLibraryService } from '../server/libraries.mjs';
+import { createLibraryService } from '../server/library/service.mjs';
 import {
   createProject,
   createLibraryPart,
@@ -12,14 +12,18 @@ import {
   children,
   child,
   val,
-} from '../server/library-format.mjs';
-import { exportKiCad, parseProject, serializeProject } from '../server/project-format.mjs';
+} from '../server/generated/library-format.mjs';
+import {
+  exportKiCad,
+  parseProject,
+  serializeProject,
+} from '../server/generated/project-format.mjs';
 const service = createLibraryService({ dataDir: '.openpe/library-check' });
 try {
   const status = await service.request({ action: 'status' });
   assert.ok(status.symbols > 20000);
   assert.ok(status.footprints > 15000);
-  const starters = JSON.parse(await readFile('lib/kicad-starter-symbols.json', 'utf8'));
+  const starters = JSON.parse(await readFile('lib/kicad/starter-symbols.json', 'utf8'));
   for (const [id, symbol] of Object.entries(starters)) {
     const official = await service.request({ action: 'detail', kind: 'symbols', id });
     assert.equal(official.error, undefined);

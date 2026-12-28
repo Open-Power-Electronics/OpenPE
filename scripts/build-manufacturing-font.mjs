@@ -14,4 +14,4 @@ const glyphs = [...bytes.toString('utf8').matchAll(/^\s*("(?:\\.|[^"\\])*"),/gm)
   .slice(0, 0x400 - 32)
   .map((match) => JSON.parse(match[1]));
 if (glyphs.length !== 992) throw new Error('Incomplete Newstroke glyphs.');
-await writeGeneratedFile('lib/manufacturing-font.json', JSON.stringify(glyphs) + '\n');
+await writeGeneratedFile('lib/pcb/stroke-font.json', JSON.stringify(glyphs) + '\n');

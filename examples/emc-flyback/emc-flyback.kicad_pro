@@ -937,9 +937,10 @@
     ]
   ],
   "text_variables": {
+    "OPENPE_ASSEMBLY_MASK_COLOR": "#344D48",
     "OPENPE_COMPONENT_TAGS": "{\"version\":1,\"tags\":[{\"id\":\"flyback-primary-loop\",\"name\":\"Primary loop\",\"color\":\"#ffac35\",\"componentIds\":[\"0b5dc74d-5fd6-54b6-855b-1bd18eeb1c30\",\"7c799122-a889-56e2-bd88-aedf182c6e12\",\"18a1ab39-e94b-500f-8d51-5ad2612b9529\",\"da31d001-5f17-51ae-849a-a2c207bd117b\",\"8349a633-e2b1-5572-af5b-6566acfe4339\"]},{\"id\":\"flyback-gate-charge\",\"name\":\"Gate charge\",\"color\":\"#60a5fa\",\"componentIds\":[\"b322dda6-0056-53f7-bad6-2b9c46e07edd\",\"d03adb5d-ec90-53d5-8bf8-716824f9692c\",\"cf01298c-4564-5e6c-b0eb-b94afd14dcf5\",\"1ff43fda-81f4-5bfd-9f2e-2f2b662b7004\",\"5b165095-21cf-5e91-ad27-3d1c73bc843c\",\"da31d001-5f17-51ae-849a-a2c207bd117b\",\"8349a633-e2b1-5572-af5b-6566acfe4339\"]},{\"id\":\"flyback-secondary-loop\",\"name\":\"Secondary loop\",\"color\":\"#34d399\",\"componentIds\":[\"18a1ab39-e94b-500f-8d51-5ad2612b9529\",\"83108de6-75bc-512d-adce-80caf223b709\",\"96a6b82f-5b98-58a2-b233-f790b56c6a55\",\"79219d54-245e-5a00-889e-a41728a6e627\",\"eaf98bba-eabd-50b6-a261-a71fae838c37\"]},{\"id\":\"flyback-rcd-clamp\",\"name\":\"RCD clamp\",\"color\":\"#a78bfa\",\"componentIds\":[\"18a1ab39-e94b-500f-8d51-5ad2612b9529\",\"1e164980-b2f5-5e8b-932c-36c6dbc3e0a5\",\"6cd242d3-9c09-5cac-aeca-111af3c6002c\"]}]}",
     "OPENPE_PROJECT_NAME": "EMC Flyback",
-    "OPENPE_SIMULATION_MODELS": "[\"models/EMC_flyback_control.lib\",\"models/EMC_IRF520N.lib\",\"models/EMC_ES2D.lib\",\"models/EMC_SS510C.lib\",\"models/EMC_board.lib\"]"
+    "OPENPE_SIMULATION_MODELS": "[\"models/OpenPE_EMC.lib\"]"
   },
   "tuning_profiles": {
     "meta": {

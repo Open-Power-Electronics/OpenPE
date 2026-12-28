@@ -1,5 +1,4 @@
 import { readExampleProject } from '../scripts/read-example-project';
-import { referenceExamples } from '../lib/reference-catalog';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import Ajv from 'ajv';
@@ -9,16 +8,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { build } from 'esbuild';
-import { ownProject, ownProjectData } from '../lib/immutable-project';
-import { validateEditor, validateDocument } from '../lib/project-validator.mjs';
-import { wasValidatedOwned } from '../lib/immutable-project-ownership.mjs';
+import { ownProject, ownProjectData } from '../lib/project/immutable';
+import { validateEditor, validateDocument } from '../lib/project/validator.mjs';
+import { wasValidatedOwned } from '../lib/project/ownership.mjs';
 import { ownedValidatorSource } from '../scripts/owned-validator-source.mjs';
-import { homeExampleCatalog } from '../lib/home-examples';
-import { child, children, parseSExpr, writeSExpr } from '../lib/sexpr';
-import { firstExampleComponent, moveExampleComponent } from './home-schematic-fixture';
-import { toProjectDocument } from '../lib/project-document';
-import { parseProject, serializeProject, validateProject } from '../lib/project';
-import { validateProject as validateServiceProject } from '../server/project-format.mjs';
+import { homeExampleCatalog, homeReferences } from '../lib/home-examples';
+import { child, children, parseSExpr, writeSExpr } from '../lib/kicad/sexpr';
+import { firstExampleComponent, moveExampleComponent } from './fixtures/home-schematic';
+import { toProjectDocument } from '../lib/project/document';
+import { parseProject, serializeProject, validateProject } from '../lib/project/model';
+import { validateProject as validateServiceProject } from '../server/generated/project-format.mjs';
 
 test('cloned drafts keep only exact owned prefixes, array lengths and property order', () => {
   const prior = ownProjectData({ head: {}, rows: [{ x: 1 }, { x: 2 }], tail: 0 });
@@ -142,9 +141,9 @@ test('cached and uncached validation agree for every Home project and changed in
 test('browser bundles share the ownership registry without runtime code generation', async () => {
   const fixture = readExampleProject('reference-lm2596-to220-5-buck');
   const { context } = await browserBundle(`
-    import { ownProject } from './immutable-project';
-    import { validateEditor } from './project-validator.mjs';
-    import { wasValidatedOwned } from './immutable-project-ownership.mjs';
+    import { ownProject } from './immutable';
+    import { validateEditor } from './validator.mjs';
+    import { wasValidatedOwned } from './ownership.mjs';
     const owned=ownProject(${JSON.stringify(fixture)});
     globalThis.probe={accepted:validateEditor(owned),reused:wasValidatedOwned(validateEditor,owned)};
     const invalid=ownProject({...owned,id:'bad'});
@@ -183,7 +182,7 @@ test('validator generation rejects context-sensitive or unfamiliar generated val
 type Validator = ((data: unknown) => boolean) & { errors: unknown };
 async function browserBundle(source: string) {
   const result = await build({
-    stdin: { contents: source, resolveDir: path.resolve('lib'), loader: 'js' },
+    stdin: { contents: source, resolveDir: path.resolve('lib/project'), loader: 'js' },
     bundle: true,
     write: false,
     platform: 'browser',
@@ -237,7 +236,7 @@ test('static schema pruning preserves complete native snapshot validation and er
   const reference = await load(source);
   const pruned = await load(ownedValidatorSource(source));
   assert.ok(reference.bytes - pruned.bytes > 40_000, 'Unobserved schema branches are omitted.');
-  for (const id of ['emc-flyback-demo', ...referenceExamples.map((entry) => entry.id)]) {
+  for (const id of ['emc-flyback-demo', ...homeReferences.map((entry) => entry.id)]) {
     const fixture = toProjectDocument(readExampleProject(id));
     assert.equal(reference.validate(fixture), true);
     compare(reference.validate, pruned.validate, fixture);

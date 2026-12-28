@@ -1,0 +1,20 @@
+* OpenPE LM5116 pin-order behavioural benchmark, not TI silicon.
+* 200 kHz emulated PWM. FB correction, input feed-forward and SS.
+.subckt PE_LM5116 vin uv rt en ramp g ss fb comp vo demb cs csg pg lo vcc vx hb ho sw ep
+Vtri tri g pulse(0 1 0 2.49u 2.49u 10n 5u)
+Rin vin g 15k
+Ren en g 1meg
+Bbias reg g v=max(0,min(7.5,v(vin,g)-1))
+Rbias reg vcc 2
+Rvx vx g 1meg
+Rss reg ss 10k
+Berr g comp i=min(200u,max(-200u,0.001*(min(1.215,v(ss,g))-v(fb,g))))
+Rcomp comp g 150k
+Bramp ramp g v=v(tri,g)
+Bcmd cmd g v=max(0.01,min(0.92,9.87*min(1.215,v(ss,g))/max(5,v(vin,g))+0.22*(min(1.215,v(ss,g))-v(fb,g))+0.012*v(comp,g)))
+Bok ok g v=max(0,min(1,5*(min(v(uv,g),v(en,g))-1.2)))
+Bhi hi sw v=v(ok,g)*max(0,min(9,v(hb,sw)))*min(1,max(0,200*(v(cmd,tri)-0.005)))
+Blo low pg v=v(ok,g)*v(vcc,pg)*min(1,max(0,200*(v(tri,cmd)-0.005)))
+Rhi hi ho 1
+Rlo low lo 1
+.ends

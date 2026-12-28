@@ -1,0 +1,49 @@
+import { mkdir, readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { writeExampleFile } from '../shared/native-files';
+import { publishPowerGuides } from '../power/project-guides';
+export async function publish(
+  m: { id: string; repo: string; revision: string; license: string; source: string },
+  title: string,
+  pinned: Map<string, string>,
+  extras: Map<string, string>,
+  inventory: string,
+) {
+  const src = m.repo + '/tree/' + m.revision;
+  const notice = [
+    title + ' | ' + m.license,
+    src,
+    'Design: ' + m.source,
+    'Original license and attribution in LICENSE.txt.',
+    'OpenPE changes include KiCad conversion, local libraries, test fixtures, model bindings, assembly fit bodies and editable enclosures. See SOURCING.md and SPICE.md.',
+    'On 2026-12-28 OpenPE contributors revised the schematic layout, board finish and enclosure.',
+    ...(m.id === 'adp1074-forward'
+      ? [
+          'The ADP1074 board replaces 48 track arcs with tangent segments and regenerated copper fills.',
+        ]
+      : []),
+    'Retain the KiCad contributor credits, library exception and any individual GPL model headers. https://www.kicad.org/libraries/license/',
+    'Illustrative only. No safety, regulatory, electrical or manufacturing qualification.',
+    '',
+  ].join('\n');
+  const items = new Map<string, string | Buffer>(extras);
+  items.set('NOTICE.txt', notice);
+  items.set('LICENSE.txt', pinned.get(m.license === '0BSD' ? 'LICENSE-0BSD.txt' : 'LICENSE')!);
+  await publishPowerGuides(m.id, inventory);
+  for (const [name, file] of Object.entries({
+    'KICAD-LIBRARIES.txt': 'public/licenses/kicad-libraries.txt',
+    'KICAD-CREDITS.txt': 'resources/example-catalog/footprints/CREDITS.md',
+    'GPL-3.0-only.txt': 'public/licenses/pfc-boost-stm32/GPL-3.0-only.txt',
+  }))
+    items.set(name, await readFile(file));
+  for (const [file, content] of items) {
+    for (const base of [
+      'examples',
+      ...(['LICENSE.txt', 'NOTICE.txt'].includes(file) ? ['public/licenses'] : []),
+    ]) {
+      const dest = path.join(base, m.id, file);
+      await mkdir(path.dirname(dest), { recursive: true });
+      await writeExampleFile(dest, content);
+    }
+  }
+}

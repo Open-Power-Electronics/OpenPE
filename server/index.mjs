@@ -4,52 +4,61 @@ import {
   readPluginPackage,
 } from '../plugins/runtime/host.mjs';
 import express from 'express';
-import { createComponentModelStore, registerComponentModels } from './component-models.mjs';
-import { componentStepRequestBytes } from './component-step-format.mjs';
+import {
+  createComponentModelStore,
+  registerComponentModels,
+} from './assembly/component-models.mjs';
+import { componentStepRequestBytes } from './generated/component-step-format.mjs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { atomicWrite } from './atomic-write.mjs';
 import { createWorkspaceRecoveryStore } from './workspace-storage.mjs';
-export { sessionTitle } from './workspace-format.mjs';
-import { MAX_PROJECT_REQUEST_BYTES } from './project-format.mjs';
-import { validateAnnotations, validateLayoutAnnotationContext } from './annotation-format.mjs';
-import { validateAgentFiles } from './agent-file-format.mjs';
-import { registerAgentPdf } from './agent-pdf.mjs';
-import { agentPromptContext, validateAgentWorkspaceContext } from './agent-context-format.mjs';
-import { detectAgents, runAgent, runRawAgent } from './agents.mjs';
+export { sessionTitle } from './generated/workspace-format.mjs';
+import { MAX_PROJECT_REQUEST_BYTES } from './generated/project-format.mjs';
+import {
+  validateAnnotations,
+  validateLayoutAnnotationContext,
+} from './generated/annotation-format.mjs';
+import { validateAgentFiles } from './generated/agent-file-format.mjs';
+import { registerAgentPdf } from './agent/pdf.mjs';
+import {
+  agentPromptContext,
+  validateAgentWorkspaceContext,
+} from './generated/agent-context-format.mjs';
+import { detectAgents, runAgent, runRawAgent } from './agent/service.mjs';
 import {
   isAgentProvider,
   isProviderReasoningEffort,
   validAgentModelId,
   validDeepSeekReasoningOverride,
-} from './agent-provider-format.mjs';
-import { createAgentCapabilityBridge } from './agent-capabilities.mjs';
-import { createTurnEmitter } from './agent-events.mjs';
-import { agentQuestions, createAgentQuestionBridge } from './agent-questions.mjs';
-import { createAgentInputBridge } from './agent-input.mjs';
-import { createAgentNativeSessions, validContinuation } from './agent-native-sessions.mjs';
-import { listAgentModels } from './agent-models.mjs';
-import { createPluginService, registerPlugins } from './plugins.mjs';
-import { createWorkbenchPlugins, registerWorkbenchPlugins } from './workbench-plugins.mjs';
+} from './generated/agent-provider-format.mjs';
+import { createAgentCapabilityBridge } from './agent/agent-capabilities.mjs';
+import { createTurnEmitter } from './agent/events.mjs';
+import { agentQuestions, createAgentQuestionBridge } from './agent/questions.mjs';
+import { createAgentInputBridge } from './agent/input.mjs';
+import { createAgentNativeSessions, validContinuation } from './agent/native-sessions.mjs';
+import { listAgentModels } from './agent/models.mjs';
+import { createPluginService, registerPlugins } from './plugins/providers.mjs';
+import { createWorkbenchPlugins, registerWorkbenchPlugins } from './plugins/workbench.mjs';
 import { PCB_DESIGN_PLUGIN_ID as pcbDesignPluginId } from '../plugins/catalog.mjs';
 import {
   createPcbDesignGuidance,
   registerPcbDesignGuidance,
 } from '../plugins/pe-layout-skill/host/guidance.mjs';
-import { createLibraryService } from './libraries.mjs';
-import { libraryAssetFailure } from './library-asset-error.mjs';
-import { registerLibraryDatasheetPreview } from './library-datasheets.mjs';
-import { isLibraryPriceRequest } from './library-prices.mjs';
+import { createLibraryService } from './library/service.mjs';
+import { libraryAssetFailure } from './library/asset-error.mjs';
+import { registerLibraryDatasheetPreview } from './library/datasheets.mjs';
+import { isLibraryPriceRequest } from './library/prices.mjs';
 import {
   isOnlineLibrary,
   libraryRequirements,
   librarySources,
   supportsLibraryRequirement,
-} from './library-format.mjs';
+} from './generated/library-format.mjs';
 import { registerAppearance } from './appearance.mjs';
-import { registerAgentSettings } from './agent-settings.mjs';
-import { createAgentCliSettings } from './agent-cli-settings.mjs';
+import { registerAgentSettings } from './agent/settings.mjs';
+import { createAgentCliSettings } from './agent/cli-settings.mjs';
 import {
   registerSpice,
   runSimulation,
@@ -69,7 +78,7 @@ import {
 } from '../plugins/layout-thermal/host/thermal-runtime.mjs';
 import { createModelCadPreviewService, runModelCadStep } from './model-cad-kernel.mjs';
 import { createDatasheetService, registerDatasheets } from './datasheets.mjs';
-import { createRawKiCadSession, rawKiCadExtensions } from './raw-kicad-chat.mjs';
+import { createRawKiCadSession, rawKiCadExtensions } from './agent/raw-kicad-chat.mjs';
 export async function startServer({
   dataDir,
   staticDir = /** @type {string | undefined} */ (undefined),
@@ -110,13 +119,13 @@ export async function startServer({
     undefined
   ),
   simulationProjectRoot = undefined,
-  simulationResultFiles = /** @type {{ forProject(fileId: string): ReturnType<typeof import('./project-spice-files.mjs').createProjectSpiceStore> | null } | undefined} */ (
+  simulationResultFiles = /** @type {{ forProject(fileId: string): ReturnType<typeof import('./project/spice-files.mjs').createProjectSpiceStore> | null } | undefined} */ (
     undefined
   ),
-  thermalResultFiles = /** @type {{ forProject(fileId: string): ReturnType<typeof import('./project-thermal-files.mjs').createProjectThermalStore> | null } | undefined} */ (
+  thermalResultFiles = /** @type {{ forProject(fileId: string): ReturnType<typeof import('./project/thermal-files.mjs').createProjectThermalStore> | null } | undefined} */ (
     undefined
   ),
-  powerResultFiles = /** @type {{ forProject(fileId: string): ReturnType<typeof import('./project-power-files.mjs').createProjectPowerStore> | null } | undefined} */ (
+  powerResultFiles = /** @type {{ forProject(fileId: string): ReturnType<typeof import('./project/power-files.mjs').createProjectPowerStore> | null } | undefined} */ (
     undefined
   ),
 }) {
@@ -172,11 +181,11 @@ export async function startServer({
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
-    if (!devOrigin && req.path === '/pcb-geometry-worker.js') res.vary('Sec-Fetch-Dest');
+    if (!devOrigin && req.path === '/openpe-kernel-worker.js') res.vary('Sec-Fetch-Dest');
     if (!devOrigin)
       res.setHeader(
         'Content-Security-Policy',
-        req.path === '/pcb-geometry-worker.js' && req.get('Sec-Fetch-Dest') === 'worker'
+        req.path === '/openpe-kernel-worker.js' && req.get('Sec-Fetch-Dest') === 'worker'
           ? "default-src 'none'; script-src 'wasm-unsafe-eval'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
           : "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-src blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'",
       );

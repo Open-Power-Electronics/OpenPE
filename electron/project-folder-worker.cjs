@@ -9,7 +9,7 @@ const { privateEntry } = require('./project-directory.cjs');
 const {
   isAgentRestrictedFile,
   isNativeDesignFile,
-} = require('../server/agent-file-policy-format.cjs');
+} = require('../server/generated/agent-file-policy-format.cjs');
 
 const { query, folder, known, limits, deadline, git, hooksPath, cancelled } = workerData;
 // Electron otherwise opens an .asar file in a user's folder as a directory.

@@ -1,6 +1,6 @@
-import { projectSchematicSymbols } from '../../../lib/kicad-project';
+import { projectSchematicSymbols } from '../../../lib/kicad/project';
 import type { CapabilityHost } from '../../../api/capabilities';
-import type { Project } from '../../../lib/project';
+import type { Project } from '../../../lib/project/model';
 import type { PluginManifest } from '../../../api/plugins';
 import manifest from '../manifest.json';
 import {

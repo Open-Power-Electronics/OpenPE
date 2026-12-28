@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { CapabilityHost } from '@/api/capabilities';
 import type { Circuit } from '@/lib/circuit';
-import type { PCB } from '@/lib/pcb';
-import type { PCBTagPaths } from '@/lib/pcb-tag-paths';
-import { useLayoutTagAnalysis, type TagConnection } from '@/components/LayoutTagAnalysis';
+import type { PCB } from '@/lib/pcb/board';
+import type { PCBTagPaths } from '@/lib/pcb/tag-paths';
+import { useLayoutTagAnalysis, type TagConnection } from '@/components/layout/LayoutTagAnalysis';
 import LoadingSignal from '@/components/LoadingSignal';
-import { TagRouteKey } from '@/components/TagRouteKey';
-import { reversedTagReferences } from '@/components/tag-route-direction';
+import { TagRouteKey } from '@/components/tags/TagRouteKey';
+import { reversedTagReferences } from '@/components/tags/tag-route-direction';
 import Select from '@/components/Select';
 import type { ParasiticsTerminalResult } from '../domain/measurement';
 import { padLabel } from '../domain/terminal-labels';

@@ -4,8 +4,8 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
-import { agentCapabilityLimits } from '../../server/agent-capabilities.mjs';
-import { piIsolationFlags, piToolAllowlistFlag } from '../../server/agent-provider-runtime.mjs';
+import { agentCapabilityLimits } from '../../server/agent/agent-capabilities.mjs';
+import { piIsolationFlags, piToolAllowlistFlag } from '../../server/agent/provider-runtime.mjs';
 
 const mode = process.argv[2];
 const advertisesNative = mode.startsWith('native-session');

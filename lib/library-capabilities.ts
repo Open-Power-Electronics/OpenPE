@@ -1,15 +1,15 @@
 import type { CapabilityActor, CapabilityHost } from '../api/capabilities';
 import { ProjectCore } from '../core/project-core';
 import { api, type SpiceModelDeclaration } from './bridge';
-import { readLibrarySearch, symbolAssetColumns, symbolSortDirections } from './library-search';
-import { readLibraryDatasheet, readLibraryPrice } from './library-references';
+import { readLibrarySearch, symbolAssetColumns, symbolSortDirections } from './library/search';
+import { readLibraryDatasheet, readLibraryPrice } from './library/references';
 import { uid } from './circuit';
 import {
   componentStepBodiesSchema,
   componentStepNamePattern,
   componentStepRequest,
   validateComponentStepBodies,
-} from './component-step';
+} from './assembly/component-step';
 import {
   createLibraryPart,
   libraryDatasheetSources,
@@ -21,25 +21,25 @@ import {
   partFootprint,
   type SymbolDetail,
   displayPartValue,
-} from './library';
-import { findSchematic } from './project';
-import { otherSheetReferences, projectSchematicSymbols } from './kicad-project';
-import { val } from './sexpr';
-import { createPCBFootprint, flipPCBFootprint } from './pcb-layout';
+} from './library/catalog';
+import { findSchematic } from './project/model';
+import { otherSheetReferences, projectSchematicSymbols } from './kicad/project';
+import { val } from './kicad/sexpr';
+import { createPCBFootprint, flipPCBFootprint } from './pcb/layout';
 import {
   prepareFootprintModelSelection,
   prepareSimulationLibrarySelection,
   prepareSimulationModelSelection,
-} from './model-resource-preparation';
-import { simulationLibraryPath } from './simulation-model-presentation';
-import { externalModelBinding } from './simulation-model-binding';
-import { prepareSourceConversion } from './simulation-source-conversion';
+} from './library/model-selection';
+import { simulationLibraryPath } from './simulation/model-presentation';
+import { externalModelBinding } from './simulation/model-binding';
+import { prepareSourceConversion } from './simulation/source-conversion';
 import layoutPropertySchemas from '../core/layout-property-schemas.json';
-import { agentCoreResult } from './agent-project-access';
-import { loadLibraryFootprint, prepareSchematicPackage } from './library-package';
-import { attachOnlineFootprint } from './library-project-assets';
-import { prepareSchematicSection } from './schematic-section';
-import type { FootprintSource } from './pcb-sync';
+import { agentCoreResult } from './agent/project-access';
+import { loadLibraryFootprint, prepareSchematicPackage } from './library/package';
+import { attachOnlineFootprint } from './library/project-assets';
+import { prepareSchematicSection } from './schematic/section';
+import type { FootprintSource } from './pcb/sync';
 
 const kind = { enum: ['symbols', 'footprints'] };
 const identity = { type: 'string', minLength: 1, maxLength: 500 };

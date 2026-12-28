@@ -5,7 +5,7 @@ import { examplePreparation, formatPreparation, solverVerification } from './dev
 
 const architectureCheck = [['scripts/check-architecture.mjs']];
 const nextBuild = [
-  ['scripts/build-pcb-geometry.mjs'],
+  ['scripts/build-openpe-kernel.mjs'],
   ['node_modules/next/dist/bin/next', 'build'],
 ];
 
@@ -32,7 +32,7 @@ async function runSequence(spawnProcess, commands, { buffered = false } = {}) {
 /**
  * Production build: formats, then the architecture check beside Home example
  * preparation, with solver verification concurrent throughout. Any failure
- * stops before the renderer build. Compile the shared PCB module before Next
+ * stops before the renderer build. Compile the shared OpenPE kernel before Next
  * copies public assets. `--examples` prepares only formats and Home.
  * @param {{ args?: string[], spawnProcess?: typeof spawn, output?: NodeJS.WritableStream }} [options]
  */

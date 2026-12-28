@@ -2,7 +2,7 @@ import {
   MAX_NATIVE_PCB_SNAPSHOT_BYTES,
   parseProject,
   projectSchematicFingerprint,
-} from '../../../server/project-format.mjs';
+} from '../../../server/generated/project-format.mjs';
 import { POWER_SIMULATION_PLUGIN_ID } from '../../catalog.mjs';
 import {
   compilePowerPlan,

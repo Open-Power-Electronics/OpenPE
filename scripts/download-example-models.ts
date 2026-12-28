@@ -1,19 +1,18 @@
 // Check every referenced model. Only explicit preparation writes project sidecars.
 import { readExampleProject } from './read-example-project';
-import { referenceExamples } from '../lib/reference-catalog';
-import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Project } from '../lib/project';
-import { homeExampleNativePath } from '../lib/home-examples';
+import type { Project } from '../lib/project/model';
+import { homeExamples, homeExampleNativePath, homeReferences } from '../lib/home-examples';
 import { buildSpiceDeck, defaultTransient } from '../plugins/spice-simulation/domain/spice';
-import { simulationModelDefinitions } from '../lib/simulation-models';
+import { simulationModelDefinitions } from '../lib/simulation/models';
 import { createSimulationModelStore } from '../server/example-models.mjs';
 import {
   prepareProjectModelFiles,
   verifyProjectModelBytes,
-} from '../server/project-model-files.mjs';
-import { verifyEmcFlybackModels } from './verify-emc-flyback-models';
+} from '../server/project/model-files.mjs';
+import { verifyPowerModel } from './verify-power-models';
+import { publishPinnedFile, readPinnedFile } from './examples/shared/pinned-file.mjs';
 
 // Resource preparation is a build operation, separate from live desktop data.
 const dataDir = path.resolve('.openpe/example-model-preparation');
@@ -24,24 +23,11 @@ const store = async (id: string, signal: AbortSignal) => {
   // Shared build resources use pinned identity/hash names, independently of project paths.
   const directory = path.resolve('resources/example-catalog/simulation/models');
   const file = path.join(directory, `${id}-${model.sha256}.lib`);
-  const existing = await readFile(file).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== 'ENOENT') throw error;
-    return null;
-  });
+  const existing = await readPinnedFile(file, 128 * 1024);
   signal.throwIfAborted();
   if (existing) return verifyProjectModelBytes(model, existing);
   const verified = verifyProjectModelBytes(model, await download(id, signal));
-  await mkdir(directory, { recursive: true });
-  const temporary = `${file}.${process.pid}.tmp`;
-  try {
-    await writeFile(temporary, verified, { flag: 'wx' });
-    signal.throwIfAborted();
-    await rename(temporary, file);
-  } finally {
-    await unlink(temporary).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== 'ENOENT') throw error;
-    });
-  }
+  await publishPinnedFile(file, verified, signal);
   return verified;
 };
 
@@ -69,7 +55,7 @@ export async function prepareReferenceModels(
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (process.argv.length > 2)
     throw new Error('Usage: node --import tsx scripts/download-example-models.ts');
-  for (const entry of referenceExamples)
+  for (const entry of homeReferences)
     await prepareReferenceModels(readExampleProject(entry.id), entry.id, true);
-  await verifyEmcFlybackModels();
+  for (const entry of homeExamples) await verifyPowerModel(entry);
 }

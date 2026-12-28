@@ -1,4 +1,7 @@
-import { parseProject, projectSchematicSymbols } from '../../../server/project-format.mjs';
+import {
+  parseProject,
+  projectSchematicSymbols,
+} from '../../../server/generated/project-format.mjs';
 import { createHash } from 'node:crypto';
 import {
   deriveThermalSpiceSources,

@@ -2,7 +2,7 @@ import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import nativeProject from '../electron/native-project.cjs';
-import { projectFromNativeFiles } from '../server/project-format.mjs';
+import { projectFromNativeFiles } from '../server/generated/project-format.mjs';
 import { prepareExampleFootprints } from '../server/example-footprints.mjs';
 import { assertContainedPath, canonicalDirectory } from '../server/host-path.cjs';
 import pins from '../resources/example-catalog/native-files.json' with { type: 'json' };
@@ -30,14 +30,21 @@ function fileHashes(directory, prefix = '', files = new Map()) {
 // sidecars. A change to the packer cannot silently approve its own output.
 export function checkInstalledExamples(directory) {
   if (!lstatSync(directory).isDirectory()) throw new Error(message);
-  const projects = readdirSync(directory, { withFileTypes: true });
+  const top = readdirSync(directory, { withFileTypes: true });
+  if (!top.some((item) => item.name === 'references' && item.isDirectory()))
+    throw new Error('Missing packaged references directory.');
+  const projects = top.filter((item) => item.name !== 'references').map((item) => item.name);
+  for (const item of readdirSync(path.join(directory, 'references')))
+    projects.push('references/' + item);
   const expected = new Map(standardExamples.map((entry) => [entry.directory, entry.id]));
   if (projects.length !== expected.size) throw new Error('Unexpected packaged example catalog.');
   let count = 0;
-  for (const item of projects) {
-    const id = expected.get(item.name);
-    if (!id || !item.isDirectory()) throw new Error('Unexpected packaged example: ' + item.name);
-    const files = fileHashes(path.join(directory, item.name));
+  for (const project of projects) {
+    const id = expected.get(project);
+    const folder = path.join(directory, project);
+    if (!id || !lstatSync(folder).isDirectory())
+      throw new Error('Unexpected packaged example: ' + project);
+    const files = fileHashes(folder);
     const entries = [...files.keys()].sort().map((name) => [name, files.get(name)]);
     if (sha256(JSON.stringify(entries)) !== pins[id].installedSha256)
       throw new Error('Packaged native files differ from the reviewed example: ' + id);
@@ -57,8 +64,10 @@ export async function packExamples(resources, root) {
   const destination = path.join(parent.canonical, 'examples-native');
   await mkdir(destination);
   const output = await canonicalDirectory(destination, { message });
+  await mkdir(path.join(destination, 'references'));
   for (const { directory, entry, files, support } of inputs) {
     const projectDirectory = path.join(destination, directory);
+    await assertContainedPath(output, path.dirname(projectDirectory), { message, kind: 'directory' });
     await mkdir(projectDirectory);
     for (const { name, bytes } of [...files, ...support]) {
       const file = path.join(projectDirectory, name);

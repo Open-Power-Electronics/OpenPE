@@ -7,7 +7,7 @@ import {
   parseProject,
   serializeNativeProject,
   serializeProject,
-} from './project-format.mjs';
+} from './generated/project-format.mjs';
 
 const ref = 'refs/heads/main';
 const objectId = /^[0-9a-f]{40}$/;

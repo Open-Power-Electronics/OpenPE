@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Grid3X3 } from 'lucide-react';
 import type { Appearance } from '@/lib/appearance';
 import { layoutGridSpacingOptions } from '@/lib/layout-grid';
-import { gridSpacingOptions } from '@/lib/schematic-layers';
+import { gridSpacingOptions } from '@/lib/schematic/layers';
 import Select from './Select';
 
 const gridPreferences = {

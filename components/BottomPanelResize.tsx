@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { hasOpenOverlay } from './openOverlay';
+import { hasOpenOverlay } from './open-overlay';
 
 /** Presentation only: each mounted workbench retains its own panel sizes. */
 export default function BottomPanelResize({

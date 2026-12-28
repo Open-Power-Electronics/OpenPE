@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { copyFile, mkdir, readFile, writeFile, readdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { projectFromNativeFiles } from '../lib/project';
+import { projectFromNativeFiles } from '../lib/project/model';
 import type { Point } from '../lib/circuit';
-import { projectSchematicPages } from '../lib/kicad-project';
+import { projectSchematicPages } from '../lib/kicad/project';
 import {
   buildSpiceDeck,
   defaultTransient,

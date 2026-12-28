@@ -1,6 +1,6 @@
 import type { Point } from '../../../lib/circuit';
 import { pointBounds } from '../../../lib/point-bounds';
-import { requireSupportedPCBCopper, type CopperLayer, type PCB } from '../../../lib/pcb';
+import { requireSupportedPCBCopper, type CopperLayer, type PCB } from '../../../lib/pcb/board';
 import {
   insidePolygon,
   overlapsBounds,
@@ -8,13 +8,13 @@ import {
   polygonEdges,
   segmentDistance,
   squaredDistance,
-} from '../../../lib/pcb-collision';
-import { intersectPolygons, polygonArea, type Polygon } from '../../../lib/pcb-polygons';
+} from '../../../lib/pcb/collision';
+import { intersectPolygons, polygonArea, type Polygon } from '../../../lib/pcb/polygons';
 import {
   preparePCBTrackAnchors,
   type CenteredPCBTrackAnchor,
-} from '../../../lib/pcb-track-anchors';
-import { segmentSelfPartialInductanceNh } from '../../../lib/pcb-partial-inductance';
+} from '../../../lib/pcb/routing/track-anchors';
+import { segmentSelfPartialInductanceNh } from '../../../lib/pcb/partial-inductance';
 import { copperBranchImpedance, copperResistivityOhmMm } from './copper-impedance';
 import { copperSheetZones, fineMeshLimits, prepareCopperSheets } from './copper-sheet';
 import { seriesPartialInductanceNh, type CopperInductanceSegment } from './path-inductance';

@@ -4,10 +4,10 @@ import {
   type BoardLine,
   type CopperLayer,
   type PCB,
-} from '../../../lib/pcb';
-import { padCopperLayers } from '../../../lib/pcb-connectivity';
-import { transformPCBGraphic } from '../../../lib/pcb-geometry';
-import { footprintPoint, padDrillPosition } from '../../../lib/pcb-layout';
+} from '../../../lib/pcb/board';
+import { padCopperLayers } from '../../../lib/pcb/connectivity';
+import { transformPCBGraphic } from '../../../lib/pcb/geometry';
+import { footprintPoint, padDrillPosition } from '../../../lib/pcb/layout';
 import {
   boardPolygons,
   circlePolygon,
@@ -19,7 +19,7 @@ import {
   subtractPolygons,
   worldZones,
   type Polygon,
-} from '../../../lib/pcb-polygons';
+} from '../../../lib/pcb/polygons';
 import { THERMAL_LIMITS, type ThermalConfig, type ThermalModel } from './thermal';
 
 type Geometry = Pick<

@@ -1,4 +1,4 @@
-import type { PCB } from '../lib/pcb';
+import type { PCB } from '../lib/pcb/board';
 import {
   MAX_PAD_PLACEMENT_RULES,
   validatePadPlacementRuleDocument,

@@ -75,7 +75,7 @@ test('production build verifies solvers concurrently and checks architecture aft
   await build.finish('prepare-default-examples.ts');
   await build.finish('prepare-thermal.mjs');
   await build.finish('prepare-pulsim.mjs');
-  await build.finish('build-pcb-geometry.mjs');
+  await build.finish('build-openpe-kernel.mjs');
   await build.finish('next');
   assert.equal(await result, 0);
   const order = build.events.filter((event) => event.startsWith('start'));
@@ -97,7 +97,7 @@ test('production build verifies solvers concurrently and checks architecture aft
       'prepare-default-examples.ts',
       'prepare-thermal.mjs',
       'prepare-pulsim.mjs',
-      'build-pcb-geometry.mjs',
+      'build-openpe-kernel.mjs',
     ].every((step) => build.events.indexOf(`finish ${step}`) < build.events.indexOf('start next')),
   );
   for (const { step, options } of build.launches) {
@@ -120,7 +120,7 @@ for (const failing of [
   'prepare-default-examples.ts',
   'prepare-thermal.mjs',
   'prepare-pulsim.mjs',
-  'build-pcb-geometry.mjs',
+  'build-openpe-kernel.mjs',
 ])
   test(`production build stops before the renderer when ${failing} fails`, async () => {
     const build = harness({ [failing]: 5 });
@@ -137,7 +137,7 @@ for (const failing of [
         'prepare-default-examples.ts',
       ])
         await build.finish(step);
-    if (failing === 'build-pcb-geometry.mjs') await build.finish(failing);
+    if (failing === 'build-openpe-kernel.mjs') await build.finish(failing);
     assert.equal(await result, 5);
     assert.ok(!build.events.includes('start next'));
     if (failing === 'build-format.mjs') {

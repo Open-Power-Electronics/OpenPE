@@ -1,7 +1,7 @@
 import { memo, type ReactElement } from 'react';
-import type { BoardLayer, CopperLayer, PCB } from '../../../lib/pcb';
-import { pcbGraphicPath } from '../../../lib/pcb-geometry';
-import { pcbViaLayerSections } from '../../../lib/pcb-padstack';
+import type { BoardLayer, CopperLayer, PCB } from '../../../lib/pcb/board';
+import { pcbGraphicPath } from '../../../lib/pcb/geometry';
+import { pcbViaLayerSections } from '../../../lib/pcb/padstack';
 import type { PowerIntegrityResult } from '../domain/dc';
 
 type Props = {

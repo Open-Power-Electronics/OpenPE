@@ -1,16 +1,16 @@
 import models from '../../../resources/power-models-lock.json';
 import profiles from './power-spice-profiles.json';
-import { partFields } from '../../../lib/library';
+import { partFields } from '../../../lib/library/catalog';
 import { passiveValue } from '../../../lib/passive-value';
-import { effectiveSimulationModelFields } from '../../../lib/simulation-model-source';
-import { primitiveInitialCondition } from '../../../lib/simulation-initial-conditions';
-import { simulationSourceExpression } from '../../../lib/simulation-source-parameters';
-import { simulationParameterValue } from '../../../lib/simulation-parameters';
+import { effectiveSimulationModelFields } from '../../../lib/simulation/model-source';
+import { primitiveInitialCondition } from '../../../lib/simulation/initial-conditions';
+import { simulationSourceExpression } from '../../../lib/simulation/source-parameters';
+import { simulationParameterValue } from '../../../lib/simulation/parameters';
 import { transientOutputStep, validateTransientTiming } from './spice-timing';
 import { checkPowerProfile, powerCircuit, type PowerDevice } from './power-circuit';
 import type { SpiceCircuit, SpiceDeck, SpiceTrace, TransientConfig } from './spice';
 
-type Profile = keyof typeof models.projects;
+type Profile = keyof typeof profiles;
 type Study = {
   title: string;
   voltage: number;
@@ -23,6 +23,60 @@ type Study = {
   assumptions: string[];
 };
 const studies: Record<Profile, Study> = {
+  'lm5116-buck': {
+    title: 'Synchronous Buck',
+    voltage: 24,
+    frequency: 200000,
+    stop: 0.0035,
+    step: 5e-8,
+    probes: [
+      ['Output', 'R902', '1', '2'],
+      ['Input', 'J1', '1', '2'],
+      ['SW', 'U1', '20', '14'],
+      ['High gate', 'Q1', '4', '1'],
+      ['Low gate', 'Q3', '4', '1'],
+      ['FB', 'U1', '8', '6'],
+    ],
+    assumptions: [
+      'Reduced load for the source fuse. Fixed 200 kHz PWM with UVLO, soft start and voltage feedback. No current limit or fuse trip prediction.',
+    ],
+  },
+  'adp1074-forward': {
+    title: 'Active-Clamp Forward',
+    voltage: 48,
+    frequency: 250000,
+    stop: 0.0035,
+    step: 5e-8,
+    probes: [
+      ['Output', 'R902', '1', '2'],
+      ['Input', 'J1', '1', '2'],
+      ['Primary', 'T1', '2', '4'],
+      ['Clamp', 'C10', '1', '2'],
+      ['NGATE', 'Q2', '4', '1'],
+      ['FB', 'U1', '17', '21'],
+    ],
+    assumptions: [
+      'Parallel primary, 5:1 effective ratio, 250 kHz PWM and approximate synchronous timing. No isolator dynamics or magnetic saturation.',
+    ],
+  },
+  'lt8710-sepic': {
+    title: 'Synchronous SEPIC',
+    voltage: 9,
+    frequency: 300000,
+    stop: 0.006,
+    step: 5e-8,
+    probes: [
+      ['Output', 'R902', '1', '2'],
+      ['Input', 'J1', '1', '2'],
+      ['Transfer', 'C1', '2', '1'],
+      ['BG', 'Q1', '4', '1'],
+      ['TG', 'Q2', '4', '1'],
+      ['FBX', 'U1', '1', '20'],
+    ],
+    assumptions: [
+      'Coupled 6.8 uH windings, fixed 300 kHz clock and 108.9 kOhm feedback trim. The 10 mOhm shunts use the drawing values.',
+    ],
+  },
   'pfc-boost-stm32': {
     title: 'Boost PFC',
     voltage: 311,
@@ -110,7 +164,7 @@ const studies: Record<Profile, Study> = {
   },
 };
 const byFile = new Map(
-  Object.entries(models.projects).map(([name, model]) => [model.file, name as Profile]),
+  (Object.keys(studies) as Profile[]).map((name) => [models.projects[name].file, name]),
 );
 
 export function powerProfile(d: SpiceCircuit) {
@@ -241,6 +295,10 @@ export function buildPowerSpice(d: SpiceCircuit, c: TransientConfig, key: Profil
     });
   }
   let uic = false;
+  if (key === 'adp1074-forward') {
+    // Set only the floating secondary common mode. Output probes remain differential.
+    lines.push('Riso ' + terminal('R902', '2') + ' 0 100meg');
+  }
   if (key === 'llc-converter') {
     // Define the DC common mode across the isolation capacitor without
     // connecting either HV terminal directly to the secondary return.
@@ -296,6 +354,8 @@ export function buildPowerSpice(d: SpiceCircuit, c: TransientConfig, key: Profil
         );
       } else if (/^D\d+$/.test(ref) && numbers.length === 2) {
         ports[1] = sense(numbers[1], numbers[0], 'diode');
+      } else if (key === 'lt8710-sepic' && ref === 'L1') {
+        ports[2] = sense('3', '4');
       } else if (ref === 'T1' || ref === 'T501' || ref === 'T502') {
         ports[0] = sense(numbers[0], numbers[ref === 'T1' ? 1 : 2]);
       }

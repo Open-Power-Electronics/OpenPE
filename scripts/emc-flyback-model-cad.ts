@@ -1,13 +1,14 @@
-import { box, caseFinish, place, round, vec } from './example-machining';
+import { box, caseFinish, place, round, vec } from './examples/shared/machining';
+import { flybackFinish } from './examples/shared/finishes';
 import type { Circuit } from '../lib/circuit';
 import {
   machineModelCadSolid,
   type MachiningCut,
   type MachiningPart,
-} from '../lib/model-cad-machining';
-import { modelCadBoardBounds, type ModelCAD } from '../lib/model-cad';
-import type { PCB } from '../lib/pcb';
-import { padDrillPosition } from '../lib/pcb-layout';
+} from '../lib/assembly/cad/machining';
+import { modelCadBoardBounds, type ModelCAD } from '../lib/assembly/cad/geometry';
+import type { PCB } from '../lib/pcb/board';
+import { padDrillPosition } from '../lib/pcb/layout';
 
 /** Fail generation if the example no longer matches the reference installation. */
 export function emcFlybackModelCad(
@@ -94,14 +95,15 @@ function channel(slots: typeof flybackSocketLayouts.openpe, thickness: number) {
   return tools;
 }
 
-function cover() {
+function cover(home: boolean) {
   const tools = pillars.map(([x, y]) => place(round(3.4, 5), x, y, 31.5));
   for (const [left, right, y] of [
     [19.5, 36.5, 11.5],
-    [19.5, 36.5, 16.5],
-    [64.5, 83.5, 25],
-    [64.5, 83.5, 30],
-    [64.5, 83.5, 35],
+    // The Home panel steps out towards L1 and spans the T1 core.
+    home ? [32.5, 49.5, 20] : [19.5, 36.5, 16.5],
+    home ? [52.5, 71.5, 32] : [64.5, 83.5, 25],
+    home ? [47.5, 76.5, 38] : [64.5, 83.5, 30],
+    home ? [52.5, 71.5, 44] : [64.5, 83.5, 35],
   ]) {
     tools.push(
       place(box(right - left, 3, 5), (left + right) / 2, y, 31.5),
@@ -147,10 +149,16 @@ export function flybackMachiningSteps(
     'Aluminium U-channel',
     place(box(112, 94, 33, 6), 53, 47, 13.5),
     'aluminium',
-    '#326897',
+    flybackFinish.body,
     channel(flybackSocketLayouts[layout], thickness),
   );
-  add('Transparent cover', place(box(112, 94, 3), 53, 47, 31.5), 'pmma', caseFinish.cover, cover());
+  add(
+    'Transparent cover',
+    place(box(112, 94, 3), 53, 47, 31.5),
+    'pmma',
+    flybackFinish.cover,
+    cover(layout === 'openpe'),
+  );
   // Match the source assembly's simplified heads. Q1's screw, insulating
   // washer and pad already belong to the separate Q1 package model.
   for (const [i, [x, y]] of [...mounts, ...pillars].entries()) {
@@ -163,7 +171,7 @@ export function flybackMachiningSteps(
       label + (pillar ? ' pillar' : ' stand-off'),
       place({ kind: 'hexagon', acrossFlatsMm: 5.5, heightMm: height }, x, y, height / 2),
       nylon ? 'plastic' : 'aluminium',
-      nylon ? caseFinish.trim : caseFinish.silver,
+      nylon ? flybackFinish.trim : flybackFinish.accent,
       [place(round(2.5, height + 2), x, y, height / 2)],
       footprintId,
     );
@@ -171,7 +179,7 @@ export function flybackMachiningSteps(
       label + ' countersunk head',
       place(round(6.2, 1.5, 3), x, y, -2.25),
       'aluminium',
-      caseFinish.silver,
+      flybackFinish.accent,
       [],
       footprintId,
     );
@@ -187,7 +195,7 @@ export function flybackMachiningSteps(
         (pillar ? 33 : 8 + thickness) + 0.9,
       ),
       nylon || pillar ? 'plastic' : 'aluminium',
-      caseFinish.silver,
+      flybackFinish.accent,
       [],
       footprintId,
     );
@@ -198,6 +206,6 @@ export function flybackMachiningSteps(
     [90, 25],
     [90, 69],
   ].entries())
-    add('Rubber foot ' + (i + 1), place(round(10, 3), x, y, -4.5), 'plastic', caseFinish.rubber);
+    add('Rubber foot ' + (i + 1), place(round(10, 3), x, y, -4.5), 'plastic', flybackFinish.rubber);
   return parts;
 }

@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { readFile, stat, unlink } from 'node:fs/promises';
-import { maxWorkspaceRecoveryBytes, restoreWorkspace } from './workspace-format.mjs';
+import { maxWorkspaceRecoveryBytes, restoreWorkspace } from './generated/workspace-format.mjs';
 import { atomicWrite } from './atomic-write.mjs';
 
 export const workspaceFilename = 'openpe-workspace-v2.json';

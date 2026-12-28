@@ -1,4 +1,4 @@
-import { symbolRoleColors } from './symbol-role';
+import { symbolRoleColors } from './schematic/symbol-role';
 import { openpeGreen } from './openpe-palette';
 import {
   defaultLeftButtonDrag,
@@ -17,7 +17,7 @@ import {
   gridSpacingOptions,
   type GridSpacing,
   type SchematicLayers,
-} from './schematic-layers';
+} from './schematic/layers';
 
 export const textSizePresets = {
   small: 13,

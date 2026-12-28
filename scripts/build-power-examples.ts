@@ -1,5 +1,3 @@
-import { routePanel } from './example-routing';
-import { nodes } from './power-drawings';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -10,25 +8,35 @@ import {
   projectFromNativeFiles,
   projectNativeFiles,
   setProjectComponentTags,
-} from '../lib/kicad-project';
-import { nativeIdentity } from '../lib/kicad-project-identity';
-import { withModelCad } from '../lib/model-cad';
+} from '../lib/kicad/project';
+import { nativeIdentity } from '../lib/kicad/project-identity';
+import { withModelCad } from '../lib/assembly/cad/geometry';
 import {
   alignBalanceOptions,
   spaceCellFuses,
   spaceSupplyInputs,
   spaceThermistorInputs,
-} from './battery-balancer-sheets';
-import { powerEnclosure } from './power-enclosures';
-import { assignLLCDriver, fitLLCProtection, llcPinPartitions } from './llc-converter-driver';
-import { publishPowerGuides } from './power-project-guides';
-import { preparePowerDesign } from './power-overviews';
-import { prepareLLCBoard } from './llc-converter-layout';
-import { llcPackages } from './llc-converter-packages';
-import { llc, llcSymbolLibrary, prepareLLCSheets, rectifier } from './llc-converter-sheets';
-import { writeHomeExampleNativeFiles } from './example-native-files';
-import { publishNotices } from './power-example-notices';
-import { child, children, parseSExpr, quote, val } from '../lib/sexpr';
+} from './examples/power/battery-balancer-sheets';
+import { powerEnclosure } from './examples/power/enclosures';
+import {
+  assignLLCDriver,
+  fitLLCProtection,
+  llcPinPartitions,
+} from './examples/llc-converter/driver';
+import { publishPowerGuides } from './examples/power/project-guides';
+import { preparePowerDesign } from './examples/power/overviews';
+import { prepareLLCBoard } from './examples/llc-converter/layout';
+import { llcPackages } from './examples/llc-converter/packages';
+import {
+  llc,
+  llcSymbolLibrary,
+  prepareLLCSheets,
+  rectifier,
+} from './examples/llc-converter/sheets';
+import { writeHomeExampleNativeFiles } from './examples/shared/native-files';
+import { variantSymbols } from './examples/shared/local-libraries';
+import { publishNotices } from './examples/power/notices';
+import { child, children, parseSExpr, quote, val } from '../lib/kicad/sexpr';
 import {
   customPackage,
   exampleKiCad,
@@ -36,10 +44,9 @@ import {
   print,
   ref,
   uuid,
-} from './example-kicad';
-import { manifests, PowerModelCatalog, readPinned } from './power-example-models';
+} from './examples/shared/kicad';
+import { manifests, PowerModelCatalog, readPinned } from './examples/power/models';
 import {
-  adaptLoad,
   adaptMount,
   fitDatamateContacts,
   balancerLibrary,
@@ -48,17 +55,15 @@ import {
   prepareSheet,
   preserveVariants,
   projectLibrary,
-  restoreLoadUnits,
   stableUpgrade,
   titleBlock,
-} from './power-example-design';
+} from './examples/power/design';
 
 const catalog = new PowerModelCatalog();
 for (const manifest of manifests) {
   const { id: stem, source } = manifest;
   const { title } = homeExampleCatalog.find((e) => e.id === stem)!;
-  const load = stem === 'dc-electronic-load',
-    converter = stem === llc,
+  const converter = stem === llc,
     bms = stem === 'battery-balancer';
   const base = path.basename(source);
   const entry = stem + '.kicad_pro',
@@ -97,21 +102,18 @@ for (const manifest of manifests) {
   const read = (suffix: string) => pinned.get(source + '.kicad_' + suffix)!.toString();
   const upgrade = async (kind: 'sch' | 'pcb', name = base + '.kicad_' + kind) => {
     const text = name === rectifier ? pinned.get('kicad/' + rectifier)!.toString() : read(kind);
-    if (!load && !converter) return parseSExpr(text);
+    if (!converter) return parseSExpr(text);
     const dir = path.join(scratch, 'upgrade');
     await mkdir(dir, { recursive: true });
     const file = path.join(dir, name);
     await writeFile(file, text);
     await writeFile(path.join(dir, base + '.kicad_pro'), read('pro'));
-    if (converter && name !== rectifier)
+    if (name !== rectifier)
       await writeFile(path.join(dir, rectifier), pinned.get('kicad/' + rectifier)!);
     cli(kind, 'upgrade', '--force', file);
-    return parseSExpr(
-      stableUpgrade(text, await readFile(file, 'utf8'), converter ? name : kind, stem),
-    );
+    return parseSExpr(stableUpgrade(text, await readFile(file, 'utf8'), name, stem));
   };
   const root = await upgrade('sch');
-  if (load) restoreLoadUnits(root, read('sch'));
   const auxiliary = converter ? await upgrade('sch', rectifier) : undefined;
   if (auxiliary) prepareLLCSheets(root, auxiliary);
   prepareSheet(root, stem, title, true);
@@ -162,7 +164,6 @@ for (const manifest of manifests) {
   const pcb = await upgrade('pcb');
   if (bms) balancerPackages(pcb);
   titleBlock(pcb, title);
-  if (load) adaptLoad(pcb, root);
   if (converter) {
     prepareLLCBoard(pcb);
     assignLLCDriver(root, pcb);
@@ -181,35 +182,33 @@ for (const manifest of manifests) {
     llcSymbolLibrary([root, auxiliary], data);
     data.set(rectifier, print(auxiliary));
   } else if (!bms) preserveVariants(stem, root, pcb, data);
-  if (load) routePanel(stem, nodes(root));
   data.set(schematic, print(root));
   catalog.include(stem, pcb, data);
   if (process.argv.includes('--prepare-models')) continue;
-  const sourcing = load ? null : preparePowerDesign(stem, title, data, pcb);
+  const sourcing = preparePowerDesign(stem, title, data, pcb);
+  if (!converter && !bms) variantSymbols(stem, data);
   data.set(board, print(pcb));
   await configure(data, board);
   await stage(data);
-  if (load || bms || converter) {
-    cli(
-      'pcb',
-      'drc',
-      '--refill-zones',
-      '--save-board',
-      '--format',
-      'json',
-      '-o',
-      'refill.json',
-      board,
-    );
-    const filled = parseSExpr(await readFile(path.join(scratch, board), 'utf8'));
-    for (const zone of children(pcb, 'zone')) {
-      const updated = children(filled, 'zone').find((n) => uuid(n) === uuid(zone));
-      assert.ok(updated);
-      for (const fill of children(zone, 'filled_polygon')) zone.splice(zone.indexOf(fill), 1);
-      zone.push(...children(updated, 'filled_polygon'));
-    }
-    data.set(board, print(pcb));
+  cli(
+    'pcb',
+    'drc',
+    '--refill-zones',
+    '--save-board',
+    '--format',
+    'json',
+    '-o',
+    'refill.json',
+    board,
+  );
+  const filled = parseSExpr(await readFile(path.join(scratch, board), 'utf8'));
+  for (const zone of children(pcb, 'zone')) {
+    const updated = children(filled, 'zone').find((n) => uuid(n) === uuid(zone));
+    assert.ok(updated);
+    for (const fill of children(zone, 'filled_polygon')) zone.splice(zone.indexOf(fill), 1);
+    zone.push(...children(updated, 'filled_polygon'));
   }
+  data.set(board, print(pcb));
   const native = () => ({ entry, files: [...data].map(([name, source]) => ({ name, source })) });
   const project = projectFromNativeFiles(native());
   const byRef = new Map(children(pcb, 'footprint').map((fp) => [ref(fp), uuid(fp)]));
@@ -279,12 +278,12 @@ for (const manifest of manifests) {
       'issues',
     );
   }
-  const finished = withModelCad(tagged, powerEnclosure(tagged, stem, title, byRef, stable));
+  const finished = withModelCad(tagged, powerEnclosure(tagged, stem, byRef, stable));
   assert.equal(finished.name, title);
   const nativeFiles = projectNativeFiles(finished);
   projectFromNativeFiles(nativeFiles);
   await writeHomeExampleNativeFiles(finished, stem);
-  if (sourcing) await publishPowerGuides(stem, sourcing);
+  await publishPowerGuides(stem, sourcing);
   await publishNotices(manifest, title, pinned, assets);
   console.log('Generated examples/' + stem);
 }
