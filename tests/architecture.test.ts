@@ -1,5 +1,6 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -29,7 +30,8 @@ async function fixture(t: TestContext, files: Record<string, string>) {
     await mkdir(path.dirname(filename), { recursive: true });
     await writeFile(filename, source);
   }
-  return checkArchitecture(directory);
+  const caseSensitive = !existsSync(path.join(directory, 'TSCONFIG.JSON'));
+  return { ...(await checkArchitecture(directory)), caseSensitive };
 }
 
 test('architecture parser distinguishes executable dependencies, erased types and ordinary strings', () => {
@@ -171,7 +173,8 @@ test('inline renderer entries resolve from the project root and reject Node depe
     result.issues.map(({ file, line, code }) => [file, line, code]),
     [
       ['scripts/ui/check.mjs', 3, 'unresolved'],
-      ['scripts/ui/check.mjs', 4, 'path-case'],
+      // TypeScript can resolve the misspelled alias only on a case-insensitive volume.
+      ['scripts/ui/check.mjs', 4, result.caseSensitive ? 'unresolved' : 'path-case'],
       ['scripts/ui/check.mjs', 12, 'syntax'],
       ['scripts/ui/support/example.jsx', 1, 'fixture-runtime'],
       ['tests/fixtures/input.ts', 1, 'fixture-runtime'],
