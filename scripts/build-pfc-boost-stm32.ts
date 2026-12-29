@@ -10,6 +10,7 @@ import { child, children, copySExpr, parseSExpr, quote, type SExpr, val } from '
 import manifest from '../resources/example-catalog/sources/pfc-boost-stm32/manifest.json';
 import { pfcEnclosure } from './examples/pfc-boost-stm32/model-cad';
 import { withModelCad } from '../lib/assembly/cad/geometry';
+import { homeExamples } from '../lib/home-examples';
 import { projectNativeFiles } from '../lib/project/model';
 import { runModelCadStep } from '../server/model-cad-kernel.mjs';
 import { addPfcController, controllerPinout } from './examples/pfc-boost-stm32/controller';
@@ -38,13 +39,14 @@ import {
 } from './examples/pfc-boost-stm32/layout';
 import { makePfcFit } from './examples/pfc-boost-stm32/package-models';
 
-const stem = 'pfc-boost-stm32';
-const source = 'resources/example-catalog/sources/' + stem;
+const projectId = 'pfc-boost-stm32';
+const { file: stem, title: projectTitle } = homeExamples.find((entry) => entry.id === projectId)!;
+const source = 'resources/example-catalog/sources/' + projectId;
 const target = 'examples/' + stem;
 const scratch = path.resolve('test-results', stem, 'build');
-const licenses = 'public/licenses/' + stem;
+const licenses = 'public/licenses/' + projectId;
 const entry = stem + '.kicad_pro';
-const stable = (key: string) => nativeIdentity(stem + ':' + key);
+const stable = (key: string) => nativeIdentity(projectId + ':' + key);
 const pinned = new Map<string, Buffer>();
 for (const [file, hash] of Object.entries(manifest.files)) {
   const bytes = await readFile(path.join(source, file));
@@ -406,7 +408,9 @@ function title(n: SExpr, name: string) {
     [
       'comment',
       '1',
-      quote('Modified from gabrielfbdiniz/PFC-Boost-STM32 | CERN-OHL-S-2.0 | See NOTICE.txt'),
+      quote(
+        'Modified from gabrielfbdiniz/PFC-Boost-STM32 | CERN-OHL-S-2.0 | See LICENSES/NOTICE.txt',
+      ),
     ],
   ]);
 }
@@ -556,19 +560,19 @@ data.set(
       ['type', quote('KiCad')],
       ['uri', quote('${KIPRJMOD}/footprints/' + stem + '.pretty')],
       ['options', '""'],
-      ['descr', quote('Boost PFC')],
+      ['descr', quote(projectTitle)],
     ],
   ]),
 );
 const settings = JSON.parse(hardware('power-supply.kicad_pro'));
 settings.meta.filename = entry;
-settings.text_variables = { ...settings.text_variables, OPENPE_PROJECT_NAME: 'Boost PFC' };
+settings.text_variables = { ...settings.text_variables, OPENPE_PROJECT_NAME: projectTitle };
 settings.schematic.top_level_sheets[0].filename = stem + '.kicad_sch';
 settings.schematic.top_level_sheets[0].name = stem;
 data.set(entry, JSON.stringify(settings, null, 2) + '\n');
 const board = stem + '.kicad_pcb';
-const sourcing = preparePowerDesign(stem, 'Boost PFC', data, pcb);
-assets.set('A1-PINOUT.csv', controllerPinout(pcb));
+const sourcing = preparePowerDesign(stem, projectTitle, data, pcb);
+assets.set('docs/A1-PINOUT.csv', controllerPinout(pcb));
 data.set(board, print(pcb));
 await mkdir(scratch, { recursive: true });
 const { cli, stage, partitions, configure } = exampleKiCad(scratch);
@@ -645,13 +649,15 @@ for (const name of ['erc', 'drc']) {
   }
 }
 for (const name of ['CERN-OHL-S-2.0.txt', 'GPL-3.0-only.txt', 'NOTICE.txt'])
-  assets.set(name, await readFile(path.join(licenses, name)));
+  assets.set('LICENSES/' + name, await readFile(path.join(licenses, name)));
 for (const name of ['pfc-module-step.ts', 'example-step-style.ts'])
   assets.set('sources/' + name, await readFile('scripts/' + name));
-assets.set('LICENSE.txt', assets.get('CERN-OHL-S-2.0.txt')!);
-assets.set('UPSTREAM-LICENSE.txt', pinned.get('LICENSE')!);
-assets.set('KICAD-LIBRARIES.txt', await readFile('public/licenses/kicad-libraries.txt'));
-assets.set('KICAD-CREDITS.txt', await readFile('resources/example-catalog/footprints/CREDITS.md'));
+assets.set('LICENSES/UPSTREAM-LICENSE.txt', pinned.get('LICENSE')!);
+assets.set('LICENSES/KICAD-LIBRARIES.txt', await readFile('public/licenses/kicad-libraries.txt'));
+assets.set(
+  'LICENSES/KICAD-CREDITS.txt',
+  await readFile('resources/example-catalog/footprints/CREDITS.md'),
+);
 const controllerModel = await pfcModuleStep(runModelCadStep);
 assert.equal(createHash('sha256').update(controllerModel).digest('hex'), moduleHash);
 await writeExampleFile(
@@ -659,7 +665,7 @@ await writeExampleFile(
   controllerModel,
 );
 const finished = withModelCad(tagged, pfcEnclosure(tagged, stable));
-finished.name = 'Boost PFC';
+finished.name = projectTitle;
 finished.nativeFiles = projectNativeFiles(finished);
 const fits = new Map<string, string>();
 for (const name of pfcModels) {
@@ -673,8 +679,8 @@ await writeExampleFile(
   'resources/example-catalog/pfc-boost-stm32-assets.json',
   JSON.stringify(portableModelCatalog(pcb, data, fits), null, 2) + '\n',
 );
-await writeHomeExampleNativeFiles(finished, stem);
-await publishPowerGuides(stem, sourcing);
+await writeHomeExampleNativeFiles(finished, projectId);
+await publishPowerGuides(finished, stem, sourcing);
 for (const [name, bytes] of assets) {
   await mkdir(path.dirname(path.join(target, name)), { recursive: true });
   await writeExampleFile(path.join(target, name), bytes);

@@ -20,14 +20,14 @@ RANS",sha256:"c8d6730cb669b577e013acd14653ef2be12035e778b3b4449e384c93bab8636f",
 controllerModelSources=[lm2596SourceModel,...referenceModels],lm2596AdjustableDerivedModel={id:"openpe-lm2596-adj",library:"OpenPE:lm2596-adj-derived",subcircuit:"\
 OPENPE_DERIVED_LM2596_ADJ_TRANS",sourceModelId:lm2596SourceModel.id,sourceSha256:lm2596SourceModel.modelSha256,sourceSubcircuit:lm2596SourceModel.subcircuit,referenceVoltage:1.235,
 description:"OpenPE-derived adjustable model based on the official TI LM2596 5 V model; internal feedback divider removed. Not a TI-issued ADJ model."};var power_models_lock_default={projects:{"emc-flyback":{id:"openpe-emc",sha256:"65a1a7c660913611c30cf2e4c65d12563e04e21d38f1ee5c5742021635ca4063",file:"models/O\
-penPE_EMC.lib"},"pfc-boost-stm32":{id:"openpe-pfc",sha256:"876206ea5993d24dc9843d0e430ed46c05aa2e046e7b4d2c8406cfadcab7730c",file:"models/OpenPE_PFC.lib"},"usb-\
-c-buck-boost":{id:"openpe-usb",sha256:"4a4a211afac9ef051b72b3081477d276f2fb7beb85983a7e024afad5b5d71868",file:"models/OpenPE_USB.lib"},"bldc-inverter":{id:"open\
-pe-bldc",sha256:"d54cd05aee1d27e9c17c874be296d636a3127c390d6e9cc35174650544d78c18",file:"models/OpenPE_BLDC.lib"},"battery-balancer":{id:"openpe-bms",sha256:"ca\
-6dba9aa1c9a739da8816fc49fcaf5d942d80b3fc04b5e7b1721c12df6f897a",file:"models/OpenPE_BMS.lib"},"llc-converter":{id:"openpe-llc",sha256:"85902e71e0039f904194b6d17\
-2e976a92705d1d9c8551397fecf93ea03f463b9",file:"models/OpenPE_LLC.lib"},"lm5116-buck":{id:"openpe-buck",sha256:"ce51e77cd3f8aebbbcc52e8fd4535050f08c40abfcc0dbb66\
-5a8bf35d9a0f5f0",file:"models/OpenPE_BUCK.lib"},"adp1074-forward":{id:"openpe-acf",sha256:"5e3d145f7e627546e3c36d86fb46f045e627446b05a3bbe46967976527a76f88",file:"\
-models/OpenPE_ACF.lib"},"lt8710-sepic":{id:"openpe-sepic",sha256:"f9d502a3002c39ac41b43ead10dbbff509cf0ea41185ba3de576ad7890e565a8",file:"models/OpenPE_SEPIC.li\
-b"}}};var simulationModelDefinitions=[...[lm2596SourceModel].map(model=>({id:model.id,sha256:model.modelSha256,file:`models/${model.id.toUpperCase()}.lib`})),...referenceModels.
+penPE_EMC.lib"},"boost-pfc":{id:"openpe-pfc",sha256:"876206ea5993d24dc9843d0e430ed46c05aa2e046e7b4d2c8406cfadcab7730c",file:"models/OpenPE_PFC.lib"},"usb-c-buck\
+-boost":{id:"openpe-usb",sha256:"4a4a211afac9ef051b72b3081477d276f2fb7beb85983a7e024afad5b5d71868",file:"models/OpenPE_USB.lib"},"bldc-inverter":{id:"openpe-bld\
+c",sha256:"d54cd05aee1d27e9c17c874be296d636a3127c390d6e9cc35174650544d78c18",file:"models/OpenPE_BLDC.lib"},"battery-balancer":{id:"openpe-bms",sha256:"ca6dba9a\
+a1c9a739da8816fc49fcaf5d942d80b3fc04b5e7b1721c12df6f897a",file:"models/OpenPE_BMS.lib"},"llc-converter":{id:"openpe-llc",sha256:"85902e71e0039f904194b6d172e976a\
+92705d1d9c8551397fecf93ea03f463b9",file:"models/OpenPE_LLC.lib"},"synchronous-buck":{id:"openpe-buck",sha256:"ce51e77cd3f8aebbbcc52e8fd4535050f08c40abfcc0dbb665\
+a8bf35d9a0f5f0",file:"models/OpenPE_BUCK.lib"},"active-clamp-forward":{id:"openpe-acf",sha256:"5e3d145f7e627546e3c36d86fb46f045e627446b05a3bbe46967976527a76f88",
+file:"models/OpenPE_ACF.lib"},"synchronous-sepic":{id:"openpe-sepic",sha256:"f9d502a3002c39ac41b43ead10dbbff509cf0ea41185ba3de576ad7890e565a8",file:"models/Open\
+PE_SEPIC.lib"}}};var simulationModelDefinitions=[...[lm2596SourceModel].map(model=>({id:model.id,sha256:model.modelSha256,file:`models/${model.id.toUpperCase()}.lib`})),...referenceModels.
 map(model=>({id:model.id,sha256:model.modelSha256,file:`models/${model.id.replace(/^reference-/,"").toUpperCase()}.lib`})),...Object.values(power_models_lock_default.
 projects)],definitionsByFile=new Map,caseInsensitiveFiles=new Set;for(let definition of simulationModelDefinitions){if(!/^models\/[A-Za-z0-9][A-Za-z0-9_.-]*\.lib$/.
 test(definition.file)||caseInsensitiveFiles.has(definition.file.toLowerCase()))throw new Error("Simulation component filenames must be safe and unique.");caseInsensitiveFiles.

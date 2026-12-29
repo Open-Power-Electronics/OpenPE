@@ -27,14 +27,14 @@ const common = await library('devices');
 const control = await controlSource();
 for (const [stem, name] of Object.entries({
   'emc-flyback': 'emc',
-  'pfc-boost-stm32': 'pfc',
+  'boost-pfc': 'pfc',
   'usb-c-buck-boost': 'usb',
   'bldc-inverter': 'bldc',
   'battery-balancer': 'bms',
   'llc-converter': 'llc',
-  'lm5116-buck': 'buck',
-  'adp1074-forward': 'acf',
-  'lt8710-sepic': 'sepic',
+  'synchronous-buck': 'buck',
+  'active-clamp-forward': 'acf',
+  'synchronous-sepic': 'sepic',
 })) {
   // Keep the entire upstream control library byte-for-byte, including its notices.
   const content = Buffer.concat([

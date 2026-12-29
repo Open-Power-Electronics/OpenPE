@@ -146,7 +146,7 @@ function acceptance(name: string, deck: SpiceDeck, boost: boolean) {
       between('primary', window('primaryA', 'I(T1)', 0.008), 2, 7, 'max');
       break;
     }
-    case 'pfc-boost-stm32': {
+    case 'boost-pfc': {
       output('V(DC bus)', 365, 395);
       const controller = window('controllerInputV', 'V(Controller input)', 0.001);
       const logic = window('logicSupplyV', 'V(Logic supply)', 0.001);
@@ -244,11 +244,11 @@ function acceptance(name: string, deck: SpiceDeck, boost: boolean) {
       between('rectified current', window('outputInductorA', 'I(L2)', 0.0008), 4.4, 5.7);
       break;
     }
-    case 'lm5116-buck':
-    case 'adp1074-forward':
-    case 'lt8710-sepic': {
-      const target = name === 'adp1074-forward' ? 5 : 12;
-      const start = name === 'lt8710-sepic' ? 0.004 : 0.002;
+    case 'synchronous-buck':
+    case 'active-clamp-forward':
+    case 'synchronous-sepic': {
+      const target = name === 'active-clamp-forward' ? 5 : 12;
+      const start = name === 'synchronous-sepic' ? 0.004 : 0.002;
       const end = start + 0.0005;
       const output = 'V(Output)';
       const startup = window('startupV', output, 0, start);
@@ -268,11 +268,13 @@ function acceptance(name: string, deck: SpiceDeck, boost: boolean) {
       );
       const final = window('finalV', output, stop * 0.8);
       const pulse = window('stepA', 'I(I1)', start + 0.00002, end);
-      const amps = name === 'adp1074-forward' ? 0.5 : name === 'lt8710-sepic' ? 0.25 : 0.2;
+      const amps =
+        name === 'active-clamp-forward' ? 0.5 : name === 'synchronous-sepic' ? 0.25 : 0.2;
       between('load step', pulse, amps * 0.99, amps * 1.01);
       between('final output', final, target * 0.9, target * 1.1);
       between('step released', window('releaseA', 'I(I1)', stop * 0.9), -1e-6, 1e-6);
-      const signal = name === 'lm5116-buck' ? 'SW' : name === 'adp1074-forward' ? 'NGATE' : 'BG';
+      const signal =
+        name === 'synchronous-buck' ? 'SW' : name === 'active-clamp-forward' ? 'NGATE' : 'BG';
       const drive = window('switchV', 'V(' + signal + ')', stop * 0.9);
       checks.push(() => assert.ok(drive.max - drive.min > 3, 'switching activity'));
       break;

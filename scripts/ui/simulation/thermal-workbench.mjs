@@ -216,7 +216,7 @@ function expectImportedParasiticsSheet(before, parent, after, branches, title) {
     parent.parts.map(({ raw, ...part }) => part),
     before.parts.map(({ raw, ...part }) => part),
   );
-  assert.ok(schematicSheetBlocks(parent).some(({ name, file }) => name === title && file === 'copper-rl.kicad_sch'));
+  assert.ok(schematicSheetBlocks(parent).some(({ name, file }) => name === title && file === 'sheets/copper-rl.kicad_sch'));
   const added = after.parts;
   assert.equal(added.length, branches.length * 2);
   assert.ok(added.every(({ raw }) => val(child(raw, 'on_board')) === 'no'));
@@ -514,9 +514,9 @@ async function checkParasiticsImport(page) {
 
   await mode('Source').click();
   await sourceNavigation.waitFor();
-  assert.deepEqual((await sourceNames()).sort(), [...baselineNames, 'copper-rl.kicad_sch'].sort());
+  assert.deepEqual((await sourceNames()).sort(), [...baselineNames, 'sheets/copper-rl.kicad_sch'].sort());
   const parent = parseCircuit(await readNative(originalSheetName));
-  const sheet = parseCircuit(await readNative('copper-rl.kicad_sch'));
+  const sheet = parseCircuit(await readNative('sheets/copper-rl.kicad_sch'));
   const nativeLabel = (name) => new RegExp('^' + RegExp.escape(name) + '$');
   const endpointLabels = new Map([
     ...extraction.nodes.flatMap(({ id, pad }) =>
@@ -1187,11 +1187,11 @@ async function runChecks() {
     const updatedFiles = await readNativeFiles(page);
     assert.deepEqual(
       updatedFiles.files.map(({ name }) => name).sort(),
-      [...originalFiles.files.map(({ name }) => name), 'copper-rl.kicad_sch'].sort(),
+      [...originalFiles.files.map(({ name }) => name), 'sheets/copper-rl.kicad_sch'].sort(),
     );
     const originalSheet = originalFiles.files.find(({ name }) => name.endsWith('.kicad_sch'));
     const updatedSheet = updatedFiles.files.find(({ name }) => name === originalSheet.name);
-    const childSheet = parseCircuit(updatedFiles.files.find(({ name }) => name === 'copper-rl.kicad_sch').source);
+    const childSheet = parseCircuit(updatedFiles.files.find(({ name }) => name === 'sheets/copper-rl.kicad_sch').source);
     assertTaggedSheetImport(originalFiles, updatedFiles, childSheet.parts);
     expectImportedParasiticsSheet(
       parseCircuit(originalSheet.source),

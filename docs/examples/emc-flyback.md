@@ -1,6 +1,6 @@
 # EMC Flyback
 
-[All examples](README.md#catalog) · [Project](../../examples/emc-flyback/emc-flyback.kicad_pro) · [Schematic](../../examples/emc-flyback/emc-flyback.kicad_sch) · [Layout](../../examples/emc-flyback/emc-flyback.kicad_pcb) · [Assembly](../../examples/emc-flyback/emc-flyback.FCStd) · [SPICE](../../examples/emc-flyback/SPICE.md) · [Parts](../../examples/emc-flyback/SOURCING.md)
+[All examples](README.md#catalog) · [Project](../../examples/emc-flyback/emc-flyback.kicad_pro) · [Schematic](../../examples/emc-flyback/emc-flyback.kicad_sch) · [Layout](../../examples/emc-flyback/emc-flyback.kicad_pcb) · [Assembly](../../examples/emc-flyback/emc-flyback.FCStd) · [SPICE](../../examples/emc-flyback/docs/README.md#transient-simulation) · [Parts](../../examples/emc-flyback/docs/README.md#component-selection)
 
 Trace the primary and secondary current paths of a UC3845B flyback, compare the clamp and gate-drive routes, then inspect the enclosure around the connectors.
 
@@ -65,8 +65,8 @@ The graphite finish changes the display color only. The channel keeps the
 reference bends, open ends and mounting geometry.
 The cover is unprinted. The side slots align with J1 VIN+, J2 VIN−,
 J3 VOUT+, J4 SGND and J5 chassis.
-See the [project license](../../examples/emc-flyback/LICENSE.txt) and
-[modification notice](../../examples/emc-flyback/NOTICE.txt). The two original
+See the [project license](../../examples/emc-flyback/LICENSES/LICENSE.txt) and
+[modification notice](../../examples/emc-flyback/LICENSES/NOTICE.txt). The two original
 MECH footprints remain only in the pinned source archive. The
 [workshop drawing](https://github.com/ChengminLi/AI-PCB-layout/blob/e1b9a64ac9ac306647fa30094932fb792d17e373/examples/emc-flyback-demo/outputs/case/EMC_flyback_case_revD_drawing.pdf)
 and assembly STEP files retain Rev D filenames. Their Q1 hole C at
@@ -237,7 +237,7 @@ The [board-only thermal analysis](../plugins/layout-thermal.md) excludes this ge
 
 ## Behavioural model
 
-EMC Flyback uses the board and schematic from the pinned `AI-PCB-layout` project. The [EMC compiler](../../plugins/spice-simulation/domain/spice-emc-flyback.ts) checks the circuit against the reviewed closed-loop testbench. The project uses [OpenPE_EMC.lib](../../examples/emc-flyback/models/OpenPE_EMC.lib) for all 11 externally modelled components. The file begins with the byte-for-byte [upstream control library](../../resources/example-catalog/sources/emc-flyback/simulation/EMC_flyback_control.lib). The [EMC bench source](../../resources/example-catalog/simulation/benches/emc.lib) adds the fitted power devices and the OpenPE bias regulator and indicators. The [project notice](../../examples/emc-flyback/NOTICE.txt) identifies the CC BY 4.0 and Apache-2.0 sections.
+EMC Flyback uses the board and schematic from the pinned `AI-PCB-layout` project. The [EMC compiler](../../plugins/spice-simulation/domain/spice-emc-flyback.ts) checks the circuit against the reviewed closed-loop testbench. The project uses [OpenPE_EMC.lib](../../examples/emc-flyback/models/OpenPE_EMC.lib) for all 11 externally modelled components. The file begins with the byte-for-byte [upstream control library](../../resources/example-catalog/sources/emc-flyback/simulation/EMC_flyback_control.lib). The [EMC bench source](../../resources/example-catalog/simulation/benches/emc.lib) adds the fitted power devices and the OpenPE bias regulator and indicators. The [project notice](../../examples/emc-flyback/LICENSES/NOTICE.txt) identifies the CC BY 4.0 and Apache-2.0 sections.
 
 The model selector exposes UC3845B, TL431B, LTV817, EMC_IRF520N, EMC_ES2D, EMC_SS510C, EMC_RED, EMC_GREEN and EMC_BIAS. LEDIR stays local to the optocoupler.
 
@@ -304,7 +304,7 @@ The testbench declares VBUS, PGND, VOUT, SGND and CHASSIS with official `PWR_FLA
 Passive R/C/L Values contain only their nominal value and unit, such as L2 = `10uH` and C4 = `100u`. The original current/voltage/power ratings, dielectric, package and series text are retained in ordinary `Specifications` fields on schematic instances and PCB footprints. Pinned originals and reference notes retain their source text. Simulation signatures use the cleaned native Values.
 
 The frames keep references and values beside their symbols. The
-[component list](../../examples/emc-flyback/SOURCING.md) documents the selected
+[component list](../../examples/emc-flyback/docs/README.md#component-selection) documents the selected
 parts and pin conventions. Eighteen [local footprint variants](../../resources/example-catalog/emc-flyback-packages.json)
 carry the installed geometry and model placements. Their silkscreen clears
 pads and adjacent outlines. The routed copper at the pads is unchanged.

@@ -101,7 +101,7 @@ test('docs-only and empty selections cannot turn into an unfiltered test run', (
     ['plugins/spice-simulation/manifest.json'],
     ['plugins/pe-layout-skill/resources/SKILL.md'],
     ['plugins/pe-layout-skill/resources/references/devices.md'],
-    ['examples/emc-flyback/SPICE.md'],
+    ['examples/emc-flyback/docs/README.md'],
     ['examples/demo/guide.md'],
     ['README.md', 'lib/a.ts'],
   ])

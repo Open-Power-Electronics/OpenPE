@@ -70,31 +70,31 @@ ferences.");if(validateDraftReferences(message.text,message.references),validate
 "Only user messages can have file attachments.");validateAgentFiles(message.files)}}if(typeof state.activeSessionId!="string"||!ids.has(state.activeSessionId))throw new Error(
 "The active conversation is missing from the saved sessions.");if(sessions.find(session=>session.id===state.activeSessionId)?.archived)throw new Error("The acti\
 ve conversation cannot be archived.");return{sessions,activeSessionId:state.activeSessionId}}var home_manifest_default={sourceRoots:{examples:"examples"},examples:[{id:"emc-flyback-demo",file:"emc-flyback",title:"EMC Flyback",description:"UC3845B \xB7 Isol\
-ated DC/DC",topology:"Flyback",package:"SOIC-8",directory:"emc-flyback",root:"examples",bench:!0,shortcut:!0},{id:"pfc-boost-stm32",file:"pfc-boost-stm32",title:"\
-Boost PFC",description:"STM32 \xB7 AC input stage",topology:"Boost PFC",package:"2 \xD7 1\xD720",directory:"pfc-boost-stm32",root:"examples",bench:!0,shortcut:!0},
-{id:"usb-c-buck-boost",file:"usb-c-buck-boost",title:"USB-C Buck-Boost",description:"LM5176 \xB7 Four-switch supply",topology:"Buck-Boost",package:"HTSSOP-28",directory:"\
+ated DC/DC",topology:"Flyback",package:"SOIC-8",directory:"emc-flyback",root:"examples",bench:!0,shortcut:!0},{id:"pfc-boost-stm32",file:"boost-pfc",title:"Boos\
+t PFC",description:"STM32F103 \xB7 AC input stage",topology:"Boost PFC",package:"2 \xD7 1\xD720",directory:"boost-pfc",root:"examples",bench:!0,shortcut:!0},{id:"\
+usb-c-buck-boost",file:"usb-c-buck-boost",title:"USB-C Buck-Boost",description:"LM5176 \xB7 Four-switch supply",topology:"Buck-Boost",package:"HTSSOP-28",directory:"\
 usb-c-buck-boost",root:"examples",bench:!0},{id:"bldc-inverter",file:"bldc-inverter",title:"BLDC Inverter",description:"STM32G431 \xB7 Three-phase drive",topology:"\
 Three-phase inverter",package:"LQFP-32",directory:"bldc-inverter",root:"examples",bench:!0},{id:"battery-balancer",file:"battery-balancer",title:"Battery Balanc\
 er",description:"BQ79616-Q1 \xB7 16-cell monitor",topology:"Cell balancing",package:"HTQFP-64",directory:"battery-balancer",root:"examples",bench:!0},{id:"llc-c\
 onverter",file:"llc-converter",title:"LLC Converter",description:"UCC25600 \xB7 Resonant DC/DC",topology:"LLC resonant converter",package:"SOIC-8",directory:"ll\
-c-converter",root:"examples",bench:!0},{id:"lm5116-buck",file:"lm5116-buck",title:"Synchronous Buck",description:"LM5116 \xB7 24 V to 12 V",topology:"Buck",package:"\
-HTSSOP-20",directory:"lm5116-buck",root:"examples",bench:!0},{id:"adp1074-forward",file:"adp1074-forward",title:"Active-Clamp Forward",description:"ADP1074 \xB7 Is\
-olated DC/DC",topology:"Forward",package:"LGA-24",directory:"adp1074-forward",root:"examples",bench:!0},{id:"lt8710-sepic",file:"lt8710-sepic",title:"Synchronou\
-s SEPIC",description:"LT8710 \xB7 Coupled inductor",topology:"SEPIC",package:"TSSOP-20",directory:"lt8710-sepic",root:"examples",bench:!0}],references:[{id:"ref\
-erence-lm2596-to220-5-buck",file:"lm2596-to220-5-buck",title:"LM2596 Buck",description:"Buck converter \xB7 TO-220-5.",topology:"Buck",package:"TO-220-5",directory:"\
-references/lm2596-to220-5-buck",root:"examples",bench:!0},{id:"reference-tps61046-bga6-boost",file:"tps61046-bga6-boost",title:"TPS61046 Boost",description:"Boo\
-st converter \xB7 BGA-6.",topology:"Boost",package:"BGA-6",directory:"references/tps61046-bga6-boost",root:"examples",bench:!0},{id:"reference-lm2735-msop8-sepi\
-c",file:"lm2735-msop8-sepic",title:"LM2735 SEPIC",description:"SEPIC converter \xB7 MSOP-8.",topology:"SEPIC",package:"MSOP-8",directory:"references/lm2735-msop\
-8-sepic",root:"examples",bench:!0},{id:"reference-lm25017-wson8-flybuck",file:"lm25017-wson8-flybuck",title:"LM25017 Fly-Buck",description:"Fly-Buck converter \xB7\
- WSON-8.",topology:"Fly-Buck",package:"WSON-8",directory:"references/lm25017-wson8-flybuck",root:"examples",bench:!0},{id:"reference-lm5001-soic8-boost",file:"l\
-m5001-soic8-boost",title:"LM5001 Boost",description:"Boost converter \xB7 SOIC-8.",topology:"Boost",package:"SOIC-8",directory:"references/lm5001-soic8-boost",root:"\
-examples",bench:!0},{id:"reference-lm27761-wson8-pump",file:"lm27761-wson8-pump",title:"LM27761 Charge Pump",description:"Charge pump converter \xB7 WSON-8.",topology:"\
-Charge pump",package:"WSON-8",directory:"references/lm27761-wson8-pump",root:"examples",bench:!0},{id:"reference-lmr12010-sot236-buck",file:"lmr12010-sot236-buc\
-k",title:"LMR12010 Buck",description:"Buck converter \xB7 SOT-23-6.",topology:"Buck",package:"SOT-23-6",directory:"references/lmr12010-sot236-buck",root:"exampl\
-es",bench:!0},{id:"reference-lmr70503-bga8-buckboost",file:"lmr70503-bga8-buckboost",title:"LMR70503 Buck-Boost",description:"Buck-Boost converter \xB7 BGA-8.",
-topology:"Buck-Boost",package:"BGA-8",directory:"references/lmr70503-bga8-buckboost",root:"examples",bench:!0},{id:"reference-lm2598-to220-7-buck",file:"lm2598-\
-to220-7-buck",title:"LM2598 Buck",description:"Buck converter \xB7 TO-220-7.",topology:"Buck",package:"TO-220-7",directory:"references/lm2598-to220-7-buck",root:"\
-examples",bench:!0}]};var homeExamples=home_manifest_default.examples,homeReferences=home_manifest_default.references,homeExampleCatalog=[...homeExamples,...homeReferences];var exampleKeys=new Set(homeExampleCatalog.map(entry=>`example:${entry.id}`));function validExampleKey(value){return typeof value=="string"&&(exampleKeys.has(value)||
+c-converter",root:"examples",bench:!0},{id:"lm5116-buck",file:"synchronous-buck",title:"Synchronous Buck",description:"LM5116 \xB7 24 V to 12 V",topology:"Buck",
+package:"HTSSOP-20",directory:"synchronous-buck",root:"examples",bench:!0},{id:"adp1074-forward",file:"active-clamp-forward",title:"Active-Clamp Forward",description:"\
+ADP1074 \xB7 Isolated DC/DC",topology:"Forward",package:"LGA-24",directory:"active-clamp-forward",root:"examples",bench:!0},{id:"lt8710-sepic",file:"synchronous\
+-sepic",title:"Synchronous SEPIC",description:"LT8710 \xB7 Coupled inductor",topology:"SEPIC",package:"TSSOP-20",directory:"synchronous-sepic",root:"examples",bench:!0}],
+references:[{id:"reference-lm2596-to220-5-buck",file:"lm2596-to220-5-buck",title:"LM2596 Buck",description:"Buck converter \xB7 TO-220-5.",topology:"Buck",package:"\
+TO-220-5",directory:"references/lm2596-to220-5-buck",root:"examples",bench:!0},{id:"reference-tps61046-bga6-boost",file:"tps61046-bga6-boost",title:"TPS61046 Bo\
+ost",description:"Boost converter \xB7 BGA-6.",topology:"Boost",package:"BGA-6",directory:"references/tps61046-bga6-boost",root:"examples",bench:!0},{id:"refere\
+nce-lm2735-msop8-sepic",file:"lm2735-msop8-sepic",title:"LM2735 SEPIC",description:"SEPIC converter \xB7 MSOP-8.",topology:"SEPIC",package:"MSOP-8",directory:"r\
+eferences/lm2735-msop8-sepic",root:"examples",bench:!0},{id:"reference-lm25017-wson8-flybuck",file:"lm25017-wson8-flybuck",title:"LM25017 Fly-Buck",description:"\
+Fly-Buck converter \xB7 WSON-8.",topology:"Fly-Buck",package:"WSON-8",directory:"references/lm25017-wson8-flybuck",root:"examples",bench:!0},{id:"reference-lm50\
+01-soic8-boost",file:"lm5001-soic8-boost",title:"LM5001 Boost",description:"Boost converter \xB7 SOIC-8.",topology:"Boost",package:"SOIC-8",directory:"reference\
+s/lm5001-soic8-boost",root:"examples",bench:!0},{id:"reference-lm27761-wson8-pump",file:"lm27761-wson8-pump",title:"LM27761 Charge Pump",description:"Charge pum\
+p converter \xB7 WSON-8.",topology:"Charge pump",package:"WSON-8",directory:"references/lm27761-wson8-pump",root:"examples",bench:!0},{id:"reference-lmr12010-so\
+t236-buck",file:"lmr12010-sot236-buck",title:"LMR12010 Buck",description:"Buck converter \xB7 SOT-23-6.",topology:"Buck",package:"SOT-23-6",directory:"reference\
+s/lmr12010-sot236-buck",root:"examples",bench:!0},{id:"reference-lmr70503-bga8-buckboost",file:"lmr70503-bga8-buckboost",title:"LMR70503 Buck-Boost",description:"\
+Buck-Boost converter \xB7 BGA-8.",topology:"Buck-Boost",package:"BGA-8",directory:"references/lmr70503-bga8-buckboost",root:"examples",bench:!0},{id:"reference-\
+lm2598-to220-7-buck",file:"lm2598-to220-7-buck",title:"LM2598 Buck",description:"Buck converter \xB7 TO-220-7.",topology:"Buck",package:"TO-220-7",directory:"re\
+ferences/lm2598-to220-7-buck",root:"examples",bench:!0}]};var homeExamples=home_manifest_default.examples,homeReferences=home_manifest_default.references,homeExampleCatalog=[...homeExamples,...homeReferences];var exampleKeys=new Set(homeExampleCatalog.map(entry=>`example:${entry.id}`));function validExampleKey(value){return typeof value=="string"&&(exampleKeys.has(value)||
 /^example:local-[a-f0-9]{64}$/.test(value))}function assertSourceDraft(draft){if(draft!==null&&(typeof draft!="string"||exceedsUtf8ByteLimit(draft,48e6)))throw new Error("Source drafts must be text no lar\
 ger than 48 MB.")}var agentProviders=[{id:"codex",name:"Codex",settingsName:"Codex CLI"},{id:"claude",name:"Claude Code",settingsName:"Claude Code"},{id:"deepseek",name:"DeepSeek\
  Harness",settingsName:"DeepSeek Harness"},{id:"pi",name:"Pi",settingsName:"Pi"},{id:"antigravity",name:"Antigravity",settingsName:"Antigravity CLI"}],agentProviderIds=agentProviders.

@@ -17,12 +17,12 @@
     },
     {
       "id": "pfc-boost-stm32",
-      "file": "pfc-boost-stm32",
+      "file": "boost-pfc",
       "title": "Boost PFC",
-      "description": "STM32 · AC input stage",
+      "description": "STM32F103 · AC input stage",
       "topology": "Boost PFC",
       "package": "2 × 1×20",
-      "directory": "pfc-boost-stm32",
+      "directory": "boost-pfc",
       "root": "examples",
       "bench": true,
       "shortcut": true
@@ -73,34 +73,34 @@
     },
     {
       "id": "lm5116-buck",
-      "file": "lm5116-buck",
+      "file": "synchronous-buck",
       "title": "Synchronous Buck",
       "description": "LM5116 · 24 V to 12 V",
       "topology": "Buck",
       "package": "HTSSOP-20",
-      "directory": "lm5116-buck",
+      "directory": "synchronous-buck",
       "root": "examples",
       "bench": true
     },
     {
       "id": "adp1074-forward",
-      "file": "adp1074-forward",
+      "file": "active-clamp-forward",
       "title": "Active-Clamp Forward",
       "description": "ADP1074 · Isolated DC/DC",
       "topology": "Forward",
       "package": "LGA-24",
-      "directory": "adp1074-forward",
+      "directory": "active-clamp-forward",
       "root": "examples",
       "bench": true
     },
     {
       "id": "lt8710-sepic",
-      "file": "lt8710-sepic",
+      "file": "synchronous-sepic",
       "title": "Synchronous SEPIC",
       "description": "LT8710 · Coupled inductor",
       "topology": "SEPIC",
       "package": "TSSOP-20",
-      "directory": "lt8710-sepic",
+      "directory": "synchronous-sepic",
       "root": "examples",
       "bench": true
     }

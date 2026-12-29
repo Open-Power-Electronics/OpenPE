@@ -67,7 +67,7 @@ test('one native child sheet holds every R/L branch and undoes with its parent b
   const native = projectNativeFiles(core.getSnapshot().project!);
   assert.deepEqual(
     native.files.map(({ name }) => name).sort(),
-    [...originalFiles.files.map(({ name }) => name), 'copper-rl.kicad_sch'].sort(),
+    [...originalFiles.files.map(({ name }) => name), 'sheets/copper-rl.kicad_sch'].sort(),
   );
 
   const restored = projectFromNativeFiles(native);
@@ -75,7 +75,7 @@ test('one native child sheet holds every R/L branch and undoes with its parent b
   const parentBlock = schematicSheetBlocks(restored.schematic).find(
     ({ id }) => id === prepared.blockId,
   )!;
-  assert.equal(parentBlock.file, 'copper-rl.kicad_sch');
+  assert.equal(parentBlock.file, 'sheets/copper-rl.kicad_sch');
   assert.equal(parentBlock.name, prepared.blockTitle);
   const sheet = findSchematic(restored, prepared.schematicId)!;
   const { parts: added, labels: appendedLabels, wires: appendedWires } = sheet;

@@ -46,6 +46,10 @@ test('child-sheet objects use committed IDs and resolve live geometry, even afte
     position: { x: 25.4, y: 25.4 },
   })) as { schematicId: string; blockId: string };
   assert.deepEqual(locate(changes[0])?.objectIds, [blockId]);
+  assert.equal(
+    schematicSheetBlocks(core.getSnapshot().project!.schematic)[0].file,
+    'sheets/filter.kicad_sch',
+  );
   const position = { x: 12.7, y: 25.4 };
   const text = 'Measurement point '.repeat(100);
   await execute('schematic.annotation', { schematicId, position, text });
@@ -273,6 +277,8 @@ test('an edit follows an extracted symbol while a reference stays on its sheet',
     schematicId: sheet.id,
     ids: [partId],
   })) as { schematicId: string };
+  const child = projectSchematicPages(core.getSnapshot().project!)[1];
+  assert.match(child.fileName!, /^sheets\/subsheet-1-[0-9a-f]{12}\.kicad_sch$/);
   const entry = changes[0];
   assert.equal(locate(entry)?.sheetId, schematicId);
   assert.deepEqual(locate(entry)?.objectIds, [partId]);

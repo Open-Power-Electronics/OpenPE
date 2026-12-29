@@ -25,4 +25,4 @@ Measurement,W1 DC resistance,Shorts removed,,mΩ,,,,
 Measurement,W2 DC resistance,Shorts removed,,mΩ,,,,
 Measurement,W3 DC resistance,Shorts removed,,mΩ,,,,
 Review,Insulation and clearances,Separate qualified review required,,,,,,No powered release
-Review,Resonant bank C34-C37,Read UPSTREAM-BUILD-NOTES.md,,,,,,No powered release
+Review,Resonant bank C34-C37,Read upstream/UPSTREAM-BUILD-NOTES.md,,,,,,No powered release

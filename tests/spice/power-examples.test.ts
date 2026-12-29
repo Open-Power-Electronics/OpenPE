@@ -40,14 +40,14 @@ const projectFor = async (stem: string) =>
     await readNativeProject(path.resolve('examples', stem, stem + '.kicad_pro')),
   );
 const primary = {
-  'pfc-boost-stm32': 'V(DC bus)',
+  'boost-pfc': 'V(DC bus)',
   'usb-c-buck-boost': 'V(OUT_P)',
   'bldc-inverter': 'V(Phase U–V)',
   'battery-balancer': 'V(Cell 8)',
   'llc-converter': 'V(LOAD_24V)',
-  'lm5116-buck': 'V(Output)',
-  'adp1074-forward': 'V(Output)',
-  'lt8710-sepic': 'V(Output)',
+  'synchronous-buck': 'V(Output)',
+  'active-clamp-forward': 'V(Output)',
+  'synchronous-sepic': 'V(Output)',
 };
 for (const key of Object.keys(primary) as (keyof typeof primary)[]) {
   test(
@@ -99,7 +99,7 @@ for (const key of Object.keys(primary) as (keyof typeof primary)[]) {
 }
 
 test('standalone converters keep load sensing and isolation on the intended terminals', async () => {
-  for (const key of ['lm5116-buck', 'adp1074-forward', 'lt8710-sepic'] as const) {
+  for (const key of ['synchronous-buck', 'active-clamp-forward', 'synchronous-sepic'] as const) {
     const project = await projectFor(key);
     const deck = deckFor(project);
     const lines = new Map(
@@ -110,7 +110,7 @@ test('standalone converters keep load sensing and isolation on the intended term
     );
     const [load, ground] = lines.get('R902')!;
     assert.notEqual(load, ground);
-    const isolated = key === 'adp1074-forward';
+    const isolated = key === 'active-clamp-forward';
     if (isolated) {
       assert.notEqual(ground, '0');
       assert.deepEqual(lines.get('Riso'), [ground, '0', '100meg']);

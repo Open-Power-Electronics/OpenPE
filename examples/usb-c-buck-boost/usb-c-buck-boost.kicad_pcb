@@ -174,7 +174,7 @@
           (size 1 1))))
     (path "/da77f203-f074-58c6-af9e-6e2dc052bfdc/17fa57d1-94c2-5358-80c9-5905b605ec37")
     (sheetname "/Regulation/")
-    (sheetfile "regulation.kicad_sch")
+    (sheetfile "sheets/regulation.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -339,7 +339,7 @@
           (size 1 1))))
     (path "/511f437a-43ce-5fdf-a4a8-f050f297ce69/f50fcb92-5dca-50ee-bc2a-08e4149e1223")
     (sheetname "/Power bridge/")
-    (sheetfile "power-bridge.kicad_sch")
+    (sheetfile "sheets/power-bridge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -495,7 +495,7 @@
           (size 1 1))))
     (path "/da77f203-f074-58c6-af9e-6e2dc052bfdc/cac1a082-7bb3-5378-aac3-0072d4f29215")
     (sheetname "/Regulation/")
-    (sheetfile "regulation.kicad_sch")
+    (sheetfile "sheets/regulation.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -659,7 +659,7 @@
           (size 1 1))))
     (path "/da77f203-f074-58c6-af9e-6e2dc052bfdc/033febf9-bfd1-5354-97d3-56f9ba682813")
     (sheetname "/Regulation/")
-    (sheetfile "regulation.kicad_sch")
+    (sheetfile "sheets/regulation.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -823,7 +823,7 @@
           (size 1 1))))
     (path "/41bb7366-1c53-5442-a84d-54c6e6303f16/6a963482-d81b-5952-bd50-a0dffc5fde2f")
     (sheetname "/USB-C input/")
-    (sheetfile "usb-input.kicad_sch")
+    (sheetfile "sheets/usb-input.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -990,7 +990,7 @@
           (size 1 1))))
     (path "/511f437a-43ce-5fdf-a4a8-f050f297ce69/78ac7b53-1734-5737-adc6-72873985a05c")
     (sheetname "/Power bridge/")
-    (sheetfile "power-bridge.kicad_sch")
+    (sheetfile "sheets/power-bridge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -1335,7 +1335,7 @@
           (size 1 1))))
     (path "/f741e829-23df-511d-a3be-c5c9d643cb91/bc86ff64-438f-5ae7-9075-503dba454445")
     (sheetname "/Digital control/")
-    (sheetfile "digital-control.kicad_sch")
+    (sheetfile "sheets/digital-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -1492,7 +1492,7 @@
           (size 1 1))))
     (path "/6d784996-061a-550d-aa09-b6704f3471cb/c7d5af32-aebe-5820-8b4b-04be0a0faa05")
     (sheetname "/User interface/")
-    (sheetfile "user-interface.kicad_sch")
+    (sheetfile "sheets/user-interface.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -1648,7 +1648,7 @@
           (size 1 1))))
     (path "/da77f203-f074-58c6-af9e-6e2dc052bfdc/eb25ba47-ee68-50dd-9b68-262b13e736ca")
     (sheetname "/Regulation/")
-    (sheetfile "regulation.kicad_sch")
+    (sheetfile "sheets/regulation.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -1812,7 +1812,7 @@
           (size 1 1))))
     (path "/da77f203-f074-58c6-af9e-6e2dc052bfdc/85a4c0a8-42a0-5381-80b2-02b5b34a3eb9")
     (sheetname "/Regulation/")
-    (sheetfile "regulation.kicad_sch")
+    (sheetfile "sheets/regulation.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -1984,7 +1984,7 @@
           (size 1 1))))
     (path "/7317968d-d4f4-5f5f-a9dd-47f552b73757/1e94fd53-d900-5c6c-ad91-85e9c2bfb7fb")
     (sheetname "/Output switch/")
-    (sheetfile "output-switch.kicad_sch")
+    (sheetfile "sheets/output-switch.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -2338,7 +2338,7 @@
           (size 1 1))))
     (path "/41bb7366-1c53-5442-a84d-54c6e6303f16/986ab3b1-3069-5115-9fc8-a79130898505")
     (sheetname "/USB-C input/")
-    (sheetfile "usb-input.kicad_sch")
+    (sheetfile "sheets/usb-input.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -2902,7 +2902,7 @@
           (size 1 1))))
     (path "/41bb7366-1c53-5442-a84d-54c6e6303f16/7ed4f842-6a92-5562-8140-b19448de7f2f")
     (sheetname "/USB-C input/")
-    (sheetfile "usb-input.kicad_sch")
+    (sheetfile "sheets/usb-input.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -3067,7 +3067,7 @@
           (size 1 1))))
     (path "/da77f203-f074-58c6-af9e-6e2dc052bfdc/1ef7ad81-c399-55c3-b1f6-e5ab0c96163b")
     (sheetname "/Regulation/")
-    (sheetfile "regulation.kicad_sch")
+    (sheetfile "sheets/regulation.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -3239,7 +3239,7 @@
           (size 1 1))))
     (path "/7317968d-d4f4-5f5f-a9dd-47f552b73757/c58cfd7f-183d-5d2d-bff8-f1e78747c44b")
     (sheetname "/Output switch/")
-    (sheetfile "output-switch.kicad_sch")
+    (sheetfile "sheets/output-switch.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -3558,7 +3558,7 @@
           (size 1 1))))
     (path "/da77f203-f074-58c6-af9e-6e2dc052bfdc/0e75266c-f376-50bd-ab5a-2a241f0b03d7")
     (sheetname "/Regulation/")
-    (sheetfile "regulation.kicad_sch")
+    (sheetfile "sheets/regulation.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -3723,7 +3723,7 @@
           (size 1 1))))
     (path "/f741e829-23df-511d-a3be-c5c9d643cb91/50369760-70eb-5b98-a3ca-82e5cc8a7aef")
     (sheetname "/Digital control/")
-    (sheetfile "digital-control.kicad_sch")
+    (sheetfile "sheets/digital-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -3890,7 +3890,7 @@
           (size 1 1))))
     (path "/da77f203-f074-58c6-af9e-6e2dc052bfdc/1b6c0db2-9225-52b8-a576-b4019e02696c")
     (sheetname "/Regulation/")
-    (sheetfile "regulation.kicad_sch")
+    (sheetfile "sheets/regulation.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -4157,7 +4157,7 @@
           (size 1 1))))
     (path "/41bb7366-1c53-5442-a84d-54c6e6303f16/3406d1a0-b165-524f-ac62-06ab0051f579")
     (sheetname "/USB-C input/")
-    (sheetfile "usb-input.kicad_sch")
+    (sheetfile "sheets/usb-input.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -4321,7 +4321,7 @@
           (size 1 1))))
     (path "/7317968d-d4f4-5f5f-a9dd-47f552b73757/738361fc-568f-5f92-8d4d-e4802a6fabfc")
     (sheetname "/Output switch/")
-    (sheetfile "output-switch.kicad_sch")
+    (sheetfile "sheets/output-switch.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -4437,7 +4437,7 @@
           (thickness 0.15))))
     (path "/41bb7366-1c53-5442-a84d-54c6e6303f16/d8d88f04-b5fe-50a8-9c17-fea225b720d5")
     (sheetname "/USB-C input/")
-    (sheetfile "usb-input.kicad_sch")
+    (sheetfile "sheets/usb-input.kicad_sch")
     (attr exclude_from_pos_files exclude_from_bom)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_circle
@@ -4562,7 +4562,7 @@
           (size 1 1))))
     (path "/da77f203-f074-58c6-af9e-6e2dc052bfdc/90e936e3-4f3b-5200-9d49-0d849a6f96ae")
     (sheetname "/Regulation/")
-    (sheetfile "regulation.kicad_sch")
+    (sheetfile "sheets/regulation.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -4726,7 +4726,7 @@
           (size 1 1))))
     (path "/da77f203-f074-58c6-af9e-6e2dc052bfdc/037a53e7-a044-5755-bac8-722d90b197ad")
     (sheetname "/Regulation/")
-    (sheetfile "regulation.kicad_sch")
+    (sheetfile "sheets/regulation.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -4882,7 +4882,7 @@
           (size 1 1))))
     (path "/6d784996-061a-550d-aa09-b6704f3471cb/20d7dd60-813f-5581-a5dd-11a55c7ac2d1")
     (sheetname "/User interface/")
-    (sheetfile "user-interface.kicad_sch")
+    (sheetfile "sheets/user-interface.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -5046,7 +5046,7 @@
           (size 1 1))))
     (path "/41bb7366-1c53-5442-a84d-54c6e6303f16/1949fb68-0908-5711-9a60-d26d42ed1291")
     (sheetname "/USB-C input/")
-    (sheetfile "usb-input.kicad_sch")
+    (sheetfile "sheets/usb-input.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -5214,7 +5214,7 @@
           (size 1 1))))
     (path "/f741e829-23df-511d-a3be-c5c9d643cb91/896c8670-dac3-5ffe-b041-a6a1e5139aba")
     (sheetname "/Digital control/")
-    (sheetfile "digital-control.kicad_sch")
+    (sheetfile "sheets/digital-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -5520,7 +5520,7 @@
           (size 1 1))))
     (path "/7317968d-d4f4-5f5f-a9dd-47f552b73757/526fc70d-249c-5909-9c6a-5fb6990de184")
     (sheetname "/Output switch/")
-    (sheetfile "output-switch.kicad_sch")
+    (sheetfile "sheets/output-switch.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -5794,7 +5794,7 @@
           (size 1 1))))
     (path "/41bb7366-1c53-5442-a84d-54c6e6303f16/8a6b8c59-bb1f-58f5-bfbb-2e8c4daffe03")
     (sheetname "/USB-C input/")
-    (sheetfile "usb-input.kicad_sch")
+    (sheetfile "sheets/usb-input.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -5950,7 +5950,7 @@
           (size 1 1))))
     (path "/7317968d-d4f4-5f5f-a9dd-47f552b73757/613bd076-0161-5f76-b11d-a21da4febe9f")
     (sheetname "/Output switch/")
-    (sheetfile "output-switch.kicad_sch")
+    (sheetfile "sheets/output-switch.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -6106,7 +6106,7 @@
           (size 1 1))))
     (path "/41bb7366-1c53-5442-a84d-54c6e6303f16/a23bebe3-8776-53c6-832c-c6ea728e98b4")
     (sheetname "/USB-C input/")
-    (sheetfile "usb-input.kicad_sch")
+    (sheetfile "sheets/usb-input.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -6273,7 +6273,7 @@
           (size 1 1))))
     (path "/511f437a-43ce-5fdf-a4a8-f050f297ce69/4d28e112-4a78-5b2c-9b88-ec0177c5b2f8")
     (sheetname "/Power bridge/")
-    (sheetfile "power-bridge.kicad_sch")
+    (sheetfile "sheets/power-bridge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -6618,7 +6618,7 @@
           (size 1 1))))
     (path "/7317968d-d4f4-5f5f-a9dd-47f552b73757/74ad14d3-f31d-56c3-93a0-85250267700c")
     (sheetname "/Output switch/")
-    (sheetfile "output-switch.kicad_sch")
+    (sheetfile "sheets/output-switch.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -6861,7 +6861,7 @@
           (size 1 1))))
     (path "/41bb7366-1c53-5442-a84d-54c6e6303f16/162fa135-d33a-5a66-887d-74d1e7b0208d")
     (sheetname "/USB-C input/")
-    (sheetfile "usb-input.kicad_sch")
+    (sheetfile "sheets/usb-input.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -7018,7 +7018,7 @@
           (size 1 1))))
     (path "/6d784996-061a-550d-aa09-b6704f3471cb/22d9bf22-6d92-5862-a43f-8e5ebbb849ef")
     (sheetname "/User interface/")
-    (sheetfile "user-interface.kicad_sch")
+    (sheetfile "sheets/user-interface.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -7174,7 +7174,7 @@
           (size 1 1))))
     (path "/da77f203-f074-58c6-af9e-6e2dc052bfdc/eb806e1c-6d99-532a-ba08-ed73159a948f")
     (sheetname "/Regulation/")
-    (sheetfile "regulation.kicad_sch")
+    (sheetfile "sheets/regulation.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -7331,7 +7331,7 @@
           (size 1 1))))
     (path "/f741e829-23df-511d-a3be-c5c9d643cb91/620d78b6-0da5-5b58-8ec9-4254927a62b5")
     (sheetname "/Digital control/")
-    (sheetfile "digital-control.kicad_sch")
+    (sheetfile "sheets/digital-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -7496,7 +7496,7 @@
           (size 1 1))))
     (path "/511f437a-43ce-5fdf-a4a8-f050f297ce69/3e5921bc-0388-5712-ba9e-d83bf1a098c2")
     (sheetname "/Power bridge/")
-    (sheetfile "power-bridge.kicad_sch")
+    (sheetfile "sheets/power-bridge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -7661,7 +7661,7 @@
           (size 1 1))))
     (path "/6d784996-061a-550d-aa09-b6704f3471cb/25b48a64-ff4b-5905-aeb7-9ad93403630a")
     (sheetname "/User interface/")
-    (sheetfile "user-interface.kicad_sch")
+    (sheetfile "sheets/user-interface.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -7825,7 +7825,7 @@
           (size 1 1))))
     (path "/da77f203-f074-58c6-af9e-6e2dc052bfdc/21627396-ac44-533e-8d08-707549a2258d")
     (sheetname "/Regulation/")
-    (sheetfile "regulation.kicad_sch")
+    (sheetfile "sheets/regulation.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -7981,7 +7981,7 @@
           (size 1 1))))
     (path "/6d784996-061a-550d-aa09-b6704f3471cb/e57534a9-9d98-52bc-ad86-f0457a8ced90")
     (sheetname "/User interface/")
-    (sheetfile "user-interface.kicad_sch")
+    (sheetfile "sheets/user-interface.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -8122,7 +8122,7 @@
           (size 1 1))))
     (path "/7317968d-d4f4-5f5f-a9dd-47f552b73757/d58b6f67-04f9-5a1a-b5ee-3b7ce1080ed3")
     (sheetname "/Output switch/")
-    (sheetfile "output-switch.kicad_sch")
+    (sheetfile "sheets/output-switch.kicad_sch")
     (attr through_hole)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -8430,7 +8430,7 @@
           (size 1 1))))
     (path "/511f437a-43ce-5fdf-a4a8-f050f297ce69/71c81b2e-94d5-52b7-9667-30d96b1703fd")
     (sheetname "/Power bridge/")
-    (sheetfile "power-bridge.kicad_sch")
+    (sheetfile "sheets/power-bridge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -8594,7 +8594,7 @@
           (size 1 1))))
     (path "/511f437a-43ce-5fdf-a4a8-f050f297ce69/1478a7c3-ab1f-5a4a-8214-058384221cae")
     (sheetname "/Power bridge/")
-    (sheetfile "power-bridge.kicad_sch")
+    (sheetfile "sheets/power-bridge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -8766,7 +8766,7 @@
           (size 1 1))))
     (path "/41bb7366-1c53-5442-a84d-54c6e6303f16/1e8c5eef-aaa5-5ab7-be64-f598837532db")
     (sheetname "/USB-C input/")
-    (sheetfile "usb-input.kicad_sch")
+    (sheetfile "sheets/usb-input.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -9092,7 +9092,7 @@
           (size 1 1))))
     (path "/7317968d-d4f4-5f5f-a9dd-47f552b73757/0cfbce14-2c06-5513-909e-aafc0b4b7a1b")
     (sheetname "/Output switch/")
-    (sheetfile "output-switch.kicad_sch")
+    (sheetfile "sheets/output-switch.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -9248,7 +9248,7 @@
           (size 1 1))))
     (path "/da77f203-f074-58c6-af9e-6e2dc052bfdc/bf8a8597-d6c4-5cb6-9b9f-0d622b0606b3")
     (sheetname "/Regulation/")
-    (sheetfile "regulation.kicad_sch")
+    (sheetfile "sheets/regulation.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -9404,7 +9404,7 @@
           (size 1 1))))
     (path "/7317968d-d4f4-5f5f-a9dd-47f552b73757/72e1b66b-7eee-56c9-8744-5f848f412e0a")
     (sheetname "/Output switch/")
-    (sheetfile "output-switch.kicad_sch")
+    (sheetfile "sheets/output-switch.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -9560,7 +9560,7 @@
           (size 1 1))))
     (path "/41bb7366-1c53-5442-a84d-54c6e6303f16/fd38e82a-2057-5ec5-a33b-2cc669c034ac")
     (sheetname "/USB-C input/")
-    (sheetfile "usb-input.kicad_sch")
+    (sheetfile "sheets/usb-input.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -9733,7 +9733,7 @@
           (size 1 1))))
     (path "/41bb7366-1c53-5442-a84d-54c6e6303f16/a6e72cf8-9ef0-56b5-9f59-b3d6a54096c6")
     (sheetname "/USB-C input/")
-    (sheetfile "usb-input.kicad_sch")
+    (sheetfile "sheets/usb-input.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -10051,7 +10051,7 @@
           (size 1 1))))
     (path "/41bb7366-1c53-5442-a84d-54c6e6303f16/d698ac2b-b695-5639-9e1d-516f0f7bd267")
     (sheetname "/USB-C input/")
-    (sheetfile "usb-input.kicad_sch")
+    (sheetfile "sheets/usb-input.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -10218,7 +10218,7 @@
           (size 1 1))))
     (path "/7317968d-d4f4-5f5f-a9dd-47f552b73757/24e78dcb-9695-5a5a-a985-96f02edc3bdb")
     (sheetname "/Output switch/")
-    (sheetfile "output-switch.kicad_sch")
+    (sheetfile "sheets/output-switch.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -10494,7 +10494,7 @@
           (size 1 1))))
     (path "/41bb7366-1c53-5442-a84d-54c6e6303f16/17fb9856-f634-58a3-b442-8c210f8e6b20")
     (sheetname "/USB-C input/")
-    (sheetfile "usb-input.kicad_sch")
+    (sheetfile "sheets/usb-input.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -10649,7 +10649,7 @@
           (thickness 0.15))))
     (path "/41bb7366-1c53-5442-a84d-54c6e6303f16/a59da50b-a75f-5cec-98d0-730a67b178af")
     (sheetname "/USB-C input/")
-    (sheetfile "usb-input.kicad_sch")
+    (sheetfile "sheets/usb-input.kicad_sch")
     (attr exclude_from_pos_files exclude_from_bom)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_circle
@@ -10782,7 +10782,7 @@
           (size 1 1))))
     (path "/da77f203-f074-58c6-af9e-6e2dc052bfdc/0f7b3b93-61d1-55d3-acb1-168fc77de3d0")
     (sheetname "/Regulation/")
-    (sheetfile "regulation.kicad_sch")
+    (sheetfile "sheets/regulation.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -10938,7 +10938,7 @@
           (size 1 1))))
     (path "/6d784996-061a-550d-aa09-b6704f3471cb/d14099e0-0dcd-597a-9785-a70f50875e72")
     (sheetname "/User interface/")
-    (sheetfile "user-interface.kicad_sch")
+    (sheetfile "sheets/user-interface.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -11102,7 +11102,7 @@
           (size 1 1))))
     (path "/7317968d-d4f4-5f5f-a9dd-47f552b73757/c5e0a409-1e25-5a83-8f3f-94c8f0f51f7c")
     (sheetname "/Output switch/")
-    (sheetfile "output-switch.kicad_sch")
+    (sheetfile "sheets/output-switch.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -11274,7 +11274,7 @@
           (size 1 1))))
     (path "/7317968d-d4f4-5f5f-a9dd-47f552b73757/2377466d-cd05-5923-9151-ac208ba069a9")
     (sheetname "/Output switch/")
-    (sheetfile "output-switch.kicad_sch")
+    (sheetfile "sheets/output-switch.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -11620,7 +11620,7 @@
           (size 1 1))))
     (path "/7317968d-d4f4-5f5f-a9dd-47f552b73757/ddfba0ef-c522-5cae-8816-8c83e4ae87be")
     (sheetname "/Output switch/")
-    (sheetfile "output-switch.kicad_sch")
+    (sheetfile "sheets/output-switch.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -11776,7 +11776,7 @@
           (size 1 1))))
     (path "/da77f203-f074-58c6-af9e-6e2dc052bfdc/f19dbe0b-2ec0-56cf-bde6-1f8bd8674bba")
     (sheetname "/Regulation/")
-    (sheetfile "regulation.kicad_sch")
+    (sheetfile "sheets/regulation.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -11941,7 +11941,7 @@
           (size 1 1))))
     (path "/6d784996-061a-550d-aa09-b6704f3471cb/5c342567-30fc-5f47-b04b-e358de874ce7")
     (sheetname "/User interface/")
-    (sheetfile "user-interface.kicad_sch")
+    (sheetfile "sheets/user-interface.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -12113,7 +12113,7 @@
           (size 1 1))))
     (path "/41bb7366-1c53-5442-a84d-54c6e6303f16/a32065ae-e4da-5282-b6f8-25d417bab528")
     (sheetname "/USB-C input/")
-    (sheetfile "usb-input.kicad_sch")
+    (sheetfile "sheets/usb-input.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -12414,7 +12414,7 @@
           (size 1 1))))
     (path "/41bb7366-1c53-5442-a84d-54c6e6303f16/abe43e92-398c-53af-a31b-e85c3c12d68d")
     (sheetname "/USB-C input/")
-    (sheetfile "usb-input.kicad_sch")
+    (sheetfile "sheets/usb-input.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -12657,7 +12657,7 @@
           (size 1 1))))
     (path "/6d784996-061a-550d-aa09-b6704f3471cb/752b1ff9-f4ee-5a1e-b702-14f660a2f29d")
     (sheetname "/User interface/")
-    (sheetfile "user-interface.kicad_sch")
+    (sheetfile "sheets/user-interface.kicad_sch")
     (attr through_hole)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -12874,7 +12874,7 @@
           (size 1 1))))
     (path "/41bb7366-1c53-5442-a84d-54c6e6303f16/3398ad58-71ec-5445-930c-8ed46210533a")
     (sheetname "/USB-C input/")
-    (sheetfile "usb-input.kicad_sch")
+    (sheetfile "sheets/usb-input.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -13235,7 +13235,7 @@
           (size 1 1))))
     (path "/da77f203-f074-58c6-af9e-6e2dc052bfdc/286f1a89-223e-573a-a145-eaa3c4929642")
     (sheetname "/Regulation/")
-    (sheetfile "regulation.kicad_sch")
+    (sheetfile "sheets/regulation.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -13391,7 +13391,7 @@
           (size 1 1))))
     (path "/7317968d-d4f4-5f5f-a9dd-47f552b73757/93400aca-66e7-5d78-b1f4-fce950a92ddb")
     (sheetname "/Output switch/")
-    (sheetfile "output-switch.kicad_sch")
+    (sheetfile "sheets/output-switch.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -13555,7 +13555,7 @@
           (size 1 1))))
     (path "/511f437a-43ce-5fdf-a4a8-f050f297ce69/e009d2b3-ab0a-555b-bd75-eb0a6d915dc3")
     (sheetname "/Power bridge/")
-    (sheetfile "power-bridge.kicad_sch")
+    (sheetfile "sheets/power-bridge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -13729,7 +13729,7 @@
           (size 1 1))))
     (path "/6d784996-061a-550d-aa09-b6704f3471cb/3871d41c-92c0-5e85-8de3-b6154fc28f28")
     (sheetname "/User interface/")
-    (sheetfile "user-interface.kicad_sch")
+    (sheetfile "sheets/user-interface.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -13885,7 +13885,7 @@
           (thickness 0.15))))
     (path "/41bb7366-1c53-5442-a84d-54c6e6303f16/af4b6ff8-35d1-5e7d-bb9d-bda7c8d53f16")
     (sheetname "/USB-C input/")
-    (sheetfile "usb-input.kicad_sch")
+    (sheetfile "sheets/usb-input.kicad_sch")
     (attr exclude_from_pos_files exclude_from_bom)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_circle
@@ -14011,7 +14011,7 @@
           (size 1 1))))
     (path "/6d784996-061a-550d-aa09-b6704f3471cb/5b2b9028-6787-5820-a947-b5aa14d04da2")
     (sheetname "/User interface/")
-    (sheetfile "user-interface.kicad_sch")
+    (sheetfile "sheets/user-interface.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -14176,7 +14176,7 @@
           (size 1 1))))
     (path "/511f437a-43ce-5fdf-a4a8-f050f297ce69/be96da9b-f2f3-594c-92c6-7fa716059418")
     (sheetname "/Power bridge/")
-    (sheetfile "power-bridge.kicad_sch")
+    (sheetfile "sheets/power-bridge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -14332,7 +14332,7 @@
           (size 1 1))))
     (path "/da77f203-f074-58c6-af9e-6e2dc052bfdc/65e33e46-c71f-58fe-a248-8dcf14d438f8")
     (sheetname "/Regulation/")
-    (sheetfile "regulation.kicad_sch")
+    (sheetfile "sheets/regulation.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -14504,7 +14504,7 @@
           (size 1 1))))
     (path "/511f437a-43ce-5fdf-a4a8-f050f297ce69/531c1974-c76e-5319-b76b-2bd21f38f354")
     (sheetname "/Power bridge/")
-    (sheetfile "power-bridge.kicad_sch")
+    (sheetfile "sheets/power-bridge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -14909,7 +14909,7 @@
           (size 1 1))))
     (path "/6d784996-061a-550d-aa09-b6704f3471cb/cecae947-9ffd-550f-959b-f3e9c90ef4a8")
     (sheetname "/User interface/")
-    (sheetfile "user-interface.kicad_sch")
+    (sheetfile "sheets/user-interface.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -15112,7 +15112,7 @@
           (size 1 1))))
     (path "/511f437a-43ce-5fdf-a4a8-f050f297ce69/14024795-0f10-513b-bd2c-2b2122b83155")
     (sheetname "/Power bridge/")
-    (sheetfile "power-bridge.kicad_sch")
+    (sheetfile "sheets/power-bridge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -15268,7 +15268,7 @@
           (size 1 1))))
     (path "/6d784996-061a-550d-aa09-b6704f3471cb/0f1ee7ad-a0eb-5dfe-955a-899d461281e6")
     (sheetname "/User interface/")
-    (sheetfile "user-interface.kicad_sch")
+    (sheetfile "sheets/user-interface.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -15432,7 +15432,7 @@
           (size 1 1))))
     (path "/7317968d-d4f4-5f5f-a9dd-47f552b73757/27eafd17-54e2-566f-bd10-da24472b8f79")
     (sheetname "/Output switch/")
-    (sheetfile "output-switch.kicad_sch")
+    (sheetfile "sheets/output-switch.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -15588,7 +15588,7 @@
           (size 1 1))))
     (path "/7317968d-d4f4-5f5f-a9dd-47f552b73757/3e06a154-06f3-56ba-8b67-5c4d3e64da28")
     (sheetname "/Output switch/")
-    (sheetfile "output-switch.kicad_sch")
+    (sheetfile "sheets/output-switch.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -15705,7 +15705,7 @@
           (thickness 0.15))))
     (path "/41bb7366-1c53-5442-a84d-54c6e6303f16/b845cd73-bc15-524c-b1cb-b6010fc53fce")
     (sheetname "/USB-C input/")
-    (sheetfile "usb-input.kicad_sch")
+    (sheetfile "sheets/usb-input.kicad_sch")
     (attr exclude_from_pos_files exclude_from_bom)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_circle
@@ -15830,7 +15830,7 @@
           (size 1 1))))
     (path "/7317968d-d4f4-5f5f-a9dd-47f552b73757/0a5f12b3-71a8-580f-920b-c87b286bf4fe")
     (sheetname "/Output switch/")
-    (sheetfile "output-switch.kicad_sch")
+    (sheetfile "sheets/output-switch.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -16002,7 +16002,7 @@
           (size 1 1))))
     (path "/511f437a-43ce-5fdf-a4a8-f050f297ce69/76ce2284-078a-5e90-98cf-5aa84462a712")
     (sheetname "/Power bridge/")
-    (sheetfile "power-bridge.kicad_sch")
+    (sheetfile "sheets/power-bridge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -16400,7 +16400,7 @@
           (size 1 1))))
     (path "/7317968d-d4f4-5f5f-a9dd-47f552b73757/a4c1f21c-8a9a-589c-8022-24db070ab4fc")
     (sheetname "/Output switch/")
-    (sheetfile "output-switch.kicad_sch")
+    (sheetfile "sheets/output-switch.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -16674,7 +16674,7 @@
           (size 1 1))))
     (path "/41bb7366-1c53-5442-a84d-54c6e6303f16/e216db8e-5bc4-50a5-8835-1ea71d569fff")
     (sheetname "/USB-C input/")
-    (sheetfile "usb-input.kicad_sch")
+    (sheetfile "sheets/usb-input.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -16842,7 +16842,7 @@
           (size 1 1))))
     (path "/f741e829-23df-511d-a3be-c5c9d643cb91/b342795a-d48e-51c2-ba4e-bc65b5c97d24")
     (sheetname "/Digital control/")
-    (sheetfile "digital-control.kicad_sch")
+    (sheetfile "sheets/digital-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -17148,7 +17148,7 @@
           (size 1 1))))
     (path "/6d784996-061a-550d-aa09-b6704f3471cb/2bd30d82-df5c-5169-a1b4-6293d2bed8e2")
     (sheetname "/User interface/")
-    (sheetfile "user-interface.kicad_sch")
+    (sheetfile "sheets/user-interface.kicad_sch")
     (attr through_hole)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -17530,7 +17530,7 @@
           (size 1 1))))
     (path "/da77f203-f074-58c6-af9e-6e2dc052bfdc/034e27a5-ccdf-5e9f-843c-996f6df7d560")
     (sheetname "/Regulation/")
-    (sheetfile "regulation.kicad_sch")
+    (sheetfile "sheets/regulation.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -17686,7 +17686,7 @@
           (size 1 1))))
     (path "/da77f203-f074-58c6-af9e-6e2dc052bfdc/d22b09fe-c036-53f3-90d8-2050601fffc9")
     (sheetname "/Regulation/")
-    (sheetfile "regulation.kicad_sch")
+    (sheetfile "sheets/regulation.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -17850,7 +17850,7 @@
           (size 1 1))))
     (path "/41bb7366-1c53-5442-a84d-54c6e6303f16/45657858-4542-53be-9599-7da35454942a")
     (sheetname "/USB-C input/")
-    (sheetfile "usb-input.kicad_sch")
+    (sheetfile "sheets/usb-input.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -18014,7 +18014,7 @@
           (size 1 1))))
     (path "/41bb7366-1c53-5442-a84d-54c6e6303f16/122c0497-5bf5-54a0-bf81-74280662c9eb")
     (sheetname "/USB-C input/")
-    (sheetfile "usb-input.kicad_sch")
+    (sheetfile "sheets/usb-input.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -18170,7 +18170,7 @@
           (size 1 1))))
     (path "/da77f203-f074-58c6-af9e-6e2dc052bfdc/dacac7ef-aaa4-5416-848f-14382079a832")
     (sheetname "/Regulation/")
-    (sheetfile "regulation.kicad_sch")
+    (sheetfile "sheets/regulation.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -18342,7 +18342,7 @@
           (size 1 1))))
     (path "/511f437a-43ce-5fdf-a4a8-f050f297ce69/aeb7fb23-f723-50d6-9048-81c5d8f44ec5")
     (sheetname "/Power bridge/")
-    (sheetfile "power-bridge.kicad_sch")
+    (sheetfile "sheets/power-bridge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -18522,7 +18522,7 @@
           (size 1 1))))
     (path "/41bb7366-1c53-5442-a84d-54c6e6303f16/70120d1a-5249-540e-a165-efa0e16df552")
     (sheetname "/USB-C input/")
-    (sheetfile "usb-input.kicad_sch")
+    (sheetfile "sheets/usb-input.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -18686,7 +18686,7 @@
           (size 1 1))))
     (path "/7317968d-d4f4-5f5f-a9dd-47f552b73757/bb93f841-7e1a-506b-8385-220ee0c73d88")
     (sheetname "/Output switch/")
-    (sheetfile "output-switch.kicad_sch")
+    (sheetfile "sheets/output-switch.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -18850,7 +18850,7 @@
           (size 1 1))))
     (path "/41bb7366-1c53-5442-a84d-54c6e6303f16/2d72cbfe-3053-58cb-a0e7-c7b74c1c1759")
     (sheetname "/USB-C input/")
-    (sheetfile "usb-input.kicad_sch")
+    (sheetfile "sheets/usb-input.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -19015,7 +19015,7 @@
           (size 1 1))))
     (path "/f741e829-23df-511d-a3be-c5c9d643cb91/383357a2-c3ba-5c0d-a2cd-6aaf0f5a3f1e")
     (sheetname "/Digital control/")
-    (sheetfile "digital-control.kicad_sch")
+    (sheetfile "sheets/digital-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -19171,7 +19171,7 @@
           (size 1 1))))
     (path "/41bb7366-1c53-5442-a84d-54c6e6303f16/87424468-fbe6-53b1-ad84-7f149d84fba4")
     (sheetname "/USB-C input/")
-    (sheetfile "usb-input.kicad_sch")
+    (sheetfile "sheets/usb-input.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -19338,7 +19338,7 @@
           (size 1 1))))
     (path "/da77f203-f074-58c6-af9e-6e2dc052bfdc/46dc3a8d-7d6b-5414-ba8b-fda4b2d3cd69")
     (sheetname "/Regulation/")
-    (sheetfile "regulation.kicad_sch")
+    (sheetfile "sheets/regulation.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -19605,7 +19605,7 @@
           (size 1 1))))
     (path "/7317968d-d4f4-5f5f-a9dd-47f552b73757/e263a610-29c6-5bb8-9f53-0306f5d51700")
     (sheetname "/Output switch/")
-    (sheetfile "output-switch.kicad_sch")
+    (sheetfile "sheets/output-switch.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -19761,7 +19761,7 @@
           (size 1 1))))
     (path "/7317968d-d4f4-5f5f-a9dd-47f552b73757/462a1520-2df0-5a8e-b3ac-73416bf6e40c")
     (sheetname "/Output switch/")
-    (sheetfile "output-switch.kicad_sch")
+    (sheetfile "sheets/output-switch.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -19928,7 +19928,7 @@
           (size 1 1))))
     (path "/511f437a-43ce-5fdf-a4a8-f050f297ce69/292628c2-8a90-5e6c-be19-199c012ca05e")
     (sheetname "/Power bridge/")
-    (sheetfile "power-bridge.kicad_sch")
+    (sheetfile "sheets/power-bridge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -20265,7 +20265,7 @@
           (size 1 1))))
     (path "/da77f203-f074-58c6-af9e-6e2dc052bfdc/e5a6506e-cfd0-54ee-a02c-9052dc946247")
     (sheetname "/Regulation/")
-    (sheetfile "regulation.kicad_sch")
+    (sheetfile "sheets/regulation.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -20432,7 +20432,7 @@
           (size 1 1))))
     (path "/511f437a-43ce-5fdf-a4a8-f050f297ce69/0fcf6962-1a85-5573-ba11-f1f157a093cb")
     (sheetname "/Power bridge/")
-    (sheetfile "power-bridge.kicad_sch")
+    (sheetfile "sheets/power-bridge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -20777,7 +20777,7 @@
           (size 1 1))))
     (path "/6d784996-061a-550d-aa09-b6704f3471cb/905fd46d-282f-5b6b-a3ad-126c4bab1507")
     (sheetname "/User interface/")
-    (sheetfile "user-interface.kicad_sch")
+    (sheetfile "sheets/user-interface.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -20934,7 +20934,7 @@
           (size 1 1))))
     (path "/da77f203-f074-58c6-af9e-6e2dc052bfdc/a9bbf113-8e94-5fca-8d3d-ec45f2d8ff63")
     (sheetname "/Regulation/")
-    (sheetfile "regulation.kicad_sch")
+    (sheetfile "sheets/regulation.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -21090,7 +21090,7 @@
           (size 1 1))))
     (path "/da77f203-f074-58c6-af9e-6e2dc052bfdc/e3f43a23-2339-5977-a7d3-2dc15d22a02f")
     (sheetname "/Regulation/")
-    (sheetfile "regulation.kicad_sch")
+    (sheetfile "sheets/regulation.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -21246,7 +21246,7 @@
           (size 1 1))))
     (path "/7317968d-d4f4-5f5f-a9dd-47f552b73757/59f69c11-9e8f-5db8-9d9c-ecea5fa067c4")
     (sheetname "/Output switch/")
-    (sheetfile "output-switch.kicad_sch")
+    (sheetfile "sheets/output-switch.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -21416,7 +21416,7 @@
           (size 1 1))))
     (path "/f741e829-23df-511d-a3be-c5c9d643cb91/d8f970f8-a60a-5f83-ad6b-7651e5ffeb65")
     (sheetname "/Digital control/")
-    (sheetfile "digital-control.kicad_sch")
+    (sheetfile "sheets/digital-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -22127,7 +22127,7 @@
           (size 1 1))))
     (path "/da77f203-f074-58c6-af9e-6e2dc052bfdc/49596858-baae-5e2e-a3de-f47e2af6729b")
     (sheetname "/Regulation/")
-    (sheetfile "regulation.kicad_sch")
+    (sheetfile "sheets/regulation.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -22741,7 +22741,7 @@
           (size 1 1))))
     (path "/41bb7366-1c53-5442-a84d-54c6e6303f16/231f0bd8-eba8-5b70-b956-0e06abea1e0a")
     (sheetname "/USB-C input/")
-    (sheetfile "usb-input.kicad_sch")
+    (sheetfile "sheets/usb-input.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -22908,7 +22908,7 @@
           (size 1 1))))
     (path "/7317968d-d4f4-5f5f-a9dd-47f552b73757/bef8ea79-da5e-5e3d-b4ee-48519cb60866")
     (sheetname "/Output switch/")
-    (sheetfile "output-switch.kicad_sch")
+    (sheetfile "sheets/output-switch.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -23245,7 +23245,7 @@
           (size 1 1))))
     (path "/da77f203-f074-58c6-af9e-6e2dc052bfdc/d7f48d0a-1f54-54ac-b74f-b56764902e3c")
     (sheetname "/Regulation/")
-    (sheetfile "regulation.kicad_sch")
+    (sheetfile "sheets/regulation.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -23409,7 +23409,7 @@
           (size 1 1))))
     (path "/511f437a-43ce-5fdf-a4a8-f050f297ce69/586bc011-efc3-5cef-b839-25939c364cd7")
     (sheetname "/Power bridge/")
-    (sheetfile "power-bridge.kicad_sch")
+    (sheetfile "sheets/power-bridge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -23566,7 +23566,7 @@
           (size 1 1))))
     (path "/41bb7366-1c53-5442-a84d-54c6e6303f16/185c12b5-bb50-511a-bcb2-2af26a2c798d")
     (sheetname "/USB-C input/")
-    (sheetfile "usb-input.kicad_sch")
+    (sheetfile "sheets/usb-input.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -23730,7 +23730,7 @@
           (size 1 1))))
     (path "/da77f203-f074-58c6-af9e-6e2dc052bfdc/d72254dc-29de-5c65-b74c-06985f9a8ca6")
     (sheetname "/Regulation/")
-    (sheetfile "regulation.kicad_sch")
+    (sheetfile "sheets/regulation.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -23886,7 +23886,7 @@
           (size 1 1))))
     (path "/da77f203-f074-58c6-af9e-6e2dc052bfdc/fe271a4a-8eb3-55ac-ac20-59ff21cc21a8")
     (sheetname "/Regulation/")
-    (sheetfile "regulation.kicad_sch")
+    (sheetfile "sheets/regulation.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -24042,7 +24042,7 @@
           (size 1 1))))
     (path "/41bb7366-1c53-5442-a84d-54c6e6303f16/7ca71696-39aa-5136-808b-c6eaeab6d3fe")
     (sheetname "/USB-C input/")
-    (sheetfile "usb-input.kicad_sch")
+    (sheetfile "sheets/usb-input.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -24198,7 +24198,7 @@
           (size 1 1))))
     (path "/da77f203-f074-58c6-af9e-6e2dc052bfdc/7956bec7-fad3-5e2e-acd5-5cc5990c2910")
     (sheetname "/Regulation/")
-    (sheetfile "regulation.kicad_sch")
+    (sheetfile "sheets/regulation.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -24363,7 +24363,7 @@
           (size 1 1))))
     (path "/41bb7366-1c53-5442-a84d-54c6e6303f16/ee549702-a28e-5a3a-900a-8b489f30f28f")
     (sheetname "/USB-C input/")
-    (sheetfile "usb-input.kicad_sch")
+    (sheetfile "sheets/usb-input.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -24622,7 +24622,7 @@
           (size 1 1))))
     (path "/7317968d-d4f4-5f5f-a9dd-47f552b73757/67b092ec-d988-5ce3-ba14-033014a9d393")
     (sheetname "/Output switch/")
-    (sheetfile "output-switch.kicad_sch")
+    (sheetfile "sheets/output-switch.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -24940,7 +24940,7 @@
           (size 1 1))))
     (path "/511f437a-43ce-5fdf-a4a8-f050f297ce69/e9397746-0be1-52c7-abce-5ea9fe216901")
     (sheetname "/Power bridge/")
-    (sheetfile "power-bridge.kicad_sch")
+    (sheetfile "sheets/power-bridge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line

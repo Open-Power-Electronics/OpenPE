@@ -1,5 +1,5 @@
 {
-  "pfc-boost-stm32": {
+  "boost-pfc": {
     "lf_rectifier": {
       "K1": {
         "Reference": [129.54, 58.5],
@@ -36,7 +36,7 @@
         "Value": [83.185, 111.68]
       }
     },
-    "pfc-boost-stm32": {
+    "boost-pfc": {
       "J1": {
         "Value": [80.645, 73.12],
         "Reference": [80.645, 70.57]

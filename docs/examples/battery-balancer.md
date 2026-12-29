@@ -1,6 +1,6 @@
 # Battery Balancer
 
-[All examples](README.md#catalog) · [Project](../../examples/battery-balancer/battery-balancer.kicad_pro) · [Schematic](../../examples/battery-balancer/battery-balancer.kicad_sch) · [Layout](../../examples/battery-balancer/battery-balancer.kicad_pcb) · [Assembly](../../examples/battery-balancer/battery-balancer.FCStd) · [SPICE](../../examples/battery-balancer/SPICE.md) · [Parts](../../examples/battery-balancer/SOURCING.md)
+[All examples](README.md#catalog) · [Project](../../examples/battery-balancer/battery-balancer.kicad_pro) · [Schematic](../../examples/battery-balancer/battery-balancer.kicad_sch) · [Layout](../../examples/battery-balancer/battery-balancer.kicad_pcb) · [Assembly](../../examples/battery-balancer/battery-balancer.FCStd) · [SPICE](../../examples/battery-balancer/docs/README.md#transient-simulation) · [Parts](../../examples/battery-balancer/docs/README.md#component-selection)
 
 Trace one cell through the fuse bank, monitor and passive balancing network. The **Testbench** child sheet contains the virtual 16-cell stack. The hardware needs external supervision.
 
@@ -30,7 +30,7 @@ its series resistors to T501 or T502 and the isolated headers. J501 and J502
 use opposite pin order for the positive and negative signals. J401 has
 17 cell taps and three unused positions. The two rows of J201 carry
 GPIO1–8 and eight returns. The 44 contacts have a 2 mm pitch.
-The [four Harwin headers](../../examples/battery-balancer/SOURCING.md)
+The [four Harwin headers](../../examples/battery-balancer/docs/README.md#component-selection)
 use 0.70 mm signal holes in the board and local package library.
 
 ## Board and mounting
@@ -40,12 +40,12 @@ The 24-solid assembly has wide end cutouts for the cell harnesses, two bridges w
 Each plated mount H1–H4 has nine touching lands numbered 1. The conversion
 keeps one isolated node per mount and uses 1.02 mm satellite lands around
 the original 0.5 mm drills. It preserves the custom rule file and refills
-the board. See the [modification notice](../../examples/battery-balancer/NOTICE.txt),
-[upstream notices](../../examples/battery-balancer/UPSTREAM-NOTICE.md) and
-[component library information](../../examples/battery-balancer/LIBRARY-NOTICE.md).
+the board. See the [modification notice](../../examples/battery-balancer/LICENSES/NOTICE.txt),
+[upstream notices](../../examples/battery-balancer/LICENSES/UPSTREAM-NOTICE.md) and
+[component library information](../../examples/battery-balancer/LICENSES/LIBRARY-NOTICE.md).
 
 ## Source and verification
 
 The 99 × 61 mm board uses 8 copper layers with 198 footprints, 1320 track segments and 368 vias. See the [conversion checks and DRC limits](MAINTENANCE.md#shared-converter-checks) and [enclosure comparison](README.md#enclosures).
 
-OpenPE adapts [Cell monitoring unit by Gerhard Malberg](https://github.com/gerhardmalberg/bms-cmu-bq79616-hardware/tree/9aa976c289820253000bae025cf8e88dceaa9ef1) under [CERN-OHL-P-2.0](../../examples/battery-balancer/LICENSE.txt). Keep the license, credits, notices and corresponding source with the hardware.
+OpenPE adapts [Cell monitoring unit by Gerhard Malberg](https://github.com/gerhardmalberg/bms-cmu-bq79616-hardware/tree/9aa976c289820253000bae025cf8e88dceaa9ef1) under [CERN-OHL-P-2.0](../../examples/battery-balancer/LICENSES/CERN-OHL-P-2.0.txt). Keep the license, credits, notices and corresponding source with the hardware.

@@ -18116,7 +18116,7 @@
     (diameter 0)
     (color 0 0 0 0)
     (uuid "73b6e564-8632-5a05-aa96-3e3635998b9b"))
-  (text "UC3845B   /   ISOLATED DC-DC"
+  (text "EMC FLYBACK   /   UC3845B"
     (exclude_from_sim no)
     (at 12.7 6.35 0)
     (effects

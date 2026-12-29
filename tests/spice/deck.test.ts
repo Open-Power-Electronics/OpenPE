@@ -14,7 +14,7 @@ import {
   spiceNets,
 } from '../../plugins/spice-simulation/domain/spice';
 import { ProjectCore } from '../../core/project-core';
-import { projectSchematicPages } from '../../lib/kicad/project';
+import { projectFromNativeFiles, projectSchematicPages } from '../../lib/kicad/project';
 import { waveformIndices } from '../../lib/simulation/waveform-samples';
 import { validatedSimulationResult } from '../../plugins/spice-simulation/domain/waveform';
 import { parseWaveforms, runSimulation } from '../../plugins/spice-simulation/host/spice.mjs';
@@ -63,6 +63,32 @@ test('a supported switching stage compiles when its switch is on a child sheet',
   assert.equal(node(part('J3'), '1'), node(sw, '1'));
   assert.ok(deck.netlist.includes(`VPWM ${node(sw, '1')} ${node(sw, '3')} PULSE`));
   assert.equal(defaultTransient(circuit).switchId, sw.id);
+});
+
+test('a load extracted twice stays connected after reopening the nested sheets', () => {
+  const root = switchingStageFixture();
+  const core = new ProjectCore(createProject(root));
+  const load = root.parts.find(({ ref }) => ref === 'R1')!;
+  const extract = (schematicId: string) =>
+    core.execute('schematic.sheet.extract', { schematicId, ids: [load.id] }) as {
+      schematicId: string;
+    };
+  const stage = extract(root.id);
+  const nested = extract(stage.schematicId);
+  const pages = projectSchematicPages(projectFromNativeFiles(core.getNativeFiles()));
+  assert.equal(pages.length, 3);
+  for (const page of pages.slice(1)) assert.match(page.fileName!, /^sheets\/[^/]+\.kicad_sch$/);
+  assert.equal(pages[2].parentId, stage.schematicId);
+  assert.equal(pages[2].circuit.id, nested.schematicId);
+  assert.equal(pages[2].circuit.parts[0].id, load.id);
+  const circuit = spiceCircuitForPages(pages);
+  const { node } = spiceNets(circuit);
+  const output = circuit.parts.find(({ ref }) => ref === 'J2')!;
+  assert.equal(node(load, '1'), node(output, '1'));
+  assert.equal(node(load, '2'), '0');
+  assert.ok(
+    buildSpiceDeck(circuit, defaultTransient(root)).traces.some((t) => t.label.startsWith('I(R1)')),
+  );
 });
 
 test('Buck netlist uses actual pin numbers and source-referenced PWM without changing the project', () => {

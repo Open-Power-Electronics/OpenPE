@@ -229,22 +229,24 @@ try {
     return element.querySelector('.message-author').getBoundingClientRect().height;
   });
   await input.fill('Draft typed while waiting');
+  assert.equal(await button('Stop generation').count(), 0);
   await input.dispatchEvent('compositionstart');
   await input.dispatchEvent('keydown', { key: 'Escape', keyCode: 27, isComposing: false });
-  await button('Stop generation').click();
+  await button('Queue message').click();
   assert.equal(
     await input.evaluate((element) => element === document.activeElement),
     true,
-    'Pointer Stop cannot blur an unfinished composition.',
+    'Pointer Queue cannot blur an unfinished composition.',
   );
   assert.equal(
     beforeText.closed,
     false,
-    'Composition lifecycle blocks Escape and pointer Stop even without event flags.',
+    'Composition blocks Escape even when the event flag is missing.',
   );
-  await button('Stop generation').waitFor();
+  assert.equal(await input.inputValue(), 'Draft typed while waiting');
   await input.dispatchEvent('compositionend');
   await input.fill('');
+  assert.equal(await button('Stop generation').getAttribute('title'), 'Stop generation');
   await input.dispatchEvent('compositionstart');
   await button('Stop generation').click();
   assert.equal(
@@ -256,7 +258,7 @@ try {
   await input.dispatchEvent('compositionend');
   await input.fill('Draft typed while waiting');
   assert.equal(await input.getAttribute('aria-keyshortcuts'), null);
-  assert.equal(await button('Stop generation').getAttribute('title'), 'Stop generation');
+  assert.equal(await button('Stop generation').count(), 0);
   for (const event of [
     { key: 'Escape', isComposing: true, keyCode: 229 },
     { key: 'Escape', keyCode: 229 },
@@ -269,7 +271,7 @@ try {
     false,
     'Composition, repeat and modified Escape cannot stop a run.',
   );
-  await button('Stop generation').waitFor();
+  await button('Queue message').waitFor();
   const permission = visibleChat.getByRole('combobox', { name: 'Agent permissions', exact: true });
   await permission.click();
   await page.keyboard.press('Escape');
@@ -393,7 +395,7 @@ try {
   emit(partial, { type: 'status', stage: 'thinking', text: 'Model reasoning…' });
   assert.equal(await visibleChat.locator('.chat-progress').count(), 0);
   await input.fill('Continue with a different question');
-  await stop(partial);
+  await stop(partial, true);
   assert.equal(await visibleChat.locator('.chat-progress').count(), 0);
   assert.equal(await input.inputValue(), 'Continue with a different question');
   assistant = (await messages()).at(-1);

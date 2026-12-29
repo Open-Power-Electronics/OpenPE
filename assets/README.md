@@ -12,7 +12,7 @@ Update the diagram and contract together when implemented boundaries change. `np
 
 Both READMEs use [architecture.svg](readme/architecture.svg) for a compact view of the [architecture layers](../docs/ARCHITECTURE.md#architecture-layers). It follows the workflow video's layout with Core and Plugins below the Uniform API.
 
-Both READMEs use `<picture>` to switch the [logo](../docs/design/foundation.md#brand-signal-e), badges and project views with `prefers-color-scheme`. The architecture SVG switches its own palette. All four views show the native [EMC Flyback project](../docs/examples/emc-flyback.md). The workspace, schematic and layout screenshots were captured in an isolated browser session from the development build after v0.3.1, with dimensions grouped under **Graphics** in Layout’s **Selection** panel. The Assembly renders come from v0.3.0. These views require no Agent replies or simulation results.
+Both READMEs use `<picture>` to switch the [logo](../docs/design/foundation.md#brand-signal-e), badges and project views with `prefers-color-scheme`. The architecture SVG switches its own palette. All four views show the native [EMC Flyback project](../docs/examples/emc-flyback.md). Capture both workspace themes at 2960 × 1898 pixels with the [browser renderer fixture](../scripts/test-support/renderer.mjs), desktop title bar and bundled plugins enabled. The two 1672 × 940 detail views show the same [primary loop](../docs/examples/emc-flyback.md#loop-tags) in Schematic and Layout.
 
 | View in OpenPE | Light image under `readme/` | Dark image under `readme/` |
 | --- | --- | --- |
@@ -21,7 +21,7 @@ Both READMEs use `<picture>` to switch the [logo](../docs/design/foundation.md#b
 | Layout with the same tag active, including the saved copper pours | `primary-loop-layout-light.webp` | `primary-loop-layout.webp` |
 | Assembly render of the populated PCB and 33 solids from `emc-flyback.FCStd` | `model-cad-light.jpg` | `model-cad.jpg` |
 
-Keep the 2× WebP captures lossless. Both Assembly renders use 128 samples per pixel. The [website](https://github.com/Open-Power-Electronics/open-power-electronics.github.io/tree/main/public/media) shares the light workspace screenshot and uses the 2048 × 1152 dark Assembly render for its social preview and `openpe-workflow-demo.jpg`. The 2560 × 1440 light render shows the same assembly on white without a logo, axes or scale, as in the opening frame of the workflow video. The [design attribution](../README.md#acknowledgements) applies to all four views.
+Keep the 2× WebP captures lossless. Both Assembly renders use 128 samples per pixel. The [website](https://github.com/Open-Power-Electronics/open-power-electronics.github.io/tree/main/public/media) shares the light workspace screenshot and uses the 2048 × 1152 dark Assembly render for its social preview. The 2560 × 1440 light render shows the same assembly on white without a logo, axes or scale, as in the opening frame of the workflow video. The [design attribution](../README.md#acknowledgements) applies to all four views.
 
 ## Home artwork
 

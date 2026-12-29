@@ -138,6 +138,16 @@ When deletion detaches a branch and the root has a different filename, Core
 records that root in the native setting if it was implicit. Detached sheet
 files stay on disk and leave the project's native set only after their last
 reachable instance is detached.
+
+OpenPE places new and extracted child files in the project's `sheets/`
+directory at every hierarchy depth. Each `Sheetfile` is relative to its parent
+drawing. For example, the root refers to `sheets/Stage.kicad_sch` and Stage
+refers to its child as `Driver.kicad_sch`. From an existing drawing in
+`legacy/`, the same child is `../sheets/Driver.kicad_sch`. Upward references
+are accepted only when they match the direct relative path to a file in
+the project's `sheets/` directory. Opening, saving and Save as preserve
+existing child locations and references.
+
 The native `sheet` record retains its UUID, geometry, pin shapes, properties and
 instances. A manually positioned name uses the native `Sheetname` property
 coordinates. One block can have up to 256 distinct pins and one drawing can

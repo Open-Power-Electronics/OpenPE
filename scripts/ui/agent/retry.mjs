@@ -149,7 +149,7 @@ try {
   const configure = (patch) => page.evaluate((patch) => window.configure(patch), patch);
   const emit = (event) => page.evaluate((event) => window.emit(event), event);
   async function request(count) {
-    await button('Stop generation').waitFor();
+    await button('Queue message').or(button('Stop generation')).waitFor();
     await waitForAsync(page, (n) => window.requests.length >= n, count);
     assert.equal(await page.evaluate(() => window.requests.length), count);
     assert.equal(await retry.count(), 0, 'A running conversation has no Retry controls.');
@@ -266,7 +266,8 @@ try {
   const partial = 'The measured voltage is 5 V.';
   await emit({ type: 'text-delta', delta: partial });
   await chat.getByText(partial, { exact: true }).waitFor();
-  await button('Stop generation').click();
+  assert.equal(await button('Stop generation').count(), 0);
+  await input.press('Escape');
   await chat.getByText('Generation stopped', { exact: true }).waitFor();
   assert.equal(await retry.count(), 2);
   await retry.last().evaluate((el) => {
@@ -280,6 +281,7 @@ try {
 
   // A paused queue stays paused through Retry. Resume wins even before the next render.
   await input.fill('');
+  assert.equal(await button('Stop generation').count(), 0);
   await button('Queue message').click();
   await button('Preview queued message').waitFor();
   await emit({ type: 'done', outcome: 'failed' });

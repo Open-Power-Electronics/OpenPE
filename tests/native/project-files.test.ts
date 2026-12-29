@@ -191,6 +191,80 @@ test('opening a named root leaves detached sheet files on disk and outside the p
   }
 });
 
+test('adding a child from an existing KiCad folder keeps the original hierarchy on disk', async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'openpe-native-hierarchy-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const initial = createBlankProject();
+  const core = new ProjectCore(initial);
+  const add = (target: ProjectCore, schematicId: string, name: string) =>
+    target.execute('schematic.sheet.create', {
+      schematicId,
+      name,
+      fileName: name + '.kicad_sch',
+      position: { x: 25.4, y: 25.4 },
+      pins: [],
+    }) as { schematicId: string };
+  const stage = add(core, initial.schematic.id, 'Stage');
+  add(core, initial.schematic.id, 'Flat');
+  const legacy = projectNativeFiles(core.getSnapshot().project!, 'circuit.kicad_pro');
+  const root = legacy.files.find(({ name }) => name === 'circuit.kicad_sch')!;
+  const parent = legacy.files.find(({ name }) => name === 'sheets/Stage.kicad_sch')!;
+  const flat = legacy.files.find(({ name }) => name === 'sheets/Flat.kicad_sch')!;
+  parent.name = 'old/power/Stage.kicad_sch';
+  flat.name = 'Flat.kicad_sch';
+  root.source = root.source
+    .replace('sheets/Stage.kicad_sch', parent.name)
+    .replace('sheets/Flat.kicad_sch', flat.name);
+  const entry = path.join(directory, legacy.entry);
+  await writeNativeProject(entry, legacy, atomicWrite);
+  const loaded = await readNativeProject(entry);
+  const opened = new ProjectCore(projectFromNativeFiles(loaded));
+  const ordered = (files: typeof legacy.files) =>
+    files.slice().sort((a, b) => a.name.localeCompare(b.name));
+  assert.deepEqual(ordered(opened.getNativeFiles().files), ordered(loaded.files));
+  add(opened, stage.schematicId, 'Driver');
+  const saved = opened.getNativeFiles();
+  for (const original of [root, flat])
+    assert.deepEqual(
+      saved.files.find(({ name }) => name === original.name),
+      original,
+    );
+  const changed = saved.files.find(({ name }) => name === parent.name)!;
+  const reference = '../../sheets/Driver.kicad_sch';
+  assert.ok(changed.source.includes('"' + reference + '"'));
+  assert.ok(saved.files.some(({ name }) => name === 'sheets/Driver.kicad_sch'));
+  await writeNativeProject(entry, saved, atomicWrite);
+  const reopened = projectFromNativeFiles(await readNativeProject(entry));
+  assert.deepEqual(ordered(projectNativeFiles(reopened).files), ordered(saved.files));
+  const copy = projectNativeFiles(reopened, 'copy.kicad_pro');
+  const copyNames = copy.files
+    .map(({ name }) => name)
+    .filter((name) => name.endsWith('.kicad_sch'));
+  assert.deepEqual(
+    copyNames.sort(),
+    [flat.name, parent.name, 'copy.kicad_sch', 'sheets/Driver.kicad_sch'].sort(),
+  );
+  projectFromNativeFiles(copy);
+  for (const invalid of [
+    '../../../sheets/Driver.kicad_sch',
+    '../../Flat.kicad_sch',
+    '../../sheets/../Flat.kicad_sch',
+    '../sheets/Driver.kicad_sch',
+  ]) {
+    const source = changed.source.replace(reference, invalid);
+    assert.throws(
+      () =>
+        projectFromNativeFiles({
+          ...saved,
+          files: saved.files.map((file) => (file === changed ? { ...file, source } : file)),
+        }),
+      /contained relative/,
+    );
+    await writeFile(path.join(directory, parent.name), source);
+    await assert.rejects(readNativeProject(entry), /must stay inside/);
+  }
+});
+
 test('deleting a branch preserves a differently named root on Save and reopen', async () => {
   const directory = await mkdtemp(path.join(tmpdir(), 'openpe-native-files-'));
   try {
@@ -222,8 +296,8 @@ test('deleting a branch preserves a differently named root on Save and reopen', 
       ['Drawing.kicad_sch'],
     );
     assert.equal(
-      await readFile(path.join(directory, 'Stage.kicad_sch'), 'utf8'),
-      before.files.find(({ name }) => name === 'Stage.kicad_sch')!.source,
+      await readFile(path.join(directory, 'sheets/Stage.kicad_sch'), 'utf8'),
+      before.files.find(({ name }) => name === 'sheets/Stage.kicad_sch')!.source,
     );
     const saveAs = projectNativeFiles(opened.getSnapshot().project!, 'renamed.kicad_pro');
     assert.equal(projectFromNativeFiles(saveAs).schematic.id, schematicId);

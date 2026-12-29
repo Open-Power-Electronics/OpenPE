@@ -22,7 +22,7 @@ import previewLock from '../../server/step-preview-lock.json';
 import { checkPackagedExamples } from '../../scripts/check-packaged-modules.mjs';
 import { checkInstalledExamples, packExamples } from '../../scripts/pack-examples.mjs';
 import { sha256 } from '../../scripts/standard-examples.mjs';
-import { featuredGuides } from '../../scripts/examples/shared/featured-guides';
+import { powerGuides, hardwareLicense } from '../../scripts/examples/power/project-guides';
 import { variantSymbols } from '../../scripts/examples/shared/local-libraries';
 import {
   prepareExampleFootprints,
@@ -91,7 +91,7 @@ test('packaging admits only reviewed originals and the pinned model sidecars', a
   }
   const root = await temporary(t);
   const output = path.join(root, 'examples-native');
-  assert.equal(await packExamples(root), 813);
+  assert.equal(await packExamples(root), 784);
   checkPackagedExamples(output);
   const discovered = await discoverExamples(output, nativeName);
   assert.deepEqual(discovered.warnings, []);
@@ -108,21 +108,18 @@ test('packaging admits only reviewed originals and the pinned model sidecars', a
         await readFile(path.join(original, name)),
       );
   }
-  for (const { directory, file, title } of homeExamples) {
+  for (const { directory, file } of homeExamples) {
     const installed = path.join(output, directory);
     for (const name of [
-      'LICENSE.txt',
-      'NOTICE.txt',
+      'LICENSES/' + hardwareLicense(file),
+      'LICENSES/NOTICE.txt',
       file + '.FCStd',
       'sym-lib-table',
       'fp-lib-table',
       'symbols/' + file + '.kicad_sym',
-      'MODEL-SOURCES.md',
-      'MOUNTING-HARDWARE.md',
-      'manifest.json',
-      'SPICE.md',
-      'SOURCING.md',
-      'SOURCING.csv',
+      'docs/README.md',
+      'docs/manifest.json',
+      'docs/SOURCING.csv',
     ])
       assert.deepEqual(
         await readFile(path.join(installed, name)),
@@ -133,16 +130,31 @@ test('packaging admits only reviewed originals and the pinned model sidecars', a
       packages.some((name) => name.endsWith('.kicad_mod')),
       file,
     );
-    if (file === 'emc-flyback') continue;
+    const mainFiles = (await readdir(installed, { withFileTypes: true }))
+      .filter((item) => item.isFile())
+      .map((item) => item.name)
+      .sort();
+    const expected = [
+      file + '.kicad_pro',
+      file + '.kicad_sch',
+      file + '.kicad_pcb',
+      file + '.FCStd',
+      'fp-lib-table',
+      'sym-lib-table',
+    ];
+    if (['emc-flyback', 'battery-balancer', 'llc-converter'].includes(file))
+      expected.push(file + '.kicad_dru');
+    assert.deepEqual(mainFiles, expected.sort(), directory);
     const native = await readNativeProject(path.join(installed, file + '.kicad_pro'));
     const project = projectFromNativeFiles(native);
-    for (const [name, text] of featuredGuides(project, file, title))
+    for (const [name, text] of await powerGuides(project, file))
       assert.equal(
         await readFile(path.join(installed, name), 'utf8'),
         text,
         directory + '/' + name,
       );
-    const manifest = JSON.parse(await readFile(path.join(installed, 'manifest.json'), 'utf8'));
+    if (file === 'emc-flyback') continue;
+    const manifest = JSON.parse(await readFile(path.join(installed, 'docs/manifest.json'), 'utf8'));
     const assets = [...Object.values(manifest.models), manifest.spice];
     assert.deepEqual(
       assets.map((asset) => asset.file).sort(),

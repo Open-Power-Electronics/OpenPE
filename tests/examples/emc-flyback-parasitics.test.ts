@@ -250,7 +250,7 @@ test('EMC Flyback verifies Net and Terminal parasitics for every native PCB net'
       const currentFiles = sourceFiles(current);
       assert.deepEqual(
         [...currentFiles.keys()].sort(),
-        [...baseline.keys(), 'copper-rl.kicad_sch'].sort(),
+        [...baseline.keys(), 'sheets/copper-rl.kicad_sch'].sort(),
       );
       for (const [name, file] of baseline)
         if (name === 'emc-flyback.kicad_sch')

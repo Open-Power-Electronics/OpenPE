@@ -822,42 +822,42 @@ im","no"],["in_bom","yes"],["on_board","yes"],["in_pos_files","yes"],["dnp","no"
 wireDefaults=nativeDefaults([["stroke",["width","0"],["type","default"]]]),junctionDefaults=nativeDefaults([["diameter","0"],["color","0","0","0","0"]]);function omitNativeDefaults(nodes,defaults){
 if(!nodes?.length)return[];let counts=new Map;for(let node of nodes){let key=String(node[0]);defaults.has(key)&&counts.set(key,(counts.get(key)??0)+1)}return nodes.
 filter(node=>{let key=String(node[0]);return counts.get(key)!==1||defaults.get(key)!==JSON.stringify(node)})}function nonDefaultComponentDetails(nodes){return omitNativeDefaults(
-nodes,componentDefaults)}function powerGrounds(stem){return stem==="pfc-boost-stm32"?["GND_311V"]:[]}function powerCircuit(d,stem){let nets=spiceNets(d,powerGrounds(stem)),groups=new Map(
-[["0",["0"]]]),devices=new Map,parts=new Map,definitions2=new Map,entries=new Set;for(let part of d.parts){let{ref,libId}=part,lib=spiceLibrary(d,part),marker=ref.
-startsWith("#")&&!!child(lib,"power");if(!marker&&!/^[A-Z][A-Za-z_]*[0-9]+(?:\.[0-9]+)?$/.test(ref))throw new Error("Unsupported power-stage reference "+ref+".");
-let unit=part.unit||1,key=ref+"/"+unit;if(parts.has(key))throw new Error(ref+": duplicate unit "+unit+".");let fields2=partFields(part),active=participatesInSimulation(
-part),kind=marker?"power":active?fields2["Sim.Device"]:"off",primitive2=["R","L","C"].includes(kind),source2=["V","I"].includes(kind),mode=simulationModelSource(
-fields2),fixed=Object.entries(fields2).filter(([k])=>!(!isSimulationField(k)||k==="OpenPE.ModelSource"&&mode===(kind==="SUBCKT"?"external":"basic")||k==="OpenPE\
-.PassiveModel"&&primitive2&&activePassiveModel(fields2)===kind||primitive2&&["OpenPE.SeriesResistance","OpenPE.InitialVoltage","OpenPE.InitialCurrent"].includes(
-k)||source2&&["Sim.Params","Sim.Type","OpenPE.SourceType"].includes(k))).sort(([a],[b])=>a<b?-1:a>b?1:0);if(!kind||active&&!marker&&kind!=="SUBCKT"&&!source2&&!primitive2)
-throw new Error(ref+": restore the reviewed SPICE model.");let pins=unitPins(lib,unit),symbolKey=libId+"/"+unit,symbol=JSON.stringify([child(lib,"power")?.slice(
-1),children(lib,"property").filter(p=>isSimulationField(val(p))).map(p=>[val(p),val(p,2)]).sort(),pins.map(pin=>JSON.stringify([val(child(pin,"number")),val(child(
-pin,"name")),pin[1],pin[2],child(pin,"at")?.slice(1),child(pin,"length")?.slice(1)])).sort()]);if(definitions2.has(symbolKey)&&definitions2.get(symbolKey)!==symbol)
-throw new Error(ref+": inconsistent power-stage pin definitions.");definitions2.set(symbolKey,symbol),kind==="SUBCKT"&&entries.add(fields2["Sim.Name"]);let device=devices.
-get(ref)??{part,fields:fields2,kind,terminals:new Map};if(device.kind!==kind||device.part.libId!==libId)throw new Error(ref+": inconsistent device units.");unit===
-1&&(device.part=part),marker||devices.set(ref,device);for(let pin of pins){let number=val(child(pin,"number"));if(!/^[a-zA-Z0-9]+$/.test(number))throw new Error(
-ref+": unexpected pin "+number+".");let node=nets.node(part,number);if(device.terminals.has(number)&&device.terminals.get(number)!==node)throw new Error(ref+": \
-conflicting pin "+number+".");device.terminals.set(number,node);let peers=groups.get(node)??[];peers.push(key+"."+number),groups.set(node,peers)}let signature2=[
-symbolKey,kind,active,primitive2||source2?"":part.value,nonDefaultComponentDetails(["on_board","in_bom","dnp"].flatMap(tag=>children(part.raw??[],tag))),...fixed.
-map(([name,value2])=>[name,value2])];parts.set(key,JSON.stringify(signature2))}let profile={symbols:Object.fromEntries([...definitions2].sort(([a],[b])=>a<b?-1:
-a>b?1:0)),noConnectPins:spiceNoConnectPins(d),entries:[...entries].sort(),parts:Object.fromEntries([...parts].sort(([a],[b])=>a<b?-1:a>b?1:0)),nets:[...groups.values()].
-map(group=>group.sort().join(" ")).sort()};return{nets,devices,profile}}function checkPowerProfile(actual,expected){for(let key of new Set([...Object.keys(expected.
-parts),...Object.keys(actual.parts)]))if(actual.parts[key]!==expected.parts[key])throw new Error(key.split("/")[0]+": restore the reviewed power-stage device, p\
-in mapping and simulation settings.");for(let key of new Set([...Object.keys(expected.symbols),...Object.keys(actual.symbols)]))if(actual.symbols[key]!==expected.
-symbols[key])throw new Error(key+": restore the reviewed symbol pins and model fields.");if(JSON.stringify(actual.noConnectPins)!==JSON.stringify(expected.noConnectPins))
-throw new Error("Restore the reviewed open power-stage terminals.");if(actual.nets.length!==expected.nets.length||actual.nets.some((net,i)=>net!==expected.nets[i])){
-let known=new Set(expected.nets),pin=actual.nets.find(net=>!known.has(net))?.split(" ").find(p=>p!=="0");throw new Error("The power-stage wiring changed"+(pin?"\
- near "+pin.split("/")[0]:"")+". Restore the reviewed connections before running this model.")}}var power_models_lock_default={projects:{"emc-flyback":{id:"openpe-emc",sha256:"65a1a7c660913611c30cf2e4c65d12563e04e21d38f1ee5c5742021635ca4063",file:"models/O\
-penPE_EMC.lib"},"pfc-boost-stm32":{id:"openpe-pfc",sha256:"876206ea5993d24dc9843d0e430ed46c05aa2e046e7b4d2c8406cfadcab7730c",file:"models/OpenPE_PFC.lib"},"usb-\
-c-buck-boost":{id:"openpe-usb",sha256:"4a4a211afac9ef051b72b3081477d276f2fb7beb85983a7e024afad5b5d71868",file:"models/OpenPE_USB.lib"},"bldc-inverter":{id:"open\
-pe-bldc",sha256:"d54cd05aee1d27e9c17c874be296d636a3127c390d6e9cc35174650544d78c18",file:"models/OpenPE_BLDC.lib"},"battery-balancer":{id:"openpe-bms",sha256:"ca\
-6dba9aa1c9a739da8816fc49fcaf5d942d80b3fc04b5e7b1721c12df6f897a",file:"models/OpenPE_BMS.lib"},"llc-converter":{id:"openpe-llc",sha256:"85902e71e0039f904194b6d17\
-2e976a92705d1d9c8551397fecf93ea03f463b9",file:"models/OpenPE_LLC.lib"},"lm5116-buck":{id:"openpe-buck",sha256:"ce51e77cd3f8aebbbcc52e8fd4535050f08c40abfcc0dbb66\
-5a8bf35d9a0f5f0",file:"models/OpenPE_BUCK.lib"},"adp1074-forward":{id:"openpe-acf",sha256:"5e3d145f7e627546e3c36d86fb46f045e627446b05a3bbe46967976527a76f88",file:"\
-models/OpenPE_ACF.lib"},"lt8710-sepic":{id:"openpe-sepic",sha256:"f9d502a3002c39ac41b43ead10dbbff509cf0ea41185ba3de576ad7890e565a8",file:"models/OpenPE_SEPIC.li\
-b"}}};var power_spice_profiles_default={"pfc-boost-stm32":{symbols:{"74xGxx:74LVC1G08/1":'[null,[],["[\\"1\\",\\"\\",\\"input\\",\\"line\\",[\\"-15.24\\",\\"2.54\\",\\"0\\"],[\\"7.6\
-2\\"]]","[\\"2\\",\\"\\",\\"input\\",\\"line\\",[\\"-15.24\\",\\"-2.54\\",\\"0\\"],[\\"7.62\\"]]","[\\"3\\",\\"GND\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"-10.16\\",\\"90\\"],[\\"5.08\\"]]","[\
-\\"4\\",\\"\\",\\"output\\",\\"line\\",[\\"12.7\\",\\"0\\",\\"180\\"],[\\"7.62\\"]]","[\\"5\\",\\"VCC\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"10.16\\",\\"270\\"],[\\"5.08\\"]]"]]',
+nodes,componentDefaults)}function powerGrounds(stem){return stem==="boost-pfc"?["GND_311V"]:[]}function powerCircuit(d,stem){let nets=spiceNets(d,powerGrounds(stem)),groups=new Map([["0",
+["0"]]]),devices=new Map,parts=new Map,definitions2=new Map,entries=new Set;for(let part of d.parts){let{ref,libId}=part,lib=spiceLibrary(d,part),marker=ref.startsWith(
+"#")&&!!child(lib,"power");if(!marker&&!/^[A-Z][A-Za-z_]*[0-9]+(?:\.[0-9]+)?$/.test(ref))throw new Error("Unsupported power-stage reference "+ref+".");let unit=part.
+unit||1,key=ref+"/"+unit;if(parts.has(key))throw new Error(ref+": duplicate unit "+unit+".");let fields2=partFields(part),active=participatesInSimulation(part),
+kind=marker?"power":active?fields2["Sim.Device"]:"off",primitive2=["R","L","C"].includes(kind),source2=["V","I"].includes(kind),mode=simulationModelSource(fields2),
+fixed=Object.entries(fields2).filter(([k])=>!(!isSimulationField(k)||k==="OpenPE.ModelSource"&&mode===(kind==="SUBCKT"?"external":"basic")||k==="OpenPE.PassiveM\
+odel"&&primitive2&&activePassiveModel(fields2)===kind||primitive2&&["OpenPE.SeriesResistance","OpenPE.InitialVoltage","OpenPE.InitialCurrent"].includes(k)||source2&&
+["Sim.Params","Sim.Type","OpenPE.SourceType"].includes(k))).sort(([a],[b])=>a<b?-1:a>b?1:0);if(!kind||active&&!marker&&kind!=="SUBCKT"&&!source2&&!primitive2)throw new Error(
+ref+": restore the reviewed SPICE model.");let pins=unitPins(lib,unit),symbolKey=libId+"/"+unit,symbol=JSON.stringify([child(lib,"power")?.slice(1),children(lib,
+"property").filter(p=>isSimulationField(val(p))).map(p=>[val(p),val(p,2)]).sort(),pins.map(pin=>JSON.stringify([val(child(pin,"number")),val(child(pin,"name")),
+pin[1],pin[2],child(pin,"at")?.slice(1),child(pin,"length")?.slice(1)])).sort()]);if(definitions2.has(symbolKey)&&definitions2.get(symbolKey)!==symbol)throw new Error(
+ref+": inconsistent power-stage pin definitions.");definitions2.set(symbolKey,symbol),kind==="SUBCKT"&&entries.add(fields2["Sim.Name"]);let device=devices.get(ref)??
+{part,fields:fields2,kind,terminals:new Map};if(device.kind!==kind||device.part.libId!==libId)throw new Error(ref+": inconsistent device units.");unit===1&&(device.
+part=part),marker||devices.set(ref,device);for(let pin of pins){let number=val(child(pin,"number"));if(!/^[a-zA-Z0-9]+$/.test(number))throw new Error(ref+": une\
+xpected pin "+number+".");let node=nets.node(part,number);if(device.terminals.has(number)&&device.terminals.get(number)!==node)throw new Error(ref+": conflictin\
+g pin "+number+".");device.terminals.set(number,node);let peers=groups.get(node)??[];peers.push(key+"."+number),groups.set(node,peers)}let signature2=[symbolKey,
+kind,active,primitive2||source2?"":part.value,nonDefaultComponentDetails(["on_board","in_bom","dnp"].flatMap(tag=>children(part.raw??[],tag))),...fixed.map(([name,
+value2])=>[name,value2])];parts.set(key,JSON.stringify(signature2))}let profile={symbols:Object.fromEntries([...definitions2].sort(([a],[b])=>a<b?-1:a>b?1:0)),noConnectPins:spiceNoConnectPins(
+d),entries:[...entries].sort(),parts:Object.fromEntries([...parts].sort(([a],[b])=>a<b?-1:a>b?1:0)),nets:[...groups.values()].map(group=>group.sort().join(" ")).
+sort()};return{nets,devices,profile}}function checkPowerProfile(actual,expected){for(let key of new Set([...Object.keys(expected.parts),...Object.keys(actual.parts)]))
+if(actual.parts[key]!==expected.parts[key])throw new Error(key.split("/")[0]+": restore the reviewed power-stage device, pin mapping and simulation settings.");
+for(let key of new Set([...Object.keys(expected.symbols),...Object.keys(actual.symbols)]))if(actual.symbols[key]!==expected.symbols[key])throw new Error(key+": \
+restore the reviewed symbol pins and model fields.");if(JSON.stringify(actual.noConnectPins)!==JSON.stringify(expected.noConnectPins))throw new Error("Restore t\
+he reviewed open power-stage terminals.");if(actual.nets.length!==expected.nets.length||actual.nets.some((net,i)=>net!==expected.nets[i])){let known=new Set(expected.
+nets),pin=actual.nets.find(net=>!known.has(net))?.split(" ").find(p=>p!=="0");throw new Error("The power-stage wiring changed"+(pin?" near "+pin.split("/")[0]:"")+
+". Restore the reviewed connections before running this model.")}}var power_models_lock_default={projects:{"emc-flyback":{id:"openpe-emc",sha256:"65a1a7c660913611c30cf2e4c65d12563e04e21d38f1ee5c5742021635ca4063",file:"models/O\
+penPE_EMC.lib"},"boost-pfc":{id:"openpe-pfc",sha256:"876206ea5993d24dc9843d0e430ed46c05aa2e046e7b4d2c8406cfadcab7730c",file:"models/OpenPE_PFC.lib"},"usb-c-buck\
+-boost":{id:"openpe-usb",sha256:"4a4a211afac9ef051b72b3081477d276f2fb7beb85983a7e024afad5b5d71868",file:"models/OpenPE_USB.lib"},"bldc-inverter":{id:"openpe-bld\
+c",sha256:"d54cd05aee1d27e9c17c874be296d636a3127c390d6e9cc35174650544d78c18",file:"models/OpenPE_BLDC.lib"},"battery-balancer":{id:"openpe-bms",sha256:"ca6dba9a\
+a1c9a739da8816fc49fcaf5d942d80b3fc04b5e7b1721c12df6f897a",file:"models/OpenPE_BMS.lib"},"llc-converter":{id:"openpe-llc",sha256:"85902e71e0039f904194b6d172e976a\
+92705d1d9c8551397fecf93ea03f463b9",file:"models/OpenPE_LLC.lib"},"synchronous-buck":{id:"openpe-buck",sha256:"ce51e77cd3f8aebbbcc52e8fd4535050f08c40abfcc0dbb665\
+a8bf35d9a0f5f0",file:"models/OpenPE_BUCK.lib"},"active-clamp-forward":{id:"openpe-acf",sha256:"5e3d145f7e627546e3c36d86fb46f045e627446b05a3bbe46967976527a76f88",
+file:"models/OpenPE_ACF.lib"},"synchronous-sepic":{id:"openpe-sepic",sha256:"f9d502a3002c39ac41b43ead10dbbff509cf0ea41185ba3de576ad7890e565a8",file:"models/Open\
+PE_SEPIC.lib"}}};var power_spice_profiles_default={"boost-pfc":{symbols:{"74xGxx:74LVC1G08/1":'[null,[],["[\\"1\\",\\"\\",\\"input\\",\\"line\\",[\\"-15.24\\",\\"2.54\\",\\"0\\"],[\\"7.62\\"]]"\
+,"[\\"2\\",\\"\\",\\"input\\",\\"line\\",[\\"-15.24\\",\\"-2.54\\",\\"0\\"],[\\"7.62\\"]]","[\\"3\\",\\"GND\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"-10.16\\",\\"90\\"],[\\"5.08\\"]]","[\\"4\\",\
+\\"\\",\\"output\\",\\"line\\",[\\"12.7\\",\\"0\\",\\"180\\"],[\\"7.62\\"]]","[\\"5\\",\\"VCC\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"10.16\\",\\"270\\"],[\\"5.08\\"]]"]]',
 "74xx:74HC00/1":'[null,[],["[\\"1\\",\\"\\",\\"input\\",\\"line\\",[\\"-7.62\\",\\"2.54\\",\\"0\\"],[\\"3.81\\"]]","[\\"2\\",\\"\\",\\"input\\",\\"line\\",[\\"-7.62\\",\\"-2.54\\",\\"0\\"],[\
 \\"3.81\\"]]","[\\"3\\",\\"\\",\\"output\\",\\"inverted\\",[\\"7.62\\",\\"0\\",\\"180\\"],[\\"3.81\\"]]"]]',"74xx:74HC00/2":'[null,[],["[\\"4\\",\\"\\",\\"input\\",\\"\
 line\\",[\\"-7.62\\",\\"2.54\\",\\"0\\"],[\\"3.81\\"]]","[\\"5\\",\\"\\",\\"input\\",\\"line\\",[\\"-7.62\\",\\"-2.54\\",\\"0\\"],[\\"3.81\\"]]","[\\"6\\",\\"\\",\\"output\\",\\"inverted\\",[\\"\
@@ -2082,31 +2082,31 @@ D17/1.1 R60/1.2 U12/1.3","C47/1.1 D2/1.2 R67/1.2 R71/1.2 U14/1.2","C48/1.2 D10/1
  R18/1.2 U6/2.5","R25/1.2 U3/1.3","R27/1.2 R28/1.1 U4/1.3","R29/1.2 U5/1.3","R3/1.1 R4/1.1 RV1/1.1 RV1/1.2 U12/1.1","R30/1.2 R32/1.2 U5/1.8 U8/1.5","R33/1.2 U5/\
 1.2","R38/1.2 U8/1.3","R40/1.2 R42/1.2 U5/1.5 U8/1.8","R43/1.2 U8/1.2","R45/1.1 R48/1.2 U10/1.3","R47/1.1 R50/1.2 U10/2.5","R49/1.2 R51/1.1 U10/1.1","R56/1.2 U1\
 1/1.10","R58/1.2 U11/1.13","R62/1.2 R64/1.1 U14/1.3","R64/1.2 R70/1.2 U13/1.1 U14/2.6","R65/1.1 R66/1.2","R67/1.1 R68/1.1","R901/1.1 V1/1.2","T1.3/1.1","T1.3/1.\
-2","T1.4/1.1","T1.4/1.2","T1.5/1.1","T1.5/1.2","TH1/1.1","TH1/1.2","U11/1.1 U12/1.8","U11/1.2 U12/1.5","U11/1.7","U13/1.3"]},"lm5116-buck":{symbols:{"Device:R/1":'\
-[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"1.27\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"1.27\\"]]"]]',
-"OpenPE_BUCK:0451.750MRL/1":'[null,[],["[\\"1\\",\\"1\\",\\"passive\\",\\"line\\",[\\"0\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"2\\",\\"passive\\",\\"line\\",[\\"10.16\\",\\"0\\",\\\
-"180\\"],[\\"2.54\\"]]"]]',"OpenPE_BUCK:74435583300/1":'[null,[],["[\\"1\\",\\"1\\",\\"passive\\",\\"line\\",[\\"15.24\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]","[\\"2\\",\\"2\\",\\"pass\
-ive\\",\\"line\\",[\\"0\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]"]]',"OpenPE_BUCK:BSC050N10NS5ATMA1/1":'[null,[],["[\\"1\\",\\"SOURCE\\",\\"passive\\",\\"line\\",[\\"12.7\\",\\"-\
-5.08\\",\\"90\\"],[\\"2.54\\"]]","[\\"2\\",\\"SOURCE\\",\\"passive\\",\\"line\\",[\\"15.24\\",\\"-5.08\\",\\"90\\"],[\\"2.54\\"]]","[\\"3\\",\\"SOURCE\\",\\"passive\\",\\"line\\",[\\"10.16\\"\
-,\\"-5.08\\",\\"90\\"],[\\"5.08\\"]]","[\\"4\\",\\"GATE\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"0\\",\\"0\\"],[\\"3.556\\"]]","[\\"5\\",\\"DRAIN\\",\\"passive\\",\\"line\\",[\\"10.16\\",\\"7\
-.62\\",\\"270\\"],[\\"3.048\\"]]"]]',"OpenPE_BUCK:BSC100N10NSF_G/1":'[null,[],["[\\"1\\",\\"S_1\\",\\"passive\\",\\"line\\",[\\"0\\",\\"0\\",\\"0\\"],[\\"5.08\\"]]","[\\"2\\",\\"S\
-_2\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-2.54\\",\\"0\\"],[\\"5.08\\"]]","[\\"3\\",\\"S_3\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-5.08\\",\\"0\\"],[\\"5.08\\"]]","[\\"4\\",\\"G\\",\\"passive\
-\\",\\"line\\",[\\"0\\",\\"-7.62\\",\\"0\\"],[\\"5.08\\"]]","[\\"5\\",\\"D_1\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-10.16\\",\\"0\\"],[\\"5.08\\"]]","[\\"6\\",\\"D_2\\",\\"passive\\",\\"line\\"\
-,[\\"25.4\\",\\"0\\",\\"180\\"],[\\"5.08\\"]]","[\\"7\\",\\"D_3\\",\\"passive\\",\\"line\\",[\\"25.4\\",\\"-2.54\\",\\"180\\"],[\\"5.08\\"]]","[\\"8\\",\\"D_4\\",\\"passive\\",\\"line\\",[\\"25\
-.4\\",\\"-5.08\\",\\"180\\"],[\\"5.08\\"]]","[\\"9\\",\\"D_5\\",\\"passive\\",\\"line\\",[\\"25.4\\",\\"-7.62\\",\\"180\\"],[\\"5.08\\"]]"]]',"OpenPE_BUCK:C/1":'\
-[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"2.794\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"2.794\\"]]"]]',
-"OpenPE_BUCK:C_Polarized/1":'[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"2.794\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\
-\\",\\"90\\"],[\\"2.794\\"]]"]]',"OpenPE_BUCK:LM5116MHX_NOPB/1":'[null,[],["[\\"1\\",\\"VIN\\",\\"power_in\\",\\"line\\",[\\"-17.78\\",\\"12.7\\",\\"0\\"],[\\"5.08\\"]]","[\\"10\
-\\",\\"VOUT\\",\\"input\\",\\"line\\",[\\"17.78\\",\\"12.7\\",\\"180\\"],[\\"5.08\\"]]","[\\"11\\",\\"DEMB\\",\\"input\\",\\"line\\",[\\"-17.78\\",\\"-10.16\\",\\"0\\"],[\\"5.08\\"]]","[\\"12\\\
-",\\"CS\\",\\"input\\",\\"line\\",[\\"-17.78\\",\\"-12.7\\",\\"0\\"],[\\"5.08\\"]]","[\\"13\\",\\"CSG\\",\\"input\\",\\"line\\",[\\"-17.78\\",\\"-15.24\\",\\"0\\"],[\\"5.08\\"]]","[\\"14\\",\\"\
-PGND\\",\\"power_in\\",\\"line\\",[\\"17.78\\",\\"-20.32\\",\\"180\\"],[\\"5.08\\"]]","[\\"15\\",\\"LO\\",\\"output\\",\\"line\\",[\\"17.78\\",\\"-7.62\\",\\"180\\"],[\\"5.08\\"]]","[\\"16\\"\
-,\\"VCC\\",\\"power_out\\",\\"line\\",[\\"17.78\\",\\"20.32\\",\\"180\\"],[\\"5.08\\"]]","[\\"17\\",\\"VCCX\\",\\"input\\",\\"line\\",[\\"17.78\\",\\"22.86\\",\\"180\\"],[\\"5.08\\"]]","[\\"1\
-8\\",\\"HB\\",\\"input\\",\\"line\\",[\\"17.78\\",\\"17.78\\",\\"180\\"],[\\"5.08\\"]]","[\\"19\\",\\"HO\\",\\"output\\",\\"line\\",[\\"17.78\\",\\"-10.16\\",\\"180\\"],[\\"5.08\\"]]","[\\"2\\"\
-,\\"UVLO\\",\\"input\\",\\"line\\",[\\"-17.78\\",\\"10.16\\",\\"0\\"],[\\"5.08\\"]]","[\\"20\\",\\"SW\\",\\"passive\\",\\"line\\",[\\"17.78\\",\\"-5.08\\",\\"180\\"],[\\"5.08\\"]]","[\\"21\\",\
-\\"EXP\\",\\"power_in\\",\\"line\\",[\\"17.78\\",\\"-22.86\\",\\"180\\"],[\\"5.08\\"]]","[\\"3\\",\\"RT/SYNC\\",\\"input\\",\\"line\\",[\\"-17.78\\",\\"0\\",\\"0\\"],[\\"5.08\\"]]","[\\"4\\",\\\
-"EN\\",\\"input\\",\\"line\\",[\\"-17.78\\",\\"5.08\\",\\"0\\"],[\\"5.08\\"]]","[\\"5\\",\\"RAMP\\",\\"input\\",\\"line\\",[\\"-17.78\\",\\"-2.54\\",\\"0\\"],[\\"5.08\\"]]","[\\"6\\",\\"AGND\\"\
-,\\"power_in\\",\\"line\\",[\\"17.78\\",\\"-17.78\\",\\"180\\"],[\\"5.08\\"]]","[\\"7\\",\\"SS\\",\\"input\\",\\"line\\",[\\"-17.78\\",\\"-5.08\\",\\"0\\"],[\\"5.08\\"]]","[\\"8\\",\\"FB\\",\\"\
-input\\",\\"line\\",[\\"17.78\\",\\"7.62\\",\\"180\\"],[\\"5.08\\"]]","[\\"9\\",\\"COMP\\",\\"output\\",\\"line\\",[\\"17.78\\",\\"5.08\\",\\"180\\"],[\\"5.08\\"]]"]]',
+2","T1.4/1.1","T1.4/1.2","T1.5/1.1","T1.5/1.2","TH1/1.1","TH1/1.2","U11/1.1 U12/1.8","U11/1.2 U12/1.5","U11/1.7","U13/1.3"]},"synchronous-buck":{symbols:{"Devic\
+e:R/1":'[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"1.27\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"1.27\\"]]\
+"]]',"OpenPE_BUCK:0451.750MRL/1":'[null,[],["[\\"1\\",\\"1\\",\\"passive\\",\\"line\\",[\\"0\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"2\\",\\"passive\\",\\"line\\",[\\"10.16\\",\\"\
+0\\",\\"180\\"],[\\"2.54\\"]]"]]',"OpenPE_BUCK:74435583300/1":'[null,[],["[\\"1\\",\\"1\\",\\"passive\\",\\"line\\",[\\"15.24\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]","[\\"2\\",\\"2\\"\
+,\\"passive\\",\\"line\\",[\\"0\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]"]]',"OpenPE_BUCK:BSC050N10NS5ATMA1/1":'[null,[],["[\\"1\\",\\"SOURCE\\",\\"passive\\",\\"line\\",[\\"12\
+.7\\",\\"-5.08\\",\\"90\\"],[\\"2.54\\"]]","[\\"2\\",\\"SOURCE\\",\\"passive\\",\\"line\\",[\\"15.24\\",\\"-5.08\\",\\"90\\"],[\\"2.54\\"]]","[\\"3\\",\\"SOURCE\\",\\"passive\\",\\"line\\",[\\\
+"10.16\\",\\"-5.08\\",\\"90\\"],[\\"5.08\\"]]","[\\"4\\",\\"GATE\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"0\\",\\"0\\"],[\\"3.556\\"]]","[\\"5\\",\\"DRAIN\\",\\"passive\\",\\"line\\",[\\"10.\
+16\\",\\"7.62\\",\\"270\\"],[\\"3.048\\"]]"]]',"OpenPE_BUCK:BSC100N10NSF_G/1":'[null,[],["[\\"1\\",\\"S_1\\",\\"passive\\",\\"line\\",[\\"0\\",\\"0\\",\\"0\\"],[\\"5.08\\"]]","\
+[\\"2\\",\\"S_2\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-2.54\\",\\"0\\"],[\\"5.08\\"]]","[\\"3\\",\\"S_3\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-5.08\\",\\"0\\"],[\\"5.08\\"]]","[\\"4\\",\\"G\\"\
+,\\"passive\\",\\"line\\",[\\"0\\",\\"-7.62\\",\\"0\\"],[\\"5.08\\"]]","[\\"5\\",\\"D_1\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-10.16\\",\\"0\\"],[\\"5.08\\"]]","[\\"6\\",\\"D_2\\",\\"passive\\\
+",\\"line\\",[\\"25.4\\",\\"0\\",\\"180\\"],[\\"5.08\\"]]","[\\"7\\",\\"D_3\\",\\"passive\\",\\"line\\",[\\"25.4\\",\\"-2.54\\",\\"180\\"],[\\"5.08\\"]]","[\\"8\\",\\"D_4\\",\\"passive\\",\\"li\
+ne\\",[\\"25.4\\",\\"-5.08\\",\\"180\\"],[\\"5.08\\"]]","[\\"9\\",\\"D_5\\",\\"passive\\",\\"line\\",[\\"25.4\\",\\"-7.62\\",\\"180\\"],[\\"5.08\\"]]"]]',"OpenP\
+E_BUCK:C/1":'[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"2.794\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"2.\
+794\\"]]"]]',"OpenPE_BUCK:C_Polarized/1":'[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"2.794\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\
+\\"0\\",\\"-3.81\\",\\"90\\"],[\\"2.794\\"]]"]]',"OpenPE_BUCK:LM5116MHX_NOPB/1":'[null,[],["[\\"1\\",\\"VIN\\",\\"power_in\\",\\"line\\",[\\"-17.78\\",\\"12.7\\",\\"0\\"],[\\"\
+5.08\\"]]","[\\"10\\",\\"VOUT\\",\\"input\\",\\"line\\",[\\"17.78\\",\\"12.7\\",\\"180\\"],[\\"5.08\\"]]","[\\"11\\",\\"DEMB\\",\\"input\\",\\"line\\",[\\"-17.78\\",\\"-10.16\\",\\"0\\"],[\\"5\
+.08\\"]]","[\\"12\\",\\"CS\\",\\"input\\",\\"line\\",[\\"-17.78\\",\\"-12.7\\",\\"0\\"],[\\"5.08\\"]]","[\\"13\\",\\"CSG\\",\\"input\\",\\"line\\",[\\"-17.78\\",\\"-15.24\\",\\"0\\"],[\\"5.08\\\
+"]]","[\\"14\\",\\"PGND\\",\\"power_in\\",\\"line\\",[\\"17.78\\",\\"-20.32\\",\\"180\\"],[\\"5.08\\"]]","[\\"15\\",\\"LO\\",\\"output\\",\\"line\\",[\\"17.78\\",\\"-7.62\\",\\"180\\"],[\\"5.\
+08\\"]]","[\\"16\\",\\"VCC\\",\\"power_out\\",\\"line\\",[\\"17.78\\",\\"20.32\\",\\"180\\"],[\\"5.08\\"]]","[\\"17\\",\\"VCCX\\",\\"input\\",\\"line\\",[\\"17.78\\",\\"22.86\\",\\"180\\"],[\\\
+"5.08\\"]]","[\\"18\\",\\"HB\\",\\"input\\",\\"line\\",[\\"17.78\\",\\"17.78\\",\\"180\\"],[\\"5.08\\"]]","[\\"19\\",\\"HO\\",\\"output\\",\\"line\\",[\\"17.78\\",\\"-10.16\\",\\"180\\"],[\\"5\
+.08\\"]]","[\\"2\\",\\"UVLO\\",\\"input\\",\\"line\\",[\\"-17.78\\",\\"10.16\\",\\"0\\"],[\\"5.08\\"]]","[\\"20\\",\\"SW\\",\\"passive\\",\\"line\\",[\\"17.78\\",\\"-5.08\\",\\"180\\"],[\\"5.0\
+8\\"]]","[\\"21\\",\\"EXP\\",\\"power_in\\",\\"line\\",[\\"17.78\\",\\"-22.86\\",\\"180\\"],[\\"5.08\\"]]","[\\"3\\",\\"RT/SYNC\\",\\"input\\",\\"line\\",[\\"-17.78\\",\\"0\\",\\"0\\"],[\\"5.0\
+8\\"]]","[\\"4\\",\\"EN\\",\\"input\\",\\"line\\",[\\"-17.78\\",\\"5.08\\",\\"0\\"],[\\"5.08\\"]]","[\\"5\\",\\"RAMP\\",\\"input\\",\\"line\\",[\\"-17.78\\",\\"-2.54\\",\\"0\\"],[\\"5.08\\"]]",\
+"[\\"6\\",\\"AGND\\",\\"power_in\\",\\"line\\",[\\"17.78\\",\\"-17.78\\",\\"180\\"],[\\"5.08\\"]]","[\\"7\\",\\"SS\\",\\"input\\",\\"line\\",[\\"-17.78\\",\\"-5.08\\",\\"0\\"],[\\"5.08\\"]]","\
+[\\"8\\",\\"FB\\",\\"input\\",\\"line\\",[\\"17.78\\",\\"7.62\\",\\"180\\"],[\\"5.08\\"]]","[\\"9\\",\\"COMP\\",\\"output\\",\\"line\\",[\\"17.78\\",\\"5.08\\",\\"180\\"],[\\"5.08\\"]]"]]',
 "OpenPE_BUCK:R/1":'[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"1.27\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],\
 [\\"1.27\\"]]"]]',"OpenPE_BUCK:SS26/1":'[null,[],["[\\"A\\",\\"\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"C\\",\\"\\",\\"passive\\",\\"line\\",[\\"5.\
 08\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]"]]',"OpenPE_BUCK:Screw_Terminal_01x02/1":'[null,[],["[\\"1\\",\\"Pin_1\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"3.8\
@@ -2158,27 +2158,27 @@ I1/1.2 J1/1.2 J2/1.1 R2/1.1 R3/1.2 R5/1.2 R8/1.2 R9/1.1 R901/1.2 R902/1.2 U1/1.1
 1.1 J2/1.2 L1/1.1 R7/1.1 R902/1.1 U1/1.10","C15/1.1 D2/1.A U1/1.16","C16/1.1 R10/1.2 R7/1.2 R8/1.1 U1/1.8","C16/1.2 C17/1.2 U1/1.9","C17/1.1 R10/1.1","C5/1.1 U1\
 /1.7","C6/1.1 U1/1.5","C7/1.1 D1/1.A R3/1.1 R4/1.2 U1/1.2","C8/1.1 R6/1.2","C9/1.1 D2/1.C U1/1.18","C9/1.2 L1/1.2 Q1/1.1 Q1/1.2 Q1/1.3 Q3/1.5 R6/1.1 U1/1.20","F\
 1/1.1 J1/1.1 V1/1.1","Q1/1.4 R12/1.1","Q3/1.1 Q3/1.2 Q3/1.3 R5/1.1 U1/1.12","Q3/1.4 R11/1.1","R1/1.2 U1/1.4","R11/1.2 U1/1.15","R12/1.2 U1/1.19","R2/1.2 U1/1.3",
-"R9/1.2 U1/1.11","R901/1.1 V1/1.2"]},"adp1074-forward":{symbols:{"Device:R/1":'[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"1.27\\"]]"\
-,"[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"1.27\\"]]"]]',"OpenPE_ACF:C_C1005X5R1V155M050BC/1":'[null,[],["[\\"1\\",\\"\\",\\"passi\
-ve\\",\\"line\\",[\\"-3.81\\",\\"0\\",\\"0\\"],[\\"2.8\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"3.81\\",\\"0\\",\\"180\\"],[\\"2.8\\"]]"]]',"OpenPE_A\
-CF:C_C1005X5R1V225M050BC/1":'[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"-3.81\\",\\"0\\",\\"0\\"],[\\"2.8\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"3.81\\",\\"0\\",\\\
-"180\\"],[\\"2.8\\"]]"]]',"OpenPE_ACF:C_GCM1555C1H101FA16D/1":'[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"-3.81\\",\\"0\\",\\"0\\"],[\\"2.8\\"]]","[\\"2\\",\\"\\",\\"pa\
-ssive\\",\\"line\\",[\\"3.81\\",\\"0\\",\\"180\\"],[\\"2.8\\"]]"]]',"OpenPE_ACF:C_GCM155R71H103KA55D/1":'[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"-3.81\\",\
-\\"0\\",\\"0\\"],[\\"2.8\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"3.81\\",\\"0\\",\\"180\\"],[\\"2.8\\"]]"]]',"OpenPE_ACF:C_GCM155R71H104KE02D/1":'[n\
-ull,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"-3.81\\",\\"0\\",\\"0\\"],[\\"2.8\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"3.81\\",\\"0\\",\\"180\\"],[\\"2.8\\"]]"]]',
-"OpenPE_ACF:C_GCM155R71H472KA37D/1":'[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"-3.81\\",\\"0\\",\\"0\\"],[\\"2.8\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"3.81\\"\
-,\\"0\\",\\"180\\"],[\\"2.8\\"]]"]]',"OpenPE_ACF:C_GCM188R71H224KA64D/1":'[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"-3.81\\",\\"0\\",\\"0\\"],[\\"2.8\\"]]","[\\"2\\\
-",\\"\\",\\"passive\\",\\"line\\",[\\"3.81\\",\\"0\\",\\"180\\"],[\\"2.8\\"]]"]]',"OpenPE_ACF:C_GRM31CR60J227ME11K/1":'[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\
-\\",[\\"-3.81\\",\\"0\\",\\"0\\"],[\\"2.8\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"3.81\\",\\"0\\",\\"180\\"],[\\"2.8\\"]]"]]',"OpenPE_ACF:C_KGM31HR7\
-1H225KU/1":'[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"-3.81\\",\\"0\\",\\"0\\"],[\\"2.8\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"3.81\\",\\"0\\",\\"180\\"],[\\"2.8\\"]\
-]"]]',"OpenPE_ACF:D_1N4148WX-TP/1":'[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"0\\",\\"180\\"],[\\"3.81\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"-5.08\
-\\",\\"0\\",\\"0\\"],[\\"3.81\\"]]"]]',"OpenPE_ACF:D_B240A-13-F/1":'[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"0\\",\\"180\\"],[\\"3.81\\"]]","[\\"2\\",\\"\
-\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"3.81\\"]]"]]',"OpenPE_ACF:D_BZT52C11-7-F/1":'[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"5.08\\\
-",\\"0\\",\\"180\\"],[\\"3.81\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"3.81\\"]]"]]',"OpenPE_ACF:J_CLP-104-02-G-D-BE/1":'\
-[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"3.81\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"3.81\\",\\"180\\"],[\\"2.54\\"]]","\
-[\\"3\\",\\"\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"1.27\\",\\"0\\"],[\\"2.54\\"]]","[\\"4\\",\\"\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"1.27\\",\\"180\\"],[\\"2.54\\"]]","[\\"5\\",\\"\\"\
-,\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-1.27\\",\\"0\\"],[\\"2.54\\"]]","[\\"6\\",\\"\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"-1.27\\",\\"180\\"],[\\"2.54\\"]]","[\\"7\\",\\"\\",\\"passiv\
-e\\",\\"line\\",[\\"-5.08\\",\\"-3.81\\",\\"0\\"],[\\"2.54\\"]]","[\\"8\\",\\"\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"-3.81\\",\\"180\\"],[\\"2.54\\"]]"]]',
+"R9/1.2 U1/1.11","R901/1.1 V1/1.2"]},"active-clamp-forward":{symbols:{"Device:R/1":'[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"1.27\
+\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"1.27\\"]]"]]',"OpenPE_ACF:C_C1005X5R1V155M050BC/1":'[null,[],["[\\"1\\",\\"\\",\\\
+"passive\\",\\"line\\",[\\"-3.81\\",\\"0\\",\\"0\\"],[\\"2.8\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"3.81\\",\\"0\\",\\"180\\"],[\\"2.8\\"]]"]]',"Op\
+enPE_ACF:C_C1005X5R1V225M050BC/1":'[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"-3.81\\",\\"0\\",\\"0\\"],[\\"2.8\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"3.81\\",\\\
+"0\\",\\"180\\"],[\\"2.8\\"]]"]]',"OpenPE_ACF:C_GCM1555C1H101FA16D/1":'[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"-3.81\\",\\"0\\",\\"0\\"],[\\"2.8\\"]]","[\\"2\\",\\\
+"\\",\\"passive\\",\\"line\\",[\\"3.81\\",\\"0\\",\\"180\\"],[\\"2.8\\"]]"]]',"OpenPE_ACF:C_GCM155R71H103KA55D/1":'[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\
+\\"-3.81\\",\\"0\\",\\"0\\"],[\\"2.8\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"3.81\\",\\"0\\",\\"180\\"],[\\"2.8\\"]]"]]',"OpenPE_ACF:C_GCM155R71H104\
+KE02D/1":'[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"-3.81\\",\\"0\\",\\"0\\"],[\\"2.8\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"3.81\\",\\"0\\",\\"180\\"],[\\"2.8\\"]]"\
+]]',"OpenPE_ACF:C_GCM155R71H472KA37D/1":'[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"-3.81\\",\\"0\\",\\"0\\"],[\\"2.8\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"3.\
+81\\",\\"0\\",\\"180\\"],[\\"2.8\\"]]"]]',"OpenPE_ACF:C_GCM188R71H224KA64D/1":'[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"-3.81\\",\\"0\\",\\"0\\"],[\\"2.8\\"]]","\
+[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"3.81\\",\\"0\\",\\"180\\"],[\\"2.8\\"]]"]]',"OpenPE_ACF:C_GRM31CR60J227ME11K/1":'[null,[],["[\\"1\\",\\"\\",\\"passive\\"\
+,\\"line\\",[\\"-3.81\\",\\"0\\",\\"0\\"],[\\"2.8\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"3.81\\",\\"0\\",\\"180\\"],[\\"2.8\\"]]"]]',"OpenPE_ACF:C_\
+KGM31HR71H225KU/1":'[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"-3.81\\",\\"0\\",\\"0\\"],[\\"2.8\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"3.81\\",\\"0\\",\\"180\\"],[\
+\\"2.8\\"]]"]]',"OpenPE_ACF:D_1N4148WX-TP/1":'[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"0\\",\\"180\\"],[\\"3.81\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\\
+",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"3.81\\"]]"]]',"OpenPE_ACF:D_B240A-13-F/1":'[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"0\\",\\"180\\"],[\\"3.81\\"]]"\
+,"[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"3.81\\"]]"]]',"OpenPE_ACF:D_BZT52C11-7-F/1":'[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"l\
+ine\\",[\\"5.08\\",\\"0\\",\\"180\\"],[\\"3.81\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"3.81\\"]]"]]',"OpenPE_ACF:J_CLP\
+-104-02-G-D-BE/1":'[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"3.81\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"3.81\\",\\"18\
+0\\"],[\\"2.54\\"]]","[\\"3\\",\\"\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"1.27\\",\\"0\\"],[\\"2.54\\"]]","[\\"4\\",\\"\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"1.27\\",\\"180\\"],[\\"2.5\
+4\\"]]","[\\"5\\",\\"\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-1.27\\",\\"0\\"],[\\"2.54\\"]]","[\\"6\\",\\"\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"-1.27\\",\\"180\\"],[\\"2.54\\"]]","[\
+\\"7\\",\\"\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-3.81\\",\\"0\\"],[\\"2.54\\"]]","[\\"8\\",\\"\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"-3.81\\",\\"180\\"],[\\"2.54\\"]]"]]',
 "OpenPE_ACF:L_74439369022/1":'[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"-7.62\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"7.62\\",\\"0\\"\
 ,\\"180\\"],[\\"2.54\\"]]"]]',"OpenPE_ACF:L_CB2518T102K/1":'[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"-7.62\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"\\",\\"pass\
 ive\\",\\"line\\",[\\"7.62\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]"]]',"OpenPE_ACF:Q_BSC014N04LSI/1":'[null,[],["[\\"1\\",\\"S\\",\\"passive\\",\\"line\\",[\\"7.62\\",\\"1.27\\\
@@ -2335,10 +2335,10 @@ LG0503/1.1 C18/1.1 C19/1.1 Q5/1.2 U1/1.6","#FLG0504/1.1 C15/1.1 C16/1.1 D6/1.1 U
 23/1.1 T1/1.2 T1/1.3 TP1/1.1 TP2/1.1 V1/1.1","D1/1.1 D3/1.1 L1/1.1","D1/1.2 T1/1.1","D10/1.1 Q5/1.1 R23/1.2","D2/1.1 R2/1.2","D4/1.2 D5/1.1 Q1/1.5 T1/1.11","D6/\
 1.2 D8/1.2 D9/1.1 L2/1.1 Q4/1.5 T1/1.7","Q1/1.4 R1/1.1 R3/1.2","Q2/1.1 Q2/1.2 Q2/1.3 R5/1.1 R6/1.2","Q2/1.4 R7/1.2 R8/1.1","Q4/1.4 R10/1.2 R11/1.2","R11/1.1 U1/\
 1.23","R13/1.2 R14/1.1 U1/1.18","R15/1.1 R19/1.2 R22/1.1","R15/1.2 U1/1.7","R16/1.1 U1/1.9","R16/1.2 R25/1.1 U1/1.12","R17/1.1 R18/1.1 U1/1.17","R21/1.1 U1/1.10",
-"R26/1.1 U1/1.13","R27/1.2 U1/1.14","R3/1.1 U1/1.24","R6/1.1 U1/1.8","R7/1.1 U1/1.1","R901/1.1 V1/1.2","T1/1.10","T1/1.8","T1/1.9"]},"lt8710-sepic":{symbols:{"D\
-evice:R/1":'[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"1.27\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"1.27\
-\\"]]"]]',"OpenPE_SEPIC:+6V/1":'[[],[],["[\\"1\\",\\"+6V\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"0\\",\\"90\\"],[\\"0\\"]]"]]',"OpenPE_SEPIC:C/1":'[null,[],["[\
-\\"1\\",\\"~\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"2.794\\"]]","[\\"2\\",\\"~\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"2.794\\"]]"]]',
+"R26/1.1 U1/1.13","R27/1.2 U1/1.14","R3/1.1 U1/1.24","R6/1.1 U1/1.8","R7/1.1 U1/1.1","R901/1.1 V1/1.2","T1/1.10","T1/1.8","T1/1.9"]},"synchronous-sepic":{symbols:{
+"Device:R/1":'[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"1.27\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"1.\
+27\\"]]"]]',"OpenPE_SEPIC:+6V/1":'[[],[],["[\\"1\\",\\"+6V\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"0\\",\\"90\\"],[\\"0\\"]]"]]',"OpenPE_SEPIC:C/1":'[null,[],[\
+"[\\"1\\",\\"~\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"2.794\\"]]","[\\"2\\",\\"~\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"2.794\\"]]"]]',
 "OpenPE_SEPIC:CP/1":'[null,[],["[\\"1\\",\\"~\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"2.794\\"]]","[\\"2\\",\\"~\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"9\
 0\\"],[\\"2.794\\"]]"]]',"OpenPE_SEPIC:C_Small/1":'[null,[],["[\\"1\\",\\"~\\",\\"passive\\",\\"line\\",[\\"0\\",\\"2.54\\",\\"270\\"],[\\"2.032\\"]]","[\\"2\\",\\"~\\",\\"passive\\"\
 ,\\"line\\",[\\"0\\",\\"-2.54\\",\\"90\\"],[\\"2.032\\"]]"]]',"OpenPE_SEPIC:Conn_01x02/1":'[null,[],["[\\"1\\",\\"Pin_1\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\
@@ -2463,33 +2463,33 @@ type==="PULSE"?`PULSE(${["y1","y2","td","tr","tf","tw","per"].map(key=>values[ke
 : unsupported source type.`);let values=numericSimulationParameters(text,sourceParameterSpecs[type].map(spec=>spec.key));if(type==="DC"){let dc=text?values.dc:numericSimulationParameters(
 `dc=${literalValue}`,["dc"]).dc;if(!Number.isFinite(dc)||Math.abs(dc)>1e4)throw new Error(`${reference}: invalid DC source level.`);return{dc}}if(type==="PULSE"){
 if(sourceParameterSpecs.PULSE.some(({key})=>values[key]===void 0)||["td","tr","tf","tw"].some(key=>values[key]<0)||values.per<=0)throw new Error(`${reference}: \
-invalid PULSE parameters.`)}else if(values.ampl===void 0||!(values.f>0)||(values.td??0)<0)throw new Error(`${reference}: invalid SIN parameters.`);return values}var studies={"lm5116-buck":{title:"Synchronous Buck",voltage:24,frequency:2e5,stop:.0035,step:5e-8,probes:[["Output","R902","1","2"],["Input","J1","1","2"],["SW",
-"U1","20","14"],["High gate","Q1","4","1"],["Low gate","Q3","4","1"],["FB","U1","8","6"]],assumptions:["Reduced load for the source fuse. Fixed 200 kHz PWM with\
- UVLO, soft start and voltage feedback. No current limit or fuse trip prediction."]},"adp1074-forward":{title:"Active-Clamp Forward",voltage:48,frequency:25e4,stop:.0035,
-step:5e-8,probes:[["Output","R902","1","2"],["Input","J1","1","2"],["Primary","T1","2","4"],["Clamp","C10","1","2"],["NGATE","Q2","4","1"],["FB","U1","17","21"]],
-assumptions:["Parallel primary, 5:1 effective ratio, 250 kHz PWM and approximate synchronous timing. No isolator dynamics or magnetic saturation."]},"lt8710-sep\
-ic":{title:"Synchronous SEPIC",voltage:9,frequency:3e5,stop:.006,step:5e-8,probes:[["Output","R902","1","2"],["Input","J1","1","2"],["Transfer","C1","2","1"],["\
-BG","Q1","4","1"],["TG","Q2","4","1"],["FBX","U1","1","20"]],assumptions:["Coupled 6.8 uH windings, fixed 300 kHz clock and 108.9 kOhm feedback trim. The 10 mOh\
-m shunts use the drawing values."]},"pfc-boost-stm32":{title:"Boost PFC",voltage:311,frequency:5e4,stop:.02,step:4e-7,probes:[["DC bus","R902","1","2"],["Line",
-"J1","1","2"],["Gate / source","Q3","1","3"],["Controller input","J7","18","19"],["Logic supply","J7","20","19"]],assumptions:["Precharged DC link. A sinusoidal\
- current command and voltage feedback drive the J5 MCU socket. The bridge, relays, current shunt, limit latch and gate drive remain in the circuit.","The energi\
-zed bias module has an equivalent input load. A1 regulates 5 V to 3.3 V at J7. U7 is unpopulated. No MCU firmware, relay bounce, fan or conducted emissions mode\
-l."]},"usb-c-buck-boost":{title:"USB-C Buck-Boost",voltage:15,frequency:2e5,stop:.002,step:8e-8,probes:[["OUT_P","R902","1","2"],["Inductor","L2","1","2"],["Shu\
-nt","R27","1","2"]],assumptions:["An established PD contract supplies the input. The four switching MOSFETs, bootstrap diodes, inductor, output disconnect, curr\
-ent shunt and DAC feedback are connected as drawn.","The controller uses a behavioural PWM approximation. Logic levels represent enabled firmware, a fixed DAC c\
-ode and idle USB and I\xB2C. The auxiliary buck is averaged. Input and output capacitors start charged."]},"bldc-inverter":{title:"BLDC Inverter",voltage:24,frequency:2e4,
-stop:.01,step:4e-7,probes:[["Phase U\u2013V","J3","1","2"],["Phase V\u2013W","J3","2","3"],["Phase W\u2013U","J3","3","1"]],assumptions:["A 20 kHz sinusoidal PW\
-M timer drives three half bridges with dead time and bootstrap supplies. The testbench has a floating star point, three winding impedances and fixed-speed back \
-EMF.","The control supplies start charged. Bias regulation is averaged. Logic, clock, angle sensing and CAN are static loads. No rotor dynamics, firmware, commu\
-tation loop or network traffic."]},"battery-balancer":{title:"Battery Balancer",voltage:58.6,frequency:1/.006,stop:.006,step:1e-6,probes:[["Cell 8","U201","19",
-"21"],["Cell 7","U201","21","23"],["Cell 9","U201","17","19"],["Pack","U201","3","35"]],assumptions:["Each of 16 adjacent VC channels controls its own 2 \u03A9 bleed\
- switch during the 1\u20134 ms window, with 3.78 V and 3.74 V thresholds. The fixture supplies individual cells through harness fuses.","Starts from the DC oper\
-ating point. The 8.8 V buck is averaged, the isolated link is idle and the optional banks are unpopulated. No firmware, electrochemistry or temperature evolutio\
-n."]},"llc-converter":{title:"LLC Converter",voltage:500,frequency:114e3,stop:.001,step:5e-8,probes:[["LOAD_24V","R902","1","2"],["Half bridge","Q10","8","3"],[
-"Primary","T1","1","2"],["Gate low","Q10","1","2"],["Gate high","Q11","1","2"]],assumptions:["Precharged DC link, 3.7 V startup reservoir and charged output. Va\
-riable-frequency half bridge, 29:2:2 ETD39 with 56 \xB5H leakage and 110 \xB5H magnetizing inductance, synchronous rectification and optocoupler feedback.","The\
- 12 V fan option and bias jumper are connected. The isolated bias and auxiliary regulators are behavioural. No core saturation, cold start, switching qualificat\
-ion, isolation or fault safety prediction."]}},byFile=new Map(Object.keys(studies).map(name=>[power_models_lock_default.projects[name].file,name]));function powerProfile(d){
+invalid PULSE parameters.`)}else if(values.ampl===void 0||!(values.f>0)||(values.td??0)<0)throw new Error(`${reference}: invalid SIN parameters.`);return values}var studies={"synchronous-buck":{title:"Synchronous Buck",voltage:24,frequency:2e5,stop:.0035,step:5e-8,probes:[["Output","R902","1","2"],["Input","J1","1","2"],
+["SW","U1","20","14"],["High gate","Q1","4","1"],["Low gate","Q3","4","1"],["FB","U1","8","6"]],assumptions:["Reduced load for the source fuse. Fixed 200 kHz PW\
+M with UVLO, soft start and voltage feedback. No current limit or fuse trip prediction."]},"active-clamp-forward":{title:"Active-Clamp Forward",voltage:48,frequency:25e4,
+stop:.0035,step:5e-8,probes:[["Output","R902","1","2"],["Input","J1","1","2"],["Primary","T1","2","4"],["Clamp","C10","1","2"],["NGATE","Q2","4","1"],["FB","U1",
+"17","21"]],assumptions:["Parallel primary, 5:1 effective ratio, 250 kHz PWM and approximate synchronous timing. No isolator dynamics or magnetic saturation."]},
+"synchronous-sepic":{title:"Synchronous SEPIC",voltage:9,frequency:3e5,stop:.006,step:5e-8,probes:[["Output","R902","1","2"],["Input","J1","1","2"],["Transfer",
+"C1","2","1"],["BG","Q1","4","1"],["TG","Q2","4","1"],["FBX","U1","1","20"]],assumptions:["Coupled 6.8 uH windings, fixed 300 kHz clock and 108.9 kOhm feedback \
+trim. The 10 mOhm shunts use the drawing values."]},"boost-pfc":{title:"Boost PFC",voltage:311,frequency:5e4,stop:.02,step:4e-7,probes:[["DC bus","R902","1","2"],
+["Line","J1","1","2"],["Gate / source","Q3","1","3"],["Controller input","J7","18","19"],["Logic supply","J7","20","19"]],assumptions:["Precharged DC link. A si\
+nusoidal current command and voltage feedback drive the J5 MCU socket. The bridge, relays, current shunt, limit latch and gate drive remain in the circuit.","Th\
+e energized bias module has an equivalent input load. A1 regulates 5 V to 3.3 V at J7. U7 is unpopulated. No MCU firmware, relay bounce, fan or conducted emissi\
+ons model."]},"usb-c-buck-boost":{title:"USB-C Buck-Boost",voltage:15,frequency:2e5,stop:.002,step:8e-8,probes:[["OUT_P","R902","1","2"],["Inductor","L2","1","2"],
+["Shunt","R27","1","2"]],assumptions:["An established PD contract supplies the input. The four switching MOSFETs, bootstrap diodes, inductor, output disconnect,\
+ current shunt and DAC feedback are connected as drawn.","The controller uses a behavioural PWM approximation. Logic levels represent enabled firmware, a fixed \
+DAC code and idle USB and I\xB2C. The auxiliary buck is averaged. Input and output capacitors start charged."]},"bldc-inverter":{title:"BLDC Inverter",voltage:24,
+frequency:2e4,stop:.01,step:4e-7,probes:[["Phase U\u2013V","J3","1","2"],["Phase V\u2013W","J3","2","3"],["Phase W\u2013U","J3","3","1"]],assumptions:["A 20 kHz\
+ sinusoidal PWM timer drives three half bridges with dead time and bootstrap supplies. The testbench has a floating star point, three winding impedances and fix\
+ed-speed back EMF.","The control supplies start charged. Bias regulation is averaged. Logic, clock, angle sensing and CAN are static loads. No rotor dynamics, f\
+irmware, commutation loop or network traffic."]},"battery-balancer":{title:"Battery Balancer",voltage:58.6,frequency:1/.006,stop:.006,step:1e-6,probes:[["Cell 8",
+"U201","19","21"],["Cell 7","U201","21","23"],["Cell 9","U201","17","19"],["Pack","U201","3","35"]],assumptions:["Each of 16 adjacent VC channels controls its o\
+wn 2 \u03A9 bleed switch during the 1\u20134 ms window, with 3.78 V and 3.74 V thresholds. The fixture supplies individual cells through harness fuses.","Starts\
+ from the DC operating point. The 8.8 V buck is averaged, the isolated link is idle and the optional banks are unpopulated. No firmware, electrochemistry or tem\
+perature evolution."]},"llc-converter":{title:"LLC Converter",voltage:500,frequency:114e3,stop:.001,step:5e-8,probes:[["LOAD_24V","R902","1","2"],["Half bridge",
+"Q10","8","3"],["Primary","T1","1","2"],["Gate low","Q10","1","2"],["Gate high","Q11","1","2"]],assumptions:["Precharged DC link, 3.7 V startup reservoir and ch\
+arged output. Variable-frequency half bridge, 29:2:2 ETD39 with 56 \xB5H leakage and 110 \xB5H magnetizing inductance, synchronous rectification and optocoupler feedb\
+ack.","The 12 V fan option and bias jumper are connected. The isolated bias and auxiliary regulators are behavioural. No core saturation, cold start, switching \
+qualification, isolation or fault safety prediction."]}},byFile=new Map(Object.keys(studies).map(name=>[power_models_lock_default.projects[name].file,name]));function powerProfile(d){
 for(let p of d.parts){let name=byFile.get(partFields(p)["Sim.Library"]);if(name)return name}}function powerTransient(key){let{voltage,frequency,stop,step}=studies[key];
 return{inputId:"",pwmId:"",outputId:"",switchId:"",currentId:"",voltage,frequency,duty:50,stop,step}}function passive(text,kind){let value2=text.trim().replace(
 /\s+(?:\d+(?:\.\d+)?(?:V|W|%)|X7[RS]|C0G)(?:\s+(?:\d+(?:\.\d+)?(?:V|W|%)|X7[RS]|C0G))*$/,""),token=kind==="R"?value2.replace(/^(\d+)R(\d+)$/,"$1.$2").replace(/^(\d+)([Mk])(\d+)$/,
@@ -2507,22 +2507,22 @@ title+" transient",".options method=gear reltol=0.003 abstol=1e-8 vntol=1e-6 gmi
 probes=new Set,currents=[],terminal=(ref,pin)=>{let node=devices.get(ref)?.terminals.get(pin);if(!node)throw new Error(ref+": missing pin "+pin+".");return nodes.
 add(node),node};for(let[label,ref,p,n]of study.probes){let positive=terminal(ref,p),negative=terminal(ref,n),node=positive;negative!=="0"&&(node="diff"+probes.size,
 lines.push("E"+node+" "+node+" 0 "+positive+" "+negative+" 1")),probes.add(node),voltages.set(node,{label:"V("+label+")",unit:"V",vector:"v("+node+")",targets:[]})}
-let uic=!1;key==="adp1074-forward"&&lines.push("Riso "+terminal("R902","2")+" 0 100meg"),key==="llc-converter"&&lines.push("Riso "+terminal("C4","1")+" 0 1meg");
-for(let[ref,device]of[...devices].sort(([a],[b])=>a<b?-1:a>b?1:0)){let{part,fields:fields2,kind}=device;if(kind==="off")continue;let pin=number=>terminal(ref,number),
-current=(vector,pos,neg,method)=>{currents.push({label:"I("+ref+") \xB7 pin "+pos+" \u2192 "+neg,unit:"A",vector,targets:[{kind:"current",id:part.id}],...method?
-{dissipation:{method,positivePin:pos,negativePin:neg,positiveNode:pin(pos),negativeNode:pin(neg)}}:{}})},sense=(pos,neg,method)=>{let mid="s_"+ref;return lines.
+let uic=!1;key==="active-clamp-forward"&&lines.push("Riso "+terminal("R902","2")+" 0 100meg"),key==="llc-converter"&&lines.push("Riso "+terminal("C4","1")+" 0 1\
+meg");for(let[ref,device]of[...devices].sort(([a],[b])=>a<b?-1:a>b?1:0)){let{part,fields:fields2,kind}=device;if(kind==="off")continue;let pin=number=>terminal(
+ref,number),current=(vector,pos,neg,method)=>{currents.push({label:"I("+ref+") \xB7 pin "+pos+" \u2192 "+neg,unit:"A",vector,targets:[{kind:"current",id:part.id}],
+...method?{dissipation:{method,positivePin:pos,negativePin:neg,positiveNode:pin(pos),negativeNode:pin(neg)}}:{}})},sense=(pos,neg,method)=>{let mid="s_"+ref;return lines.
 push("Vm_"+ref+" "+pin(pos)+" "+mid+" 0"),current("i(vm_"+ref.toLowerCase()+")",pos,neg,method),mid};if(kind==="SUBCKT"){let numbers=fields2["Sim.Pins"].split("\
  ").map(item=>item.split("=")[0]),ports=numbers.map(pin);/^Q\d+$/.test(ref)&&fields2["Sim.Name"]!=="PE_NPN"?ports[0]=sense(numbers[0],numbers[2],fields2["Sim.Na\
-me"]==="PE_PRECHARGE"?"switch":"mosfet"):/^D\d+$/.test(ref)&&numbers.length===2?ports[1]=sense(numbers[1],numbers[0],"diode"):key==="lt8710-sepic"&&ref==="L1"?ports[2]=
-sense("3","4"):(ref==="T1"||ref==="T501"||ref==="T502")&&(ports[0]=sense(numbers[0],numbers[ref==="T1"?1:2])),lines.push("X"+ref+" "+ports.join(" ")+" "+fields2["\
-Sim.Name"]);continue}let{esr,stamp}=primitive(device);stamp.includes(" IC=")&&(uic=!0);let a=pin("1"),b=pin("2"),positive=a;esr>0&&(positive="esr_"+ref,lines.push(
-"Resr_"+ref+" "+a+" "+positive+" "+esr));let name=ref.toLowerCase();kind==="I"?positive=sense("1","2"):current(kind==="L"||kind==="V"?"i("+name+")":"@"+name+"[i\
-]","1","2",kind==="R"&&!/^R9\d\d$/.test(ref)?"resistor":void 0),lines.push(ref+" "+positive+" "+b+" "+stamp)}let named=new Set(probes);for(let{node,target,label}of nets.
-probeNodes()){if(node==="0"||!nodes.has(node))continue;let trace=voltages.get(node)??{label:"V("+(label||node)+")",unit:"V",vector:"v("+node+")",targets:[]};!named.
-has(node)&&label&&!label.includes(":")&&(trace.label="V("+label+")",named.add(node)),trace.targets.push(target),voltages.set(node,trace)}let traces=[...voltages.
-values(),...currents],vectors=traces.map(t=>t.vector).join(" ");return lines.push(".save "+vectors,".control","set wr_singlescale","set wr_vecnames","set numdgt\
-=15","tran "+transientOutputStep(c)+" "+c.stop+" 0 "+c.step+(uic?" uic":""),"linearize","wrdata waveforms.txt "+vectors,"quit",".endc",".end",""),{netlist:lines.
-join(`
+me"]==="PE_PRECHARGE"?"switch":"mosfet"):/^D\d+$/.test(ref)&&numbers.length===2?ports[1]=sense(numbers[1],numbers[0],"diode"):key==="synchronous-sepic"&&ref==="\
+L1"?ports[2]=sense("3","4"):(ref==="T1"||ref==="T501"||ref==="T502")&&(ports[0]=sense(numbers[0],numbers[ref==="T1"?1:2])),lines.push("X"+ref+" "+ports.join(" ")+
+" "+fields2["Sim.Name"]);continue}let{esr,stamp}=primitive(device);stamp.includes(" IC=")&&(uic=!0);let a=pin("1"),b=pin("2"),positive=a;esr>0&&(positive="esr_"+
+ref,lines.push("Resr_"+ref+" "+a+" "+positive+" "+esr));let name=ref.toLowerCase();kind==="I"?positive=sense("1","2"):current(kind==="L"||kind==="V"?"i("+name+"\
+)":"@"+name+"[i]","1","2",kind==="R"&&!/^R9\d\d$/.test(ref)?"resistor":void 0),lines.push(ref+" "+positive+" "+b+" "+stamp)}let named=new Set(probes);for(let{node,
+target,label}of nets.probeNodes()){if(node==="0"||!nodes.has(node))continue;let trace=voltages.get(node)??{label:"V("+(label||node)+")",unit:"V",vector:"v("+node+
+")",targets:[]};!named.has(node)&&label&&!label.includes(":")&&(trace.label="V("+label+")",named.add(node)),trace.targets.push(target),voltages.set(node,trace)}
+let traces=[...voltages.values(),...currents],vectors=traces.map(t=>t.vector).join(" ");return lines.push(".save "+vectors,".control","set wr_singlescale","set \
+wr_vecnames","set numdgt=15","tran "+transientOutputStep(c)+" "+c.stop+" 0 "+c.step+(uic?" uic":""),"linearize","wrdata waveforms.txt "+vectors,"quit",".endc","\
+.end",""),{netlist:lines.join(`
 `),modelIds:[power_models_lock_default.projects[key].id],traces,stop:c.stop,assumptions:[...study.assumptions,"OpenPE behavioural devices at nominal temperature\
 . The source and load sheet is virtual. Heat estimates cover measured resistor, diode and switch paths only. No vendor accuracy or production qualification."]}}var pcbPinKey=(ref,number)=>JSON.stringify([ref,number]),fail=message=>{throw new Error(message)};function schematicConnectivity(pages,conflictingReferences,trace){let hierarchical=pages.length>1,partCount=0,wireCount=0,contactBudget={remaining:5e6,message:"\
 This schematic exceeds the connectivity update limit. Reduce its size before updating."},{points,add,root,join}=schematicAnchors("This schematic exceeds the con\

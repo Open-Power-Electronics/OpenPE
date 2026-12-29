@@ -1650,7 +1650,7 @@
         "T1"
       ]
     },
-    "pfc-boost-stm32": {
+    "boost-pfc": {
       "C2099": [
         "D5",
         "D6"
@@ -2902,8 +2902,8 @@
         "C_start1"
       ]
     },
-    "lm5116-buck": {},
-    "adp1074-forward": {},
-    "lt8710-sepic": {}
+    "synchronous-buck": {},
+    "active-clamp-forward": {},
+    "synchronous-sepic": {}
   }
 }

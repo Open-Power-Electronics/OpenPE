@@ -27,7 +27,7 @@ const page = (
 });
 
 export const plans: Record<string, Overview> = {
-  'pfc-boost-stm32': {
+  'boost-pfc': {
     functions: {
       PB10: 'RELAY_INRUSH',
       PB11: 'RELAY_ON_OFF',

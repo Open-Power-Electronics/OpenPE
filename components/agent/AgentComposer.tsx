@@ -21,6 +21,7 @@ import {
   Square,
   ShieldCheck,
   ShieldAlert,
+  type LucideIcon,
 } from 'lucide-react';
 import type { ContextUsage, ReasoningEffort } from '@/lib/agent/chat-stream';
 import type { DeepSeekReasoningPreference } from '@/lib/workspace-state';
@@ -354,17 +355,18 @@ export function AgentComposerControls({
   const reasoning = selected?.deepseekReasoning;
   const hasDraft = Boolean(input.trim() || hasAttachments);
   const followUp = hasDraft && followUpAction;
-  const isStop = busy && !followUp;
+  const isStop = busy && !hasDraft;
+  const canSubmit = hasDraft && (!busy || !!followUpAction) && !submissionBlocked && !submitting;
   const remaining = expandableDraft && maxLength !== undefined ? maxLength - input.length : null;
   const showRemaining = remaining !== null && remaining <= 500;
   const remainingId = `${inputId}-remaining`;
-  const actionLabel = isStop
-    ? 'Stop generation'
-    : followUp
-      ? followUp === 'steer'
-        ? 'Steer current run'
-        : 'Queue message'
-      : (submitLabel ?? 'Send message');
+  const [ActionIcon, actionLabel]: [LucideIcon, string] = isStop
+    ? [Square, 'Stop generation']
+    : followUp === 'steer'
+      ? [CornerUpRight, 'Steer current run']
+      : followUp === 'queue'
+        ? [ListPlus, 'Queue message']
+        : [ArrowUp, submitLabel ?? 'Send message'];
   const loadingModels = requiresAgent && catalog.loading && submissionBlocked;
   let placeholderStatus = loadingModels ? 'Loading models…' : '';
   let availabilityText = '';
@@ -406,14 +408,7 @@ export function AgentComposerControls({
     </span>
   );
   function submit() {
-    if (
-      composing.current ||
-      (!input.trim() && !hasAttachments) ||
-      (busy && !followUpAction) ||
-      submissionBlocked ||
-      submitting
-    )
-      return;
+    if (composing.current || !canSubmit) return;
     // Focus before dispatch so a synchronous dialog or navigation keeps its own focus.
     focusDraft();
     onSubmit(request.effort, request.model, request.deepseekReasoningEffort);
@@ -737,26 +732,10 @@ export function AgentComposerControls({
             }
             disabled={busy || !available}
           />
-          {busy && followUp && (
-            <button
-              className="send-button stop"
-              aria-label="Stop generation"
-              title="Stop generation"
-              type="button"
-              onPointerDown={(event) => {
-                if (composing.current) event.preventDefault();
-              }}
-              onKeyDown={guardAction}
-              onKeyUp={guardAction}
-              onClick={stop}
-            >
-              <Square size={12} fill="currentColor" aria-hidden="true" />
-            </button>
-          )}
           <button
-            className={`send-button ${isStop ? 'stop' : followUp ? 'text-action' : ''}`}
+            className="send-button"
             aria-label={actionLabel}
-            title={followUp ? undefined : actionLabel}
+            title={actionLabel}
             aria-describedby={statusText && !isStop ? availabilityId : undefined}
             type="button"
             onPointerDown={(event) => {
@@ -764,26 +743,14 @@ export function AgentComposerControls({
             }}
             onKeyDown={guardAction}
             onKeyUp={guardAction}
-            disabled={isStop ? false : submissionBlocked || submitting || !hasDraft}
+            disabled={!isStop && !canSubmit}
             onClick={() => (isStop ? stop() : submit())}
           >
-            {isStop ? (
-              <Square size={12} fill="currentColor" aria-hidden="true" />
-            ) : followUp ? (
-              followUp === 'steer' ? (
-                <>
-                  <CornerUpRight size={15} aria-hidden="true" />
-                  Steer
-                </>
-              ) : (
-                <>
-                  <ListPlus size={15} aria-hidden="true" />
-                  Queue
-                </>
-              )
-            ) : (
-              <ArrowUp size={17} aria-hidden="true" />
-            )}
+            <ActionIcon
+              size={isStop ? 12 : 17}
+              fill={isStop ? 'currentColor' : 'none'}
+              aria-hidden="true"
+            />
           </button>
         </div>
         {availabilityText && (

@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
+import { homeExamples } from '../../../lib/home-examples';
 import { nativeIdentity } from '../../../lib/kicad/project-identity';
 import { child, children, copySExpr, num, quote, type SExpr, val } from '../../../lib/kicad/sexpr';
 import { field, uuid } from '../shared/kicad';
+
+// Use the permanent Home identity for generated UUIDs. The file stem is
+// reserved for the native project, library paths and KiCad instances.
+export function featuredId(stem: string) {
+  const example = homeExamples.find((entry) => entry.file === stem);
+  assert.ok(example, stem);
+  return example.id;
+}
 
 export type Box = [left: number, top: number, right: number, bottom: number];
 export type XY = [number, number];
@@ -191,7 +200,7 @@ export function newPage(
   file: string,
   ports: Ports,
 ): Page {
-  const id = stem + ':' + file;
+  const id = featuredId(stem) + ':' + file;
   const block: SExpr = [
     'sheet',
     at(0, 0).slice(0, 3),

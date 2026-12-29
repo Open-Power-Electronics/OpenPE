@@ -31,7 +31,7 @@ OpenPE is an open-source, AI-native desktop workbench for power electronics. Sch
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/workspace-dark.webp">
-  <img src="assets/readme/workspace.webp" alt="OpenPE with the Agent sidebar open on the left and transformer T1 selected in the EMC Flyback layout">
+  <img src="assets/readme/workspace.webp" alt="EMC Flyback in OpenPE with the Agent sidebar on the left, the PCB in the center and properties for transformer T1 on the right">
 </picture>
 
 ## Get started

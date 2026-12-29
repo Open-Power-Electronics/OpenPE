@@ -3,12 +3,12 @@
 **Custom part · 29:2:2 turns · unpowered study only**
 
 OpenPE contributors, 2026-12-23. Based on DCDC v9-4r0 by Rootthecause / Liv.
-Keep [the hardware license](LICENSE.txt), [notice](NOTICE.txt) and [upstream source](https://github.com/Rootthecause/DCDC/tree/2b2fd045f3d05059474f465867d82ad3e41d8c9d) with these files.
+Keep [the hardware license](../LICENSES/LICENSE.txt), [notice](../LICENSES/NOTICE.txt) and [upstream source](https://github.com/Rootthecause/DCDC/tree/2b2fd045f3d05059474f465867d82ad3e41d8c9d) with these files.
 
 Use **Harness and winding** for the material references and **Resonant stage** for the five electrical terminals.
 Print one [inspection record](T1-INSPECTION.csv) per assembly. The catalog numbers identify two core halves.
 There is no order code for the finished transformer. The circuit has hazardous voltages.
-Keep the board disconnected. Read the [v9-4 failure report](UPSTREAM-BUILD-NOTES.md) for the fitted resonant capacitors C34–C37.
+Keep the board disconnected. Read the [v9-4 failure report](upstream/UPSTREAM-BUILD-NOTES.md) for the fitted resonant capacitors C34–C37.
 Neither this sheet nor a successful transient establishes insulation or a safe power rating.
 
 ## Materials for one T1
@@ -36,11 +36,11 @@ The assembled model in `models/` serves only as an envelope in Assembly.
 
 | Piece | Quantity | STEP | STL | Nominal STL extents in file axes (mm) |
 | --- | --- | --- | --- | --- |
-| Primary former with divider | 1 | [Solid](transformer/ETD39_prim.step) | [Mesh](transformer/ETD39_prim.stl) | 30.81 × 26.00 × 21.70 |
-| Dual secondary former | 1 | [Solid](transformer/ETD39_sek.step) | [Mesh](transformer/ETD39_sek.stl) | 30.81 × 26.00 × 7.00 |
-| Insulating base | 1 | [Solid](transformer/ETD39_transformer_isolator.step) | [Mesh](transformer/ETD39_transformer_isolator.stl) | 6.00 × 21.00 × 41.00 |
+| Primary former with divider | 1 | [Solid](../transformer/ETD39_prim.step) | [Mesh](../transformer/ETD39_prim.stl) | 30.81 × 26.00 × 21.70 |
+| Dual secondary former | 1 | [Solid](../transformer/ETD39_sek.step) | [Mesh](../transformer/ETD39_sek.stl) | 30.81 × 26.00 × 7.00 |
+| Insulating base | 1 | [Solid](../transformer/ETD39_transformer_isolator.step) | [Mesh](../transformer/ETD39_transformer_isolator.stl) | 6.00 × 21.00 × 41.00 |
 
-The [printing notes](UPSTREAM-TRANSFORMER.md) identify Liqcreate Flame Retardant HDT resin.
+The [printing notes](upstream/UPSTREAM-TRANSFORMER.md) identify Liqcreate Flame Retardant HDT resin.
 The meshes contain no shrinkage correction. Calibrate for the printer, orientation, resin and cure.
 The older isolator measurements in those notes apply to a different revision. Follow the resin supplier’s
 handling and cure specifications. Keep supports off the winding barrels. After curing, inspect for voids,
@@ -54,7 +54,7 @@ at the outer mating faces. A dimensional fit gives no dielectric assurance.
    before winding. Reserve roughly 30 mm at the primary start, as shown in the [build guide, pp. 14–21](https://github.com/Rootthecause/DCDC/blob/2b2fd045f3d05059474f465867d82ad3e41d8c9d/documentation/Build_Guide_DCDCv9-3r_EN.pdf#page=14).
 2. **Wind W1 continuously.** Keep one rotational sense through both chambers. Traverse back on layer 2.
    Cross the divider after turn 14. Finish at 29. The entry marked 0 is the lead in the section below.
-   Count complete turns. The [older primary video](https://github.com/Rootthecause/DCDC/blob/2b2fd045f3d05059474f465867d82ad3e41d8c9d/transformer/winding_the_primary.mp4) shows only 28. Follow the 260310 correction in [the build notes](UPSTREAM-BUILD-NOTES.md).
+   Count complete turns. The [older primary video](https://github.com/Rootthecause/DCDC/blob/2b2fd045f3d05059474f465867d82ad3e41d8c9d/transformer/winding_the_primary.mp4) shows only 28. Follow the 260310 correction in [the build notes](upstream/UPSTREAM-BUILD-NOTES.md).
 
    | Section looking along the layers | First chamber, left to right | Second chamber, left to right |
    | --- | --- | --- |
@@ -110,7 +110,7 @@ These are upstream observations on a v9-3 sample. This project has no new hardwa
 | W2 inductance | Other windings open | 1.057 µH | Record only |
 | W3 inductance | Other windings open | 1.014 µH | Record only |
 
-The [transient](SPICE.md) uses [OpenPE_LLC.lib](models/OpenPE_LLC.lib). Its series leakage of
+The [transient](README.md#transient-simulation) uses [OpenPE_LLC.lib](../models/OpenPE_LLC.lib). Its series leakage of
 56 µH and magnetizing branch of 110 µH give about 166 µH with the secondaries open.
 Each idealized secondary has 523.19 nH, with the primary leakage referred to the input.
 This symmetric reduction does not fit every measured secondary self-inductance. Coupling is 0.9998.

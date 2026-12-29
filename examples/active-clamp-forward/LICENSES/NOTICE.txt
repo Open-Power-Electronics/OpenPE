@@ -1,0 +1,9 @@
+Active-Clamp Forward | MIT
+https://github.com/ionutms/Minimal_ADP1074/tree/5491be79ae34b4d19a204c9a6721662f44306977
+Design: minimal_adp1074/minimal_adp1074
+Original license and attribution in LICENSE.txt.
+OpenPE changes include KiCad conversion, local libraries, test fixtures, model bindings, assembly fit bodies and editable enclosures. See docs/README.md for parts and simulation details.
+On 2026-12-28 OpenPE contributors revised the schematic layout, board finish and enclosure.
+The ADP1074 board replaces 48 track arcs with tangent segments and regenerated copper fills.
+Retain the KiCad contributor credits, library exception and any individual GPL model headers. https://www.kicad.org/libraries/license/
+Illustrative only. No safety, regulatory, electrical or manufacturing qualification.

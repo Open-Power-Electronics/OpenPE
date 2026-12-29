@@ -58,6 +58,7 @@ export { parseKiCadPCB } from '../kicad/pcb';
 export { copperFillContour } from '../pcb/polygons';
 export { fillCopperZones } from '../pcb/fill/solve';
 export { onWire } from '../schematic/wiring';
+export { resolveSheetFile } from './native-path';
 export { freeCadModel } from '../assembly/freecad/model';
 export { assemblyFeatures } from '../assembly/freecad/features';
 export {

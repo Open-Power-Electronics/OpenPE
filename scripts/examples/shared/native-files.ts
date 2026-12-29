@@ -2,11 +2,7 @@ import { portableExampleModelSource } from '../../../lib/example-model-paths';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import {
-  homeExampleNativePath,
-  homeExamples,
-  type HomeExampleId,
-} from '../../../lib/home-examples';
+import { homeExampleNativePath, type HomeExampleId } from '../../../lib/home-examples';
 import {
   projectNativeFiles,
   projectFromNativeFiles,
@@ -18,7 +14,6 @@ import { prepareExampleFootprints } from '../../../server/example-footprints.mjs
 import { atomicWrite } from '../../../server/atomic-write.mjs';
 import { assemblyModel } from '../../../lib/assembly/freecad/document';
 import { createAssemblyArchive } from '../../../server/model-cad-kernel.mjs';
-import { featuredGuides } from './featured-guides';
 
 export async function writeExampleFile(file: string, source: string | Buffer) {
   const bytes = Buffer.isBuffer(source) ? source : Buffer.from(source);
@@ -83,10 +78,4 @@ export async function writeHomeExampleNativeFiles(project: Project, id: HomeExam
     );
   }
   await prepareExampleFootprints(project, destination);
-  // EMC Flyback ships its own reviewed manufacturer and mounting records.
-  const featured = homeExamples.find((item) => item.id === id);
-  if (featured && id !== 'emc-flyback-demo') {
-    for (const [file, text] of featuredGuides(project, featured.file, featured.title))
-      await writeExampleFile(path.join(directory, file), text);
-  }
 }

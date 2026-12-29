@@ -25,11 +25,39 @@ import {
   projectSchematicPages,
   projectSchematicSymbols,
 } from '../../lib/kicad/project';
-import { children, val } from '../../lib/kicad/sexpr';
+import { child, children, num, val } from '../../lib/kicad/sexpr';
 import { isOwnedProject, isOwnedProjectNode } from '../../lib/project/immutable';
 import { createSession } from '../../lib/agent/chat-sessions';
 import { defaultAgentPreferences, restoreWorkspace } from '../../lib/workspace-state';
 import { restoreWorkspace as restoreServiceWorkspace } from '../../server/generated/workspace-format.mjs';
+
+test('featured drawings match the catalog, sheet tree and top testbench layout', () => {
+  for (const { id, file, title, description } of homeExamples) {
+    const pages = projectSchematicPages(readExampleProject(id));
+    const heading = title.toUpperCase() + ' / ' + description.split(' · ')[0];
+    for (const [index, { circuit, name }] of pages.entries()) {
+      const sheet = circuit.original!;
+      const notes = children(sheet, 'text');
+      const headers = notes
+        .filter((note) => num(child(note, 'at'), 2) === 6.35)
+        .sort((a, b) => num(child(a, 'at')) - num(child(b, 'at')));
+      const prefix = pages.length > 1 ? String(index + 1).padStart(2, '0') + ' / ' : '';
+      assert.equal(headers.length, 2, name);
+      assert.equal(num(child(headers[0], 'at')), 12.7, name);
+      assert.equal(
+        val(headers[0]).replace(/ +/g, ' '),
+        prefix + (index ? name.toUpperCase() : heading),
+      );
+      if (index) assert.equal(val(headers[1]).replace(/ +/g, ' '), heading);
+      else assert.match(val(headers[1]), />/);
+      assert.equal(val(child(child(sheet, 'title_block')!, 'title')), index ? name : title);
+      const bench = notes.filter((note) => val(note) === 'SIMULATION TESTBENCH (virtual)');
+      const expected = file === 'battery-balancer' ? name === 'Testbench' : index === 0;
+      assert.equal(bench.length, Number(expected), file + ' / ' + name);
+      if (expected) assert.ok(num(child(bench[0], 'at'), 2) < 19.05, file);
+    }
+  }
+});
 
 test('Home features nine power designs and retains nine controller reference circuits', () => {
   assert.equal(referenceManifest.examples.length, 9);

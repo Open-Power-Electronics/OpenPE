@@ -134,6 +134,7 @@ test('creating a sheet places native pins and matching child ports in one undo e
   const block = schematicSheetBlocks(withSheet.schematic)[0];
   assert.equal(block.id, created.blockId);
   assert.equal(block.name, 'Buck Stage');
+  assert.equal(block.file, 'sheets/buck-stage.kicad_sch');
   assert.ok(Math.abs(block.namePosition!.x - (block.x + block.width / 2)) < 1e-5);
   assert.ok(block.namePosition!.y < block.y);
   assert.equal(block.nameAlignment, undefined);
@@ -223,6 +224,7 @@ test('upstream EMC Flyback gate resistors extract inside their original polyline
   const reopened = projectFromNativeFiles(core.getNativeFiles());
   const [block] = schematicSheetBlocks(reopened.schematic);
   const pages = projectSchematicPages(reopened);
+  assert.match(block.file, /^sheets\/subsheet-1-[0-9a-f]{12}\.kicad_sch$/);
   const outline = outlines.find(({ id }) => id === '8a7019e2-c857-454c-b3ad-403b80149493')!;
   const [topLeft, , bottomRight] = outline.points;
   assert.ok(block.x > topLeft.x && block.x + block.width < bottomRight.x);
@@ -554,6 +556,9 @@ test('sheet blocks support resize, move, connected drag, transforms and subtree 
   const current = () => core.getSnapshot().project!;
   const block = () => schematicSheetBlocks(current().schematic)[0];
   const original = block();
+  assert.equal(original.file, 'sheets/Stage.kicad_sch');
+  const nested = schematicSheetBlocks(projectSchematicPages(current())[1].circuit)[0];
+  assert.equal(nested.file, 'Nested.kicad_sch');
   const pin = original.pins[0];
   const end = { x: Number((pin.x + 12.7).toFixed(4)), y: pin.y };
   const root = { ...current().schematic, libraries: { ...current().schematic.libraries } };
@@ -568,7 +573,7 @@ test('sheet blocks support resize, move, connected drag, transforms and subtree 
   const ids = [stage.blockId];
   const delta = { x: 0, y: 5.08 };
   const children = () => projectNativeFiles(current()).files.filter(({ name }) =>
-    name === 'Stage.kicad_sch' || name === 'Nested.kicad_sch');
+    name === 'sheets/Stage.kicad_sch' || name === 'sheets/Nested.kicad_sch');
   const childSources = children();
   assert.equal(childSources.length, 2);
 
@@ -996,8 +1001,8 @@ test('moving a wired sheet pin through a corner keeps its edge stable and preser
     assert.ok(wires.every((wire) => wire.id === junctionTrunk.id || !orthogonalWiresOverlap(wire, junctionTrunk)));
     assert.ok(reachesByWire(wires, moved, end));
     assert.deepEqual(
-      projectNativeFiles(changed).files.find(({ name }) => name === 'stage.kicad_sch'),
-      original.files.find(({ name }) => name === 'stage.kicad_sch'),
+      projectNativeFiles(changed).files.find(({ name }) => name === 'sheets/stage.kicad_sch'),
+      original.files.find(({ name }) => name === 'sheets/stage.kicad_sch'),
     );
     assert.equal(core.undo(), true);
     assert.deepEqual(projectNativeFiles(core.getSnapshot().project!), original);
@@ -1020,6 +1025,10 @@ test('a nested sheet edit round-trips through snapshots and Save as without rewr
   const input = add(root, 'Filter');
   const power = add(buck.schematicId, 'Power');
   const before = projectNativeFiles(core.getSnapshot().project!);
+  assert.throws(() => add(input.schematicId, 'POWER'), /already in the project/);
+  for (const name of ['sheets/Other', '../Other', 'folder\\Other'])
+    assert.throws(() => add(input.schematicId, name), /without a directory/);
+  assert.deepEqual(core.getNativeFiles(), before);
   core.execute('schematic.label', {
     schematicId: power.schematicId,
     text: 'SW',
@@ -1028,8 +1037,8 @@ test('a nested sheet edit round-trips through snapshots and Save as without rewr
   const live = core.getSnapshot().project!;
   const after = projectNativeFiles(live);
   assert.deepEqual(
-    after.files.filter(({ name }) => name !== 'Power.kicad_sch'),
-    before.files.filter(({ name }) => name !== 'Power.kicad_sch'),
+    after.files.filter(({ name }) => name !== 'sheets/Power.kicad_sch'),
+    before.files.filter(({ name }) => name !== 'sheets/Power.kicad_sch'),
   );
   const reopened = projectFromNativeFiles(
     projectNativeFiles(parseProject(serializeProject(live)), 'Converter.kicad_pro'),
@@ -1064,14 +1073,14 @@ test('native hierarchy rejects missing or escaping children and reports mismatch
     () =>
       projectFromNativeFiles({
         ...packet,
-        files: packet.files.filter(({ name }) => name !== 'Child.kicad_sch'),
+        files: packet.files.filter(({ name }) => name !== 'sheets/Child.kicad_sch'),
       }),
     /missing schematic file/,
   );
   for (const [from, to, count] of [['"VIN"', '"VCC"', 2], ['(shape input)', '(shape output)', 1]] as const) {
     const changed = {
       ...packet,
-      files: packet.files.map((file) => file.name === 'Child.kicad_sch'
+      files: packet.files.map((file) => file.name === 'sheets/Child.kicad_sch'
         ? { ...file, source: file.source.replace(from, to) } : file),
     };
     const project = projectFromNativeFiles(changed);
@@ -1086,7 +1095,7 @@ test('native hierarchy rejects missing or escaping children and reports mismatch
   for (const [file, match, replacement, error] of [
     [
       packet.entry.replace(/\.kicad_pro$/, '.kicad_sch'),
-      '"Child.kicad_sch"',
+      '"sheets/Child.kicad_sch"',
       '"../Child.kicad_sch"',
       /contained relative/,
     ],

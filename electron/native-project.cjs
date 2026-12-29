@@ -276,9 +276,10 @@ async function readNativeProject(file, resourceRoot, locks, assemblySource = imp
     sources.set(name, file);
     return file;
   };
+  const { readKiCadProjectRoot, resolveSheetFile } =
+    await import('../server/generated/project-format.mjs');
   let declaredRoot;
   if (/\.kicad_pro$/i.test(entry)) {
-    const { readKiCadProjectRoot } = await import('../server/generated/project-format.mjs');
     declaredRoot = readKiCadProjectRoot((await readSource(entry)).source);
     if (declaredRoot && !nativeName(declaredRoot))
       throw new Error('The top-level schematic must stay inside its project folder.');
@@ -299,17 +300,9 @@ async function readNativeProject(file, resourceRoot, locks, assemblySource = imp
       } catch {
         throw new Error(`Invalid Sheetfile reference in ${name}.`);
       }
-      if (
-        typeof reference !== 'string' ||
-        !nativeName(reference) ||
-        !/\.kicad_sch$/i.test(reference)
-      )
+      const target = resolveSheetFile(entry, name, reference);
+      if (!target || !nativeName(target))
         throw new Error(`The Sheetfile reference in ${name} must stay inside its project folder.`);
-      const target = path.posix.normalize(path.posix.join(path.posix.dirname(name), reference));
-      if (!nativeName(target) || !/\.kicad_sch$/i.test(target))
-        throw new Error(
-          `The Sheetfile reference in ${name} must be a contained KiCad schematic filename.`,
-        );
       if (!schematicNames.has(target.toLowerCase())) {
         schematicNames.add(target.toLowerCase());
         references.push(target);

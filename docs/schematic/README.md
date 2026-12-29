@@ -52,6 +52,8 @@ overlays, project close and IME composition gate sheet changes.
 **Place subsheet** shares the toolbar group with Wire and the electrical
 markers. The empty frame follows the pointer on the schematic grid. Click to
 place it and create the child file in one undo edit. Escape cancels placement.
+Both placement and extraction use the project's
+[`sheets/` directory](../projects/electrical.md#schematic-hierarchy).
 
 The canvas selection menu offers **Create subsheet** when the selection contains
 one or more components. It creates a numbered subsheet immediately at the

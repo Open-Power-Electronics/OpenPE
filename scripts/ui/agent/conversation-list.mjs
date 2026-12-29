@@ -549,8 +549,9 @@ try {
   await composer.fill('List the connectors');
   await composer.press('Enter');
   await wait(200);
-  const running = page.getByRole('button', { name: 'Stop generation', exact: true });
-  assert.equal(await running.count(), 1);
+  const stop = page.getByRole('button', { name: 'Stop generation', exact: true });
+  const followUp = page.getByRole('button', { name: /^(Queue message|Steer current run)$/ });
+  assert.equal(await stop.count(), 1);
   await composer.fill('Unsent follow-up');
   await open(modem);
   await compose(composer, 'Escape');
@@ -558,12 +559,14 @@ try {
   await page.keyboard.press('Escape');
   await wait(1000);
   assert.equal(await popup.count(), 0);
-  assert.equal(await running.count(), 1);
+  assert.equal(await stop.count(), 0);
+  assert.equal(await followUp.count(), 1);
   assert.equal(await focused(composer), true);
   assert.equal(await composer.inputValue(), 'Unsent follow-up');
   await page.keyboard.press('Escape');
   await wait(200);
-  assert.equal(await running.count(), 0);
+  assert.equal(await followUp.count(), 0);
+  assert.equal(await composer.inputValue(), 'Unsent follow-up');
   await ring('move').click();
   await wait(50);
 

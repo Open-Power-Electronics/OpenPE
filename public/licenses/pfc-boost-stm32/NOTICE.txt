@@ -17,8 +17,8 @@ added printed terminal legends and a high-voltage warning to the cover.
 In revision 4 on 2026-12-23, OpenPE contributors added the overview, six
 functional children, the testbench and model bindings. The new L1, R1, C11,
 C12, K1 and K2 land patterns, routing, return via, copper refills and fit models
-follow the selected components. See SOURCING.md for ordering information and
-SPICE.md for the operating assumptions. The standalone OpenPE SPICE library
+follow the selected components. See docs/README.md for ordering information and
+the operating assumptions. The standalone OpenPE SPICE library
 uses Apache-2.0. See LICENSE-OpenPE.txt and retain JLCEDA-NOTICE.txt.
 On 2026-12-23 OpenPE contributors selected the LCKFB DKX STM32F103C8T6
 module A1, added its pin map and updated the fit model on the socket pair.
@@ -31,7 +31,7 @@ The enclosure now has a slotted mounting flange, inlet skirt, clipped upper
 housing, through bolts and a radial vent pattern aligned with L1.
 On 2026-12-28 OpenPE contributors added the power path, aligned one track corner, refilled the plane, relieved the mounting flange and revised the vents and display finishes.
 The circuit remains non-isolated and operates at high voltage.
-The editable enclosure in pfc-boost-stm32.FCStd and original OpenPE
+The editable enclosure in boost-pfc.FCStd and original OpenPE
 DKX_F103_2x20_Inverted.step fit model are supplied under CERN-OHL-S-2.0.
 The model uses dimensions and pin locations from page 3 of the C22396880
 product sheet. The envelopes and component heights are approximations.
@@ -44,7 +44,7 @@ unqualified for insulation, cooling, strain relief and touch protection.
 See sources/pfc-module-step.ts for the editable module geometry.
 
 The complete editable hardware source accompanies this notice in the
-pfc-boost-stm32 project directory. This separate hardware design, including
+boost-pfc project directory. This separate hardware design, including
 the modifications, is licensed as a whole under CERN-OHL-S-2.0 except for
 Available Components under their own terms. See CERN-OHL-S-2.0.txt and the
 original UPSTREAM-LICENSE.txt. Retain the notices, document further changes

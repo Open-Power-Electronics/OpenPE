@@ -23,7 +23,7 @@ export function sheetFor(project: Project, reference: string) {
 
 export const exampleChildren: Record<string, string[]> = {
   'emc-flyback': [],
-  'pfc-boost-stm32': [],
+  'boost-pfc': [],
   'usb-c-buck-boost': [
     'digital-control',
     'output-switch',
@@ -47,6 +47,7 @@ export function nativeDesignFiles(stem: string) {
   return [
     stem + '.kicad_pro',
     stem + '.kicad_pcb',
-    ...[stem, ...(exampleChildren[stem] ?? [])].map((name) => name + '.kicad_sch'),
+    stem + '.kicad_sch',
+    ...(exampleChildren[stem] ?? []).map((name) => 'sheets/' + name + '.kicad_sch'),
   ].sort();
 }

@@ -10,7 +10,7 @@ project and sheet links, schematic annotations, local libraries and model paths,
 component groups and an editable enclosure with printed terminal labels.
 On 2026-12-23 OpenPE contributors grouped the circuits by function and
 added a transient testbench, matched ordering information and native
-SPICE bindings. See SOURCING.md and SPICE.md for the operating assumptions.
+SPICE bindings. See docs/README.md for the operating assumptions.
 The OpenPE-authored standalone SPICE library uses Apache-2.0. See
 LICENSE-OpenPE.txt and retain the separate JLCEDA-NOTICE.txt attribution.
 On 2026-12-24 OpenPE contributors removed all print from the transparent cover.
@@ -43,16 +43,16 @@ approximations of the fitted packages. Their editable geometry is in sources/.
 The transformer/ directory contains unmodified bobbin and isolator STEP and
 STL files from the same commit under CERN-OHL-W-2.0. OpenPE contributors
 added the T1 winding sheet and inspection record on 2026-12-23. Keep the
-source notice and license with these files. See T1-WINDING.md for details.
+source notice and license with these files. See docs/T1-WINDING.md for details.
 DNP sites, solder bridges, net ties, test pads and markings have no body.
 The rear J6 and J7 options share the J1 input. J4 is upstream of the J5 fuse.
-HIGH VOLTAGE. For unpowered inspection only. See UPSTREAM-BUILD-NOTES.md,
+HIGH VOLTAGE. For unpowered inspection only. See docs/upstream/UPSTREAM-BUILD-NOTES.md,
 including the resonant capacitor failure report. No isolation, current rating,
 clearance, cooling, fit, power or safety claims have been verified by OpenPE.
 On 2026-12-28 OpenPE contributors organized the schematic sheets, aligned the copper routes to 45-degree increments, refilled zones and revised the enclosure and mask finish.
 
 The modified hardware and enclosure are distributed under CERN-OHL-W-2.0.
-See LICENSE.txt. This directory contains the editable KiCad design and the
+See LICENSE.txt. The project includes the editable KiCad design and the
 OpenPE Assembly document (.FCStd). Preserve the author and license notices,
 identify further changes and provide corresponding source as required.
 The original link identifies only the upstream design. Supply the complete

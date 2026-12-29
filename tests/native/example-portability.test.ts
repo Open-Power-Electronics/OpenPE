@@ -45,7 +45,7 @@ const thermalLimits = new Map<string, RegExp>([
     /imported native custom pad primitives/,
   ]),
   ['battery-balancer', /copperThicknessMm has an unsupported item count/],
-  ['adp1074-forward', /connection-dependent via copper layers/],
+  ['active-clamp-forward', /connection-dependent via copper layers/],
 ]);
 
 // Read the actual files through the ordinary native reader. No example factory,
@@ -130,7 +130,7 @@ for (const entry of homeExampleCatalog.filter((entry) => entry.bench)) {
 
     const board = reopened.pcb!;
     const ref =
-      entry.file === 'battery-balancer' ? 'U201' : entry.file === 'pfc-boost-stm32' ? 'Q3' : 'U1';
+      entry.file === 'battery-balancer' ? 'U201' : entry.file === 'boost-pfc' ? 'Q3' : 'U1';
     const controllerId = circuitFor(reopened).parts.find((part) => part.ref === ref)!.id;
     const heater = board.footprints.find((footprint) => footprint.symbolId === controllerId)!;
     assert.ok(heater, 'The native board retains its controller footprint.');

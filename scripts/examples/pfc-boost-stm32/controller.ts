@@ -69,7 +69,7 @@ export function addPfcController(sheet: SExpr, path: string, instance: string) {
       'instances',
       [
         'project',
-        quote('pfc-boost-stm32'),
+        quote('boost-pfc'),
         ['path', quote(path), ['reference', quote('A1')], ['unit', '1']],
       ],
     ],

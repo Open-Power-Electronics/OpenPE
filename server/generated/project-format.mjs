@@ -4681,7 +4681,13 @@ root)}function isPluginProjectDirectory(name){let root=name.toLowerCase();return
 segment.length<=160&&![".",".."].includes(segment)&&!/[. ]$/.test(segment)&&!/^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(segment)),nativeName=name=>{
 let segments=name.split("/");return!isPluginProjectData(name)&&segments.length<=9&&!segments.slice(0,-1).some(segment=>[".git","history.git","node_modules",".ca\
 che","cache","simulation-cache","spice","thermal","upstream"].includes(segment.toLowerCase())||/-backups$/i.test(segment))&&(/\.kicad_(?:pro|sch|pcb|dru|wks|sym|mod|jobset)$/i.
-test(name)||/\.fcstd$/i.test(name)||/\.(?:lib|cir|spice|dcm)$/i.test(name)||["sym-lib-table","fp-lib-table"].includes(segments.at(-1)))};var pcbDesignRuleLimits={clearance:[.15,0,"min_clearance","Minimum copper clearance (board-wide)","pcb.clearance"],minTrackWidth:[.2,.2,"min_track_width","Minim\
+test(name)||/\.fcstd$/i.test(name)||/\.(?:lib|cir|spice|dcm)$/i.test(name)||["sym-lib-table","fp-lib-table"].includes(segments.at(-1)))},directory=name=>name.slice(
+0,name.lastIndexOf("/")+1);function newSheetLocation(entry,parent,leaf){let filename=directory(entry)+"sheets/"+leaf,from=parent.split("/").slice(0,-1),to=filename.
+split("/"),common=0;for(;common<from.length&&from[common]===to[common];)common++;let reference="../".repeat(from.length-common)+to.slice(common).join("/");return{
+filename,reference}}function resolveSheetFile(entry,parent,reference){if(typeof reference!="string"||!/\.kicad_sch$/i.test(reference))return;let target;if(reference.
+startsWith("../")){let leaf=reference.slice(reference.lastIndexOf("/")+1);if(!safeName(leaf))return;let location=newSheetLocation(entry,parent,leaf);if(location.
+reference!==reference)return;target=location.filename}else{if(!safeName(reference)||!nativeName(reference))return;target=directory(parent)+reference}return safeName(
+target)&&nativeName(target)?target:void 0}var pcbDesignRuleLimits={clearance:[.15,0,"min_clearance","Minimum copper clearance (board-wide)","pcb.clearance"],minTrackWidth:[.2,.2,"min_track_width","Minim\
 um track width","pcb.track-width"],minThroughHole:[.1,.3,"min_through_hole_diameter","Minimum through-hole diameter","pcb.via-drill"],minViaDiameter:[.2,.5,"min\
 _via_diameter","Minimum via diameter","pcb.via-diameter"],minAnnularRing:[.05,.1,"min_via_annular_width","Minimum annular ring","pcb.annular-ring"],copperToEdge:[
 .25,.5,"min_copper_edge_clearance","Copper to board edge","pcb.copper-edge"],copperToHole:[.25,.25,"min_hole_clearance","Copper to hole","pcb.copper-hole"],holeToHole:[
@@ -5015,14 +5021,14 @@ RANS",sha256:"c8d6730cb669b577e013acd14653ef2be12035e778b3b4449e384c93bab8636f",
 controllerModelSources=[lm2596SourceModel,...referenceModels],lm2596AdjustableDerivedModel={id:"openpe-lm2596-adj",library:"OpenPE:lm2596-adj-derived",subcircuit:"\
 OPENPE_DERIVED_LM2596_ADJ_TRANS",sourceModelId:lm2596SourceModel.id,sourceSha256:lm2596SourceModel.modelSha256,sourceSubcircuit:lm2596SourceModel.subcircuit,referenceVoltage:1.235,
 description:"OpenPE-derived adjustable model based on the official TI LM2596 5 V model; internal feedback divider removed. Not a TI-issued ADJ model."};var power_models_lock_default={projects:{"emc-flyback":{id:"openpe-emc",sha256:"65a1a7c660913611c30cf2e4c65d12563e04e21d38f1ee5c5742021635ca4063",file:"models/O\
-penPE_EMC.lib"},"pfc-boost-stm32":{id:"openpe-pfc",sha256:"876206ea5993d24dc9843d0e430ed46c05aa2e046e7b4d2c8406cfadcab7730c",file:"models/OpenPE_PFC.lib"},"usb-\
-c-buck-boost":{id:"openpe-usb",sha256:"4a4a211afac9ef051b72b3081477d276f2fb7beb85983a7e024afad5b5d71868",file:"models/OpenPE_USB.lib"},"bldc-inverter":{id:"open\
-pe-bldc",sha256:"d54cd05aee1d27e9c17c874be296d636a3127c390d6e9cc35174650544d78c18",file:"models/OpenPE_BLDC.lib"},"battery-balancer":{id:"openpe-bms",sha256:"ca\
-6dba9aa1c9a739da8816fc49fcaf5d942d80b3fc04b5e7b1721c12df6f897a",file:"models/OpenPE_BMS.lib"},"llc-converter":{id:"openpe-llc",sha256:"85902e71e0039f904194b6d17\
-2e976a92705d1d9c8551397fecf93ea03f463b9",file:"models/OpenPE_LLC.lib"},"lm5116-buck":{id:"openpe-buck",sha256:"ce51e77cd3f8aebbbcc52e8fd4535050f08c40abfcc0dbb66\
-5a8bf35d9a0f5f0",file:"models/OpenPE_BUCK.lib"},"adp1074-forward":{id:"openpe-acf",sha256:"5e3d145f7e627546e3c36d86fb46f045e627446b05a3bbe46967976527a76f88",file:"\
-models/OpenPE_ACF.lib"},"lt8710-sepic":{id:"openpe-sepic",sha256:"f9d502a3002c39ac41b43ead10dbbff509cf0ea41185ba3de576ad7890e565a8",file:"models/OpenPE_SEPIC.li\
-b"}}};var simulationModelDefinitions=[...[lm2596SourceModel].map(model=>({id:model.id,sha256:model.modelSha256,file:`models/${model.id.toUpperCase()}.lib`})),...referenceModels.
+penPE_EMC.lib"},"boost-pfc":{id:"openpe-pfc",sha256:"876206ea5993d24dc9843d0e430ed46c05aa2e046e7b4d2c8406cfadcab7730c",file:"models/OpenPE_PFC.lib"},"usb-c-buck\
+-boost":{id:"openpe-usb",sha256:"4a4a211afac9ef051b72b3081477d276f2fb7beb85983a7e024afad5b5d71868",file:"models/OpenPE_USB.lib"},"bldc-inverter":{id:"openpe-bld\
+c",sha256:"d54cd05aee1d27e9c17c874be296d636a3127c390d6e9cc35174650544d78c18",file:"models/OpenPE_BLDC.lib"},"battery-balancer":{id:"openpe-bms",sha256:"ca6dba9a\
+a1c9a739da8816fc49fcaf5d942d80b3fc04b5e7b1721c12df6f897a",file:"models/OpenPE_BMS.lib"},"llc-converter":{id:"openpe-llc",sha256:"85902e71e0039f904194b6d172e976a\
+92705d1d9c8551397fecf93ea03f463b9",file:"models/OpenPE_LLC.lib"},"synchronous-buck":{id:"openpe-buck",sha256:"ce51e77cd3f8aebbbcc52e8fd4535050f08c40abfcc0dbb665\
+a8bf35d9a0f5f0",file:"models/OpenPE_BUCK.lib"},"active-clamp-forward":{id:"openpe-acf",sha256:"5e3d145f7e627546e3c36d86fb46f045e627446b05a3bbe46967976527a76f88",
+file:"models/OpenPE_ACF.lib"},"synchronous-sepic":{id:"openpe-sepic",sha256:"f9d502a3002c39ac41b43ead10dbbff509cf0ea41185ba3de576ad7890e565a8",file:"models/Open\
+PE_SEPIC.lib"}}};var simulationModelDefinitions=[...[lm2596SourceModel].map(model=>({id:model.id,sha256:model.modelSha256,file:`models/${model.id.toUpperCase()}.lib`})),...referenceModels.
 map(model=>({id:model.id,sha256:model.modelSha256,file:`models/${model.id.replace(/^reference-/,"").toUpperCase()}.lib`})),...Object.values(power_models_lock_default.
 projects)],definitionsByFile=new Map,caseInsensitiveFiles=new Set;for(let definition of simulationModelDefinitions){if(!/^models\/[A-Za-z0-9][A-Za-z0-9_.-]*\.lib$/.
 test(definition.file)||caseInsensitiveFiles.has(definition.file.toLowerCase()))throw new Error("Simulation component filenames must be safe and unique.");caseInsensitiveFiles.
@@ -5178,42 +5184,42 @@ topLevelSchematic(settings??projectSettings(projectFile.source)),declaredName=pr
 file=>{let root2=parseSExpr(file.source),id=val(child(root2,"uuid")).toLowerCase();(files2.length>1&&!sheetIdPattern.test(id)||ids.has(id))&&fail5("schematic pa\
 ges require distinct native UUIDs."),ids.add(id);let bytes=ownedNativeFileSizes.get(file)??utf8ByteLength(file.source);return{file,root:root2,count:0,bytes}}),byName=new Map(
 sources.map(source=>[source.file.name.toLowerCase(),source])),referenced=new Set,targets=new Map(sources.map(source=>[source,schematicSheetBlocks({...emptyCircuit(),
-original:source.root}).map(block=>{let name=source.file.name.slice(0,source.file.name.lastIndexOf("/")+1)+block.file;if(!safeName(block.file)||!nativeName(name)||
-!ext(name,".kicad_sch"))return fail5("sheet references must name a contained relative schematic file.");let target=byName.get(name.toLowerCase());return target?
-(referenced.add(target.file),{block,target}):fail5(`missing schematic file ${name}.`)})])),matchingRoot=byName.get((declaredName??stem(bundle.entry)+".kicad_sch").
-toLowerCase());if(declaredName&&!matchingRoot)return fail5(`missing top-level schematic file ${declaredName}.`);let roots=sources.filter(({file})=>!referenced.has(
-file)),root=matchingRoot??(roots.length===1?roots[0]:void 0);if(!root||roots.length!==1||roots[0]!==root)return fail5("the project must have one root schematic \
-and no unreferenced schematic files or cycles.");let active=new Set,visits=[],expanded=0,walk=(source,name,path,parent,block)=>{active.has(source)&&fail5("schem\
-atic sheet cycle."),active.size>=maxSheetDepth&&fail5(`schematic hierarchy is limited to ${maxSheetDepth} levels.`),visits.length>=maxSchematicPages&&fail5(`sch\
-ematic hierarchy is limited to ${maxSchematicPages} instances.`),expanded+=source.bytes,expanded>MAX_NATIVE_PROJECT_BYTES&&fail5("expanded schematic hierarchy i\
-s too large.");let index=visits.length;visits.push({source,name,path,parent,block}),source.count++,active.add(source);for(let{block:block2,target}of targets.get(
-source))walk(target,block2.name,path+"/"+block2.id,index,block2.id);active.delete(source)},primary=parseCircuitTree(root.root);walk(root,primary.title,"/"+primary.
-id),sources.some(source=>!source.count)&&fail5("unreachable schematic files or a sheet cycle.");let pages=[],pageIds=new Set;for(let{source,name,path,parent,block}of visits){
-let owner=parent===void 0?void 0:pages[parent],nativeIds=source.count>1||owner&&children(source.root,"symbol").some(symbol=>children(child(symbol,"instances")??
-[],"project").some(entry=>children(entry,"path").some(record3=>val(record3).startsWith("/"+primary.id+"/")&&val(record3)!==path)))?new Map:void 0,drawing=nativeIds?
-mapDrawingIds(source.root,id=>{let projected=instanceId(path,id);return nativeIds.set(projected,id),projected}):source.root,circuit=owner?parseCircuitTree(drawing,
-path):primary;pageIds.has(circuit.id)&&fail5("duplicate schematic instance path."),pageIds.add(circuit.id),pages.push({file:source.file,root:source.root,circuit,
-name,instancePath:path,nativeIds,parentId:owner?.circuit.id,blockId:owner?.nativeIds&&block?instanceId(owner.instancePath,block):block})}for(let page of pages.slice(
-1)){let circuit=page.circuit;validateProject({...createProject(circuit),id:nativeIdentity(circuit.id+":sheet-validation")}),isOwnedProjectNode(bundle)&&sealParsedSheet(
-circuit)}return pages}function parseFiles(bundle){let cached2=ownedParsedFiles.get(bundle);return cached2||(validateKiCadProjectFiles(bundle),parseValidatedFiles(
-bundle))}function parseValidatedFiles(bundle){let owned=isOwnedProjectNode(bundle),projectFile=bundle.files.find(file=>ext(file.name,".kicad_pro")),settings=projectFile&&
-projectSettings(projectFile.source),componentRules=settings&&nativeComponentRules(settings),assembly=bundle.files.find(file=>file.encoding==="fcstd"),modelCad=assembly&&
-assemblyModel(assembly.source),projectName,models3;settings&&(nativeComponentTags(settings),nativePadPlacementRules(settings),readKiCadPCBDesignRuleLimits(settings),
-models3=referencedModels(settings),settings.text_variables&&typeof settings.text_variables=="object"&&Object.hasOwn(settings.text_variables,"OPENPE_ENCLOSURE")&&
-fail5("unsupported retired enclosure data. Use current Model CAD objects."),settings.text_variables&&Object.hasOwn(settings.text_variables,"OPENPE_MODEL_CAD")&&
-fail5("embedded Model CAD is unsupported. Assembly uses a separate .FCStd file."),projectName=nativeProjectName(settings));let pages=parseSchematicPages(bundle,
-settings),nativeSchematic=pages[0],boardFile=bundle.files.find(file=>ext(file.name,".kicad_pcb")),schematic=nativeSchematic?.circuit??blankNativeSchematic(projectFile?.
-name??bundle.entry),boardCircuit=pages.length>1?schematicSymbols(pages):schematic;componentRules&&validateComponentRuleParts(boardCircuit,componentRules);let board=boardFile?
-parseKiCadPCB(boardFile.source,boardCircuit,schematic.id).board:null;modelCad&&!board&&fail5("Model CAD requires its PCB layout."),!nativeSchematic&&!board&&fail5(
-"no supported schematic or PCB file was found.");let parsed={schematic:nativeSchematic,pages,board,projectFile,projectName,assemblyMaskColor:settings&&nativeAssemblyMaskColor(
-settings),models:models3,assembly,modelCad};return owned&&ownedParsedFiles.set(bundle,parsed),parsed}function projectSchematicPages(project){let bundle=project.
-nativeFiles,pages=bundle&&hasSchematicHierarchy(project.schematic)?parseFiles(bundle).pages:void 0;return pages?.length?pages.map(({circuit,name,parentId,blockId,
-instancePath,nativeIds,file},index)=>({circuit:index===0?project.schematic:circuit,fileName:file.name,instancePath,...nativeIds&&{nativeIds:new Map(nativeIds)},
-name,parentId,blockId})):[{name:project.schematic.title,circuit:project.schematic}]}var ownedProjectSymbols=new WeakMap;function projectSchematicSymbols(project){
-let{schematic,nativeFiles}=project;if(!nativeFiles||!hasSchematicHierarchy(schematic))return schematic;let owned=isOwnedProject(project),variants=owned?ownedProjectSymbols.
-get(schematic):void 0,cached2=variants?.get(nativeFiles);if(cached2)return cached2;let symbols=schematicSymbols(projectSchematicPages(project));return owned&&(variants||
-ownedProjectSymbols.set(schematic,variants=new WeakMap),variants.set(nativeFiles,symbols)),symbols}function projectSchematicFingerprint(project){let pages=projectSchematicPages(
-project);return pages.length===1?circuitFingerprint(project.schematic):JSON.stringify(pages.map(({circuit})=>circuitFingerprint(circuit)))}function validateNativeSourceFiles(bundle,owner){let parsed=parseFiles(bundle);if(owner&&(parsed.pages.length>1||hasSchematicHierarchy(owner.schematic))&&(parsed.
+original:source.root}).map(block=>{let name=resolveSheetFile(bundle.entry,source.file.name,block.file);if(!name)return fail5("sheet references must name a conta\
+ined relative schematic file.");let target=byName.get(name.toLowerCase());return target?(referenced.add(target.file),{block,target}):fail5(`missing schematic fi\
+le ${name}.`)})])),matchingRoot=byName.get((declaredName??stem(bundle.entry)+".kicad_sch").toLowerCase());if(declaredName&&!matchingRoot)return fail5(`missing t\
+op-level schematic file ${declaredName}.`);let roots=sources.filter(({file})=>!referenced.has(file)),root=matchingRoot??(roots.length===1?roots[0]:void 0);if(!root||
+roots.length!==1||roots[0]!==root)return fail5("the project must have one root schematic and no unreferenced schematic files or cycles.");let active=new Set,visits=[],
+expanded=0,walk=(source,name,path,parent,block)=>{active.has(source)&&fail5("schematic sheet cycle."),active.size>=maxSheetDepth&&fail5(`schematic hierarchy is \
+limited to ${maxSheetDepth} levels.`),visits.length>=maxSchematicPages&&fail5(`schematic hierarchy is limited to ${maxSchematicPages} instances.`),expanded+=source.
+bytes,expanded>MAX_NATIVE_PROJECT_BYTES&&fail5("expanded schematic hierarchy is too large.");let index=visits.length;visits.push({source,name,path,parent,block}),
+source.count++,active.add(source);for(let{block:block2,target}of targets.get(source))walk(target,block2.name,path+"/"+block2.id,index,block2.id);active.delete(source)},
+primary=parseCircuitTree(root.root);walk(root,primary.title,"/"+primary.id),sources.some(source=>!source.count)&&fail5("unreachable schematic files or a sheet c\
+ycle.");let pages=[],pageIds=new Set;for(let{source,name,path,parent,block}of visits){let owner=parent===void 0?void 0:pages[parent],nativeIds=source.count>1||owner&&
+children(source.root,"symbol").some(symbol=>children(child(symbol,"instances")??[],"project").some(entry=>children(entry,"path").some(record3=>val(record3).startsWith(
+"/"+primary.id+"/")&&val(record3)!==path)))?new Map:void 0,drawing=nativeIds?mapDrawingIds(source.root,id=>{let projected=instanceId(path,id);return nativeIds.set(
+projected,id),projected}):source.root,circuit=owner?parseCircuitTree(drawing,path):primary;pageIds.has(circuit.id)&&fail5("duplicate schematic instance path."),
+pageIds.add(circuit.id),pages.push({file:source.file,root:source.root,circuit,name,instancePath:path,nativeIds,parentId:owner?.circuit.id,blockId:owner?.nativeIds&&
+block?instanceId(owner.instancePath,block):block})}for(let page of pages.slice(1)){let circuit=page.circuit;validateProject({...createProject(circuit),id:nativeIdentity(
+circuit.id+":sheet-validation")}),isOwnedProjectNode(bundle)&&sealParsedSheet(circuit)}return pages}function parseFiles(bundle){let cached2=ownedParsedFiles.get(
+bundle);return cached2||(validateKiCadProjectFiles(bundle),parseValidatedFiles(bundle))}function parseValidatedFiles(bundle){let owned=isOwnedProjectNode(bundle),
+projectFile=bundle.files.find(file=>ext(file.name,".kicad_pro")),settings=projectFile&&projectSettings(projectFile.source),componentRules=settings&&nativeComponentRules(
+settings),assembly=bundle.files.find(file=>file.encoding==="fcstd"),modelCad=assembly&&assemblyModel(assembly.source),projectName,models3;settings&&(nativeComponentTags(
+settings),nativePadPlacementRules(settings),readKiCadPCBDesignRuleLimits(settings),models3=referencedModels(settings),settings.text_variables&&typeof settings.text_variables==
+"object"&&Object.hasOwn(settings.text_variables,"OPENPE_ENCLOSURE")&&fail5("unsupported retired enclosure data. Use current Model CAD objects."),settings.text_variables&&
+Object.hasOwn(settings.text_variables,"OPENPE_MODEL_CAD")&&fail5("embedded Model CAD is unsupported. Assembly uses a separate .FCStd file."),projectName=nativeProjectName(
+settings));let pages=parseSchematicPages(bundle,settings),nativeSchematic=pages[0],boardFile=bundle.files.find(file=>ext(file.name,".kicad_pcb")),schematic=nativeSchematic?.
+circuit??blankNativeSchematic(projectFile?.name??bundle.entry),boardCircuit=pages.length>1?schematicSymbols(pages):schematic;componentRules&&validateComponentRuleParts(
+boardCircuit,componentRules);let board=boardFile?parseKiCadPCB(boardFile.source,boardCircuit,schematic.id).board:null;modelCad&&!board&&fail5("Model CAD require\
+s its PCB layout."),!nativeSchematic&&!board&&fail5("no supported schematic or PCB file was found.");let parsed={schematic:nativeSchematic,pages,board,projectFile,
+projectName,assemblyMaskColor:settings&&nativeAssemblyMaskColor(settings),models:models3,assembly,modelCad};return owned&&ownedParsedFiles.set(bundle,parsed),parsed}
+function projectSchematicPages(project){let bundle=project.nativeFiles,pages=bundle&&hasSchematicHierarchy(project.schematic)?parseFiles(bundle).pages:void 0;return pages?.
+length?pages.map(({circuit,name,parentId,blockId,instancePath,nativeIds,file},index)=>({circuit:index===0?project.schematic:circuit,fileName:file.name,instancePath,
+...nativeIds&&{nativeIds:new Map(nativeIds)},name,parentId,blockId})):[{name:project.schematic.title,circuit:project.schematic}]}var ownedProjectSymbols=new WeakMap;
+function projectSchematicSymbols(project){let{schematic,nativeFiles}=project;if(!nativeFiles||!hasSchematicHierarchy(schematic))return schematic;let owned=isOwnedProject(
+project),variants=owned?ownedProjectSymbols.get(schematic):void 0,cached2=variants?.get(nativeFiles);if(cached2)return cached2;let symbols=schematicSymbols(projectSchematicPages(
+project));return owned&&(variants||ownedProjectSymbols.set(schematic,variants=new WeakMap),variants.set(nativeFiles,symbols)),symbols}function projectSchematicFingerprint(project){
+let pages=projectSchematicPages(project);return pages.length===1?circuitFingerprint(project.schematic):JSON.stringify(pages.map(({circuit})=>circuitFingerprint(
+circuit)))}function validateNativeSourceFiles(bundle,owner){let parsed=parseFiles(bundle);if(owner&&(parsed.pages.length>1||hasSchematicHierarchy(owner.schematic))&&(parsed.
 schematic?.circuit.id!==owner.schematic.id||JSON.stringify(schematicSheetBlocks(parsed.schematic.circuit))!==JSON.stringify(schematicSheetBlocks(owner.schematic)))&&
 fail5("hierarchy links must match the validated native file set."),owner?.pcb){let sourceLocks=parsed.board?.groupLocks??[],boardLocks=owner.pcb.groupLocks??[];
 (sourceLocks.length!==boardLocks.length||sourceLocks.some((id,index)=>id!==boardLocks[index]))&&fail5("native PCB group locks must be changed through Source.")}}
@@ -5327,13 +5333,13 @@ retained?.entry??baseName(project.name??project.schematic.title)),defaultEntry=o
 entry)||!ext(entry,".kicad_pro"))&&fail5("the save destination must be a .kicad_pro filename."),entryName===void 0){let sameDestination=cachedNativeFiles(project,
 entry);if(sameDestination)return sameDestination}let targetStem=stem(entry),projectRenamed=targetStem!==oldStem,rename=name2=>{if(name2.toLowerCase()===(oldStem+
 ".kicad_pro").toLowerCase())return entry;for(let suffix of[".kicad_sch",".kicad_pcb",".kicad_dru",".kicad_sym",".FCStd"])if(name2.toLowerCase()===(oldStem+suffix).
-toLowerCase())return targetStem+suffix;if(name2.toLowerCase()===`symbols/${oldStem}.kicad_sym`.toLowerCase())return`symbols/${targetStem}.kicad_sym`;for(let directory of[
-"","footprints/"]){let libraryPrefix=directory+oldStem+".pretty/";if(name2.toLowerCase().startsWith(libraryPrefix.toLowerCase()))return directory+targetStem+".p\
-retty/"+name2.slice(libraryPrefix.length)}return name2},renameLibraryTable=file=>{if(!projectRenamed||!["fp-lib-table","sym-lib-table"].includes(file.name))return file.
-source;let paths2=new Map([["",".pretty"],["",".kicad_sym"],["footprints/",".pretty"],["symbols/",".kicad_sym"]].flatMap(([directory,suffix])=>{let before="${KI\
-PRJMOD}/"+directory+oldStem+suffix,after=quote("${KIPRJMOD}/"+directory+targetStem+suffix);return[[quote(before),after],[before,after]]}));return file.source.replace(
-/(\(uri\s+)("(?:[^"\\]|\\.)*"|[^\s()]+)/g,(match,prefix,uri)=>paths2.has(uri)?prefix+paths2.get(uri):match)},files2=(retained?.files??[]).filter(file=>file.encoding!==
-"fcstd"&&!ext(file.name,".kicad_sch")&&!ext(file.name,".kicad_pcb")&&!ext(file.name,".kicad_pro")).map(file=>({...file,name:rename(file.name),source:renameLibraryTable(
+toLowerCase())return targetStem+suffix;if(name2.toLowerCase()===`symbols/${oldStem}.kicad_sym`.toLowerCase())return`symbols/${targetStem}.kicad_sym`;for(let directory2 of[
+"","footprints/"]){let libraryPrefix=directory2+oldStem+".pretty/";if(name2.toLowerCase().startsWith(libraryPrefix.toLowerCase()))return directory2+targetStem+"\
+.pretty/"+name2.slice(libraryPrefix.length)}return name2},renameLibraryTable=file=>{if(!projectRenamed||!["fp-lib-table","sym-lib-table"].includes(file.name))return file.
+source;let paths2=new Map([["",".pretty"],["",".kicad_sym"],["footprints/",".pretty"],["symbols/",".kicad_sym"]].flatMap(([directory2,suffix])=>{let before="${K\
+IPRJMOD}/"+directory2+oldStem+suffix,after=quote("${KIPRJMOD}/"+directory2+targetStem+suffix);return[[quote(before),after],[before,after]]}));return file.source.
+replace(/(\(uri\s+)("(?:[^"\\]|\\.)*"|[^\s()]+)/g,(match,prefix,uri)=>paths2.has(uri)?prefix+paths2.get(uri):match)},files2=(retained?.files??[]).filter(file=>file.
+encoding!=="fcstd"&&!ext(file.name,".kicad_sch")&&!ext(file.name,".kicad_pcb")&&!ext(file.name,".kicad_pro")).map(file=>({...file,name:rename(file.name),source:renameLibraryTable(
 file)})),settings=oldProject?.source??newSettings(entry.split("/").at(-1)),data=projectSettings(settings),settingsChanged=!1,declaredRoot=topLevelSchematic(data);
 declaredRoot&&rename(declaredRoot.filename)!==declaredRoot.filename&&(declaredRoot.filename=rename(declaredRoot.filename),settingsChanged=!0);let existingName=nativeProjectName(
 data),name=project.name??project.schematic.title,filenameName=stem(oldProject?.name??entry).split("/").at(-1);existingName!==name&&(existingName!==void 0||!oldProject&&
@@ -6411,5 +6417,5 @@ p=>val(p)==="Footprint");if(property2){let replacement=[...property2];replacemen
 createProject,exportKiCad,exportKiCadSchematicTree,fillCopperZones,findSchematic,footprintModels,freeCadModel,importDocument,importDocumentForAdmission,isAssemblyArchive,
 maxAssemblyBytes,onWire,parseKiCadPCB,parseProject,placeAssemblyShape,prepareProjectSource,projectBoundTiModels,projectComponentTags,projectDocumentFootprints,projectFilename,
 projectFootprintSource,projectFromNativeFiles,projectNativeFiles,projectPackageModelPaths,projectSchematicFingerprint,projectSchematicPages,projectSchematicSymbols,
-readAssemblyArchive,readKiCadProjectRoot,releaseProjectSourceText,replaceNativeProjectFile,replaceSchematic,sameProjectSource,schematicDocumentItems,serializeNativeProject,
-serializeProject,validateProject};
+readAssemblyArchive,readKiCadProjectRoot,releaseProjectSourceText,replaceNativeProjectFile,replaceSchematic,resolveSheetFile,sameProjectSource,schematicDocumentItems,
+serializeNativeProject,serializeProject,validateProject};

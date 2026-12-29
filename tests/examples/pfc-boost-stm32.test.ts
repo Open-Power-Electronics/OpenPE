@@ -39,8 +39,9 @@ import { nativeIdentity } from '../../lib/kicad/project-identity';
 const { readNativeProject, nativeName } = createRequire(import.meta.url)(
   '../../electron/native-project.cjs',
 );
-const stem = 'pfc-boost-stm32';
-const source = path.resolve('resources/example-catalog/sources', stem);
+const id = 'pfc-boost-stm32';
+const stem = 'boost-pfc';
+const source = path.resolve('resources/example-catalog/sources', id);
 const folder = path.resolve('examples', stem);
 const entry = stem + '.kicad_pro';
 const projectFile = path.join(folder, entry);
@@ -194,13 +195,13 @@ test('PFC retains the specified lead reroutes, stitching via, zone outlines, geo
     }
   }
   assert.deepEqual(
-    await readFile(path.join(folder, 'UPSTREAM-LICENSE.txt')),
+    await readFile(path.join(folder, 'LICENSES', 'UPSTREAM-LICENSE.txt')),
     await readFile(path.join(source, 'LICENSE')),
   );
   for (const file of ['CERN-OHL-S-2.0.txt', 'GPL-3.0-only.txt', 'NOTICE.txt'])
     assert.deepEqual(
-      await readFile(path.join(folder, file)),
-      await readFile(path.join('public/licenses', stem, file)),
+      await readFile(path.join(folder, 'LICENSES', file)),
+      await readFile(path.join('public/licenses', id, file)),
     );
 });
 
@@ -256,9 +257,9 @@ test('native enclosure and browser copies retain independent nested identities a
   assert.equal(model.objects.length, 32);
   assert.deepEqual(
     model,
-    pfcEnclosure(p, (name) => nativeIdentity(stem + ':' + name)),
+    pfcEnclosure(p, (name) => nativeIdentity(id + ':' + name)),
   );
-  const copy = createHomeExample(stem);
+  const copy = createHomeExample(id);
   const before = new Set(projectSchematicSymbols(p).parts.map((item) => item.id));
   const parts = projectSchematicSymbols(copy).parts;
   assert.ok(parts.every((item) => !before.has(item.id)));

@@ -84,11 +84,14 @@ test('example roots retain the curated projects and pinned assets', async () => 
   }
   for (const stem of stems)
     assert.equal(existsSync(`examples/references/${stem}/datasheets/parameters.json`), false);
-  for (const entry of homeExampleCatalog)
-    assert.ok(readdirSync(`resources/example-catalog/sources/${entry.file}`).length > 0);
+  const sourceFolders = homeExampleCatalog.map(({ id, file }) =>
+    id === 'emc-flyback-demo' || id.startsWith('reference-') ? file : id,
+  );
+  for (const source of sourceFolders)
+    assert.ok(readdirSync(`resources/example-catalog/sources/${source}`).length > 0);
   assert.deepEqual(
     readdirSync('resources/example-catalog/sources').sort(),
-    homeExampleCatalog.map((entry) => entry.file).sort(),
+    sourceFolders.sort(),
   );
   const exampleFiles = homeExampleCatalog.map((entry) => entry.file + '.kicad_pro');
   assert.ok(exampleFiles.every((file) => !file.includes('reference')));

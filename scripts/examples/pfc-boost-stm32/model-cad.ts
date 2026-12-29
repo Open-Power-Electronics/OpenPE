@@ -77,7 +77,7 @@ export function pfcEnclosure(project: Project, identity: (name: string) => strin
   ];
   const bores = (z: number) => posts.map(([x, y]) => place(round(3.4, 6), x, y, z));
   const { silver, trim } = caseFinish;
-  const finish = featuredFinish('pfc-boost-stm32');
+  const finish = featuredFinish('boost-pfc');
   // The clipped upper housing, inlet skirt and mounting flange meet at
   // Z = -2 and -18.8. The open centre clears the projecting D16 leads.
   const tray = [

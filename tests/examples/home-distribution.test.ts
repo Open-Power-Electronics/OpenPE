@@ -160,7 +160,7 @@ test('Home packs are incremental, omit private files and reject changes before p
   await link(source, twin);
   await assert.rejects(buildHomePreviews(root), /regular example file/);
   await unlink(twin);
-  const license = path.join(root, 'examples', 'emc-flyback', 'LICENSE.txt');
+  const license = path.join(root, 'examples', 'emc-flyback', 'LICENSES', 'LICENSE.txt');
   await writeFile(license, local);
   await assert.rejects(packExamples(root, root), /Unreviewed example content/);
   assert.deepEqual(await readFile(license), local);

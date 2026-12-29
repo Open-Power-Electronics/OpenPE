@@ -800,7 +800,7 @@ try {
         assert.ok(frameWidth < 17.78);
         assert.ok(Math.abs(frameX + frameWidth / 2 - first.x) < 10.16);
         const extracted = await t.currentNativeFiles();
-        const sheetFile = extracted.files.find(({ name }) => name.startsWith('subsheet-1-'));
+        const sheetFile = extracted.files.find(({ name }) => name.startsWith('sheets/subsheet-1-'));
         const rootFile = extracted.files.find(({ name }) => name === extracted.entry.replace(/\.kicad_pro$/, '.kicad_sch'));
         const diagram = parseSExpr(rootFile.source);
         const childDiagram = parseSExpr(sheetFile.source);
@@ -1178,7 +1178,7 @@ try {
     }
 
     const files = await t.currentNativeFiles();
-    const childFile = files.files.find(({ name }) => /^subsheet-1-[0-9a-f]{12}\.kicad_sch$/.test(name));
+    const childFile = files.files.find(({ name }) => /^sheets\/subsheet-1-[0-9a-f]{12}\.kicad_sch$/.test(name));
     assert.ok(childFile, 'The command creates a native child schematic immediately.');
     assert.equal(children(parseSExpr(childFile.source), 'symbol').length, 2);
 
@@ -1241,7 +1241,7 @@ try {
     const general = t.inspector().getByRole('tabpanel', { name: 'General', exact: true });
     await general.getByRole('button', { name: 'Add pin', exact: true }).waitFor();
     const placed = await t.currentNativeFiles();
-    const sheetFile = placed.files.find(({ name }) => /^subsheet-1-[0-9a-f]{12}\.kicad_sch$/.test(name));
+    const sheetFile = placed.files.find(({ name }) => /^sheets\/subsheet-1-[0-9a-f]{12}\.kicad_sch$/.test(name));
     const empty = parseSExpr(sheetFile.source);
     for (const kind of ['symbol', 'wire', 'hierarchical_label'])
       assert.deepEqual(children(empty, kind), []);

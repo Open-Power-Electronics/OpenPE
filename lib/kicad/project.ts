@@ -1,4 +1,4 @@
-import { nativeName, safeName } from '../project/native-path';
+import { nativeName, newSheetLocation, resolveSheetFile, safeName } from '../project/native-path';
 import { utf8ByteLength } from '../../api/utf8-byte-limit';
 import {
   circuitFingerprint,
@@ -440,9 +440,8 @@ function parseSchematicPages(
     sources.map((source) => [
       source,
       schematicSheetBlocks({ ...emptyCircuit(), original: source.root }).map((block) => {
-        const folder = source.file.name.slice(0, source.file.name.lastIndexOf('/') + 1);
-        const name = folder + block.file;
-        if (!safeName(block.file) || !nativeName(name) || !ext(name, '.kicad_sch'))
+        const name = resolveSheetFile(bundle.entry, source.file.name, block.file);
+        if (!name)
           return fail('sheet references must name a contained relative schematic file.');
         const target = byName.get(name.toLowerCase());
         if (!target) return fail(`missing schematic file ${name}.`);
@@ -1936,8 +1935,8 @@ function newSheetRecords(
   const name = input.name.trim(),
     file = input.fileName.trim();
   if (!name || !safeName(file) || file.includes('/') || !ext(file, '.kicad_sch'))
-    return fail('enter a sheet name and a .kicad_sch filename in the parent folder.');
-  const filename = parent.file.name.slice(0, parent.file.name.lastIndexOf('/') + 1) + file;
+    return fail('enter a sheet name and a .kicad_sch filename without a directory.');
+  const { filename, reference } = newSheetLocation(bundle.entry, parent.file.name, file);
   if (bundle.files.some((item) => item.name.toLowerCase() === filename.toLowerCase()))
     return fail(`${filename} is already in the project.`);
   const pins = input.pins.map((pin) => ({ name: pin.name.trim(), shape: pin.shape }));
@@ -2013,7 +2012,7 @@ function newSheetRecords(
     ['uuid', quote(sheet)],
     ['property', quote('Sheetname'), quote(name), at(namePosition.x, namePosition.y, 0),
       ['effects', ['font', ['size', '1.27', '1.27']]]],
-    ['property', quote('Sheetfile'), quote(file), at(x, y + height + 1.27, 0), effects('left')],
+    ['property', quote('Sheetfile'), quote(reference), at(x, y + height + 1.27, 0), effects('left')],
     ...sheetPins,
     [
       'instances',

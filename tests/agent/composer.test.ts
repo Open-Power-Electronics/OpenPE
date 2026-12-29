@@ -27,15 +27,28 @@ function render(props: Partial<AgentComposerProps>) {
 test('the composer distinguishes running, paused and attachment-only follow-ups', () => {
   for (const action of ['queue', 'steer'] as const) {
     const html = render({ busy: true, followUpAction: action });
-    assert.match(html, /aria-label="Stop generation"/);
-    assert.match(html, action === 'queue' ? />Queue<\/button>/ : />Steer<\/button>/);
+    assert.doesNotMatch(html, /Stop generation/);
+    assert.match(
+      html,
+      action === 'queue' ? /aria-label="Queue message"/ : /aria-label="Steer current run"/,
+    );
+    assert.doesNotMatch(html, />(Queue|Steer)<\/button>/);
   }
   const paused = render({ followUpAction: 'queue' });
-  assert.match(paused, />Queue<\/button>/);
+  assert.match(paused, /aria-label="Queue message"/);
   assert.doesNotMatch(paused, /Stop generation/);
   const empty = { busy: true, input: '', followUpAction: 'queue' as const };
   assert.doesNotMatch(render(empty), /Queue message/);
-  assert.match(render({ ...empty, hasAttachments: true }), /Queue message/);
+  assert.match(render(empty), /Stop generation/);
+  assert.match(render({ ...empty, input: '  ' }), /Stop generation/);
+  for (const input of ['', '  ', 'Draft']) {
+    const attached = render({ ...empty, hasAttachments: true, input });
+    assert.match(attached, /aria-label="Queue message"/);
+    assert.doesNotMatch(attached, /Stop generation/);
+  }
+  const busyWithoutQueue = render({ busy: true });
+  assert.doesNotMatch(busyWithoutQueue, /Stop generation/);
+  assert.match(busyWithoutQueue, /aria-label="Send message"[^>]*disabled/);
   assert.match(render({}), /aria-label="Send message"/);
 });
 

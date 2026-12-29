@@ -21,14 +21,14 @@ time step. Each project guide lists probes, assumptions and exact libraries.
 | Experiment | Duration | Maximum step | Operating case and principal check |
 | --- | ---: | ---: | --- |
 | [EMC Flyback](emc-flyback.md) | 10 ms | 5 ns | 24 V, remove and restore 0.5 A across the isolated output, 11.8–12.7 V |
-| [Boost PFC](pfc-boost-stm32.md) | 20 ms | 400 ns | 311 V peak at 50 Hz, precharged link, 365–395 V and line power factor above 0.88 |
+| [Boost PFC](boost-pfc.md) | 20 ms | 400 ns | 311 V peak at 50 Hz, precharged link, 365–395 V and line power factor above 0.88 |
 | [USB-C Buck-Boost](usb-c-buck-boost.md) | 2 ms | 80 ns | 15 V buck and 9 V boost, 0.5 A load step, 11.7–12.3 V and L2 current response |
 | [BLDC Inverter](bldc-inverter.md) | 10 ms | 400 ns | 24 V, floating star and prescribed back EMF, 2.1–3 A rms per phase and less than 0.08 A spread |
 | [Battery Balancer](battery-balancer.md) | 6 ms | 1 µs | Sixteen cells, 80–105 mA bleed at cell 8 and less than 0.1 mA when idle |
 | [LLC Converter](llc-converter.md) | 1 ms | 50 ns | Precharged 500 V link, 1 A load step, 23.4–24.8 V and complementary drive |
-| [Synchronous Buck](lm5116-buck.md) | 3.5 ms | 50 ns | 24 V, 15 Ω and 0.2 A step, 10.8–13.2 V |
-| [Active-Clamp Forward](adp1074-forward.md) | 3.5 ms | 50 ns | 48 V, 2.5 Ω and 0.5 A step, 4.5–5.5 V |
-| [Synchronous SEPIC](lt8710-sepic.md) | 6 ms | 50 ns | 9 V, 12 Ω and 0.25 A step, 10.8–13.2 V |
+| [Synchronous Buck](synchronous-buck.md) | 3.5 ms | 50 ns | 24 V, 15 Ω and 0.2 A step, 10.8–13.2 V |
+| [Active-Clamp Forward](active-clamp-forward.md) | 3.5 ms | 50 ns | 48 V, 2.5 Ω and 0.5 A step, 4.5–5.5 V |
+| [Synchronous SEPIC](synchronous-sepic.md) | 6 ms | 50 ns | 9 V, 12 Ω and 0.25 A step, 10.8–13.2 V |
 
 For the last three cases, startup peaks may reach 108% of nominal. Output voltage ranges above apply to the mean over the last 20% of each
 run. The [acceptance suite](../../scripts/check-power-simulations.ts) integrates
@@ -201,13 +201,13 @@ nine featured projects with solver approval, then checks them in a new
 process.
 
 ```sh
-node --import tsx scripts/check-example-result-persistence.ts --spice-only emc-flyback,pfc-boost-stm32,usb-c-buck-boost,bldc-inverter,battery-balancer,llc-converter,lm5116-buck,adp1074-forward,lt8710-sepic
-node --import tsx scripts/check-example-result-persistence.ts --panel emc-flyback,pfc-boost-stm32,usb-c-buck-boost,bldc-inverter,battery-balancer,llc-converter,lm5116-buck,adp1074-forward,lt8710-sepic
+node --import tsx scripts/check-example-result-persistence.ts --spice-only emc-flyback,boost-pfc,usb-c-buck-boost,bldc-inverter,battery-balancer,llc-converter,synchronous-buck,active-clamp-forward,synchronous-sepic
+node --import tsx scripts/check-example-result-persistence.ts --panel emc-flyback,boost-pfc,usb-c-buck-boost,bldc-inverter,battery-balancer,llc-converter,synchronous-buck,active-clamp-forward,synchronous-sepic
 ```
 
 For previously verified, matching default runs, use `--compact` with exact
 project stems to replace only those saved records with compact versions.
-For example, `node --import tsx scripts/check-example-result-persistence.ts --compact emc-flyback,pfc-boost-stm32`
+For example, `node --import tsx scripts/check-example-result-persistence.ts --compact emc-flyback,boost-pfc`
 verifies and compacts those two projects, compares the reloaded results
 and writes `spice-compact.json` in each verification folder. This mode
 never runs a solver. Keep a separate copy of the full files if needed.

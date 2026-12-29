@@ -510,7 +510,7 @@ export const coreCommandDefinitions: CoreDefinition[] = [
   ...layoutCommandDefinitions,
   objectCommand(
     'schematic.sheet.create',
-    'Place a named hierarchical block in a parent sheet and create the corresponding native child file and matching ports in one undo edit.',
+    'Place a named hierarchical block and create its child in the project sheets/ folder with matching ports in one undo edit. Supply fileName as a .kicad_sch filename without a directory.',
     object(
       {
         ...sheet,
@@ -534,7 +534,7 @@ export const coreCommandDefinitions: CoreDefinition[] = [
   ),
   operationCommand(
     'schematic.sheet.extract',
-    'Extract selected components into a native child sheet. Preserve connections and infer its boundary pins in one undo edit.',
+    'Extract selected components into a child sheet in the project sheets/ folder. Preserve connections and infer its boundary pins in one undo edit.',
     object({ ...sheet, ids: { ...ids, minItems: 1 } }, ['schematicId', 'ids']),
   ),
   objectCommand(

@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
 import { child, children, quote, type SExpr, val } from '../../../lib/kicad/sexpr';
 import { field, ref, uuid } from '../shared/kicad';
-import { bounds, moveElement, nodes, point, section, signal, textAt } from '../power/drawings';
+import {
+  bounds,
+  featuredId,
+  moveElement,
+  nodes,
+  point,
+  section,
+  signal,
+  textAt,
+} from '../power/drawings';
 import { setProperty } from '../power/sourcing';
 import { titleBlock } from '../power/design';
 import { inlineBench } from '../power/testbench';
@@ -178,13 +187,7 @@ export function prepareCircuit(s: SExpr, b: SExpr, stem: string, code: string, t
   pinRoles(s, code);
   if (code === 'SEPIC') s.push(signal(code + 'SUPPLY', 'global_label', 'SUPPLY', 21.59, 36.83, 0));
 }
-export function finishSheet(
-  s: SExpr,
-  stem: string,
-  code: string,
-  title: string,
-  files: Map<string, string>,
-) {
+export function finishSheet(s: SExpr, stem: string, code: string, files: Map<string, string>) {
   if (code === 'SEPIC') {
     // Keep KiCad 5 power graphics with their own library, including the flag.
     for (const n of [...children(child(s, 'lib_symbols')!, 'symbol'), ...children(s, 'symbol')]) {
@@ -201,20 +204,19 @@ export function finishSheet(
   const right = Math.floor((width - 12) / 1.27);
   const bottom = Math.ceil((y1 + dy + 9) / 1.27) * 1.27;
   remove(s, child(s, 'paper')!);
-  s.push(
-    ...section(stem, title.toUpperCase() + '   /   POWER STAGE', 12.7, 80.01, right * 1.27, bottom),
-  );
+  const id = featuredId(stem);
+  s.push(...section(id, 'POWER STAGE + CONTROL', 12.7, 80.01, right * 1.27, bottom));
   if (code === 'ACF' || code === 'BUCK') {
     const rails = code === 'ACF' ? ['GND', 'GNDA', 'VIN', 'VDD2'] : ['GND'];
     addSheetPowerFlags(
-      (key) => nativeIdentity(stem + ':' + key),
+      (key) => nativeIdentity(id + ':' + key),
       s,
       uuid(s),
       rails.map((rail, i) => [rail, 35.56 + 30.48 * i, 91.44, '#FLG0' + (501 + i)]),
     );
   }
   const before = s.length;
-  inlineBench(s, stem, 10, 8, right, 58);
+  inlineBench(s, stem, 10, 10, right, 52);
   for (const label of children(s.slice(before), 'global_label')) {
     const name = val(label);
     if (children(s, 'label').some((t) => val(t) === name))

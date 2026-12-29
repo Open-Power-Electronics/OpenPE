@@ -232,7 +232,7 @@
           (size 1 1))))
     (path "/5c203f7a-70bd-5897-a57f-f61806e313f1/3a94988d-a4ef-48e4-9897-ba2a38911819")
     (sheetname "/LLC control/")
-    (sheetfile "llc-control.kicad_sch")
+    (sheetfile "sheets/llc-control.kicad_sch")
     (attr smd exclude_from_bom dnp allow_missing_courtyard)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -430,7 +430,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/ff97c5ac-2c75-474c-bb98-2063a3712125")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr through_hole)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -724,7 +724,7 @@
           (size 1 1))))
     (path "/7ce3f0ea-cd43-58fd-a226-a6b074d4044f/8e571b58-1aab-445e-8f79-cfb2d7b0a700")
     (sheetname "/Input and precharge/")
-    (sheetfile "precharge.kicad_sch")
+    (sheetfile "sheets/precharge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -945,7 +945,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/7e2d93ac-59f8-4fc3-b05a-a9562be9b062")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -1182,7 +1182,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/4e59ce24-8bf5-40af-a4fb-f3fe8a9a598a")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -1453,7 +1453,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/72ea7c2e-e4fa-4ea2-9675-2f18fa81a4aa")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -1788,7 +1788,7 @@
           (size 1 1))))
     (path "/7ce3f0ea-cd43-58fd-a226-a6b074d4044f/306ef5ba-6744-4ef2-b515-ee1c1c3e3312")
     (sheetname "/Input and precharge/")
-    (sheetfile "precharge.kicad_sch")
+    (sheetfile "sheets/precharge.kicad_sch")
     (attr through_hole)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -2078,7 +2078,7 @@
           (size 1 1))))
     (path "/5c203f7a-70bd-5897-a57f-f61806e313f1/eb89ce3f-46af-4141-b9a9-05392a7bb030")
     (sheetname "/LLC control/")
-    (sheetfile "llc-control.kicad_sch")
+    (sheetfile "sheets/llc-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -2379,7 +2379,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/933f8394-e068-48a2-af76-cff334941182")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr through_hole)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -4445,7 +4445,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/c70a8fef-0df2-4a04-9418-55dab11d4bbf")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -4666,7 +4666,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/0859a268-91e6-4079-8caf-95c66b83e3b0")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -4903,7 +4903,7 @@
           (size 1 1))))
     (path "/7ce3f0ea-cd43-58fd-a226-a6b074d4044f/02f60d65-219d-48b1-83a8-a9767f256dc5")
     (sheetname "/Input and precharge/")
-    (sheetfile "precharge.kicad_sch")
+    (sheetfile "sheets/precharge.kicad_sch")
     (attr through_hole)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -5181,7 +5181,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/2cdeed61-b6c6-4a80-9617-8e15105a24a8")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -5532,7 +5532,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/c0fa692b-3d4f-4833-aada-86092c47907a")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -5787,7 +5787,7 @@
           (size 1 1))))
     (path "/5215d7bc-9c9f-4962-8a83-bb7a10470781/b9ea92f3-f38a-4141-81a1-10ceebc5af17")
     (sheetname "/Synchronous Rectification/")
-    (sheetfile "Synchronous Rectification.kicad_sch")
+    (sheetfile "sheets/Synchronous Rectification.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -7443,7 +7443,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/872ee538-653c-4646-81a2-8dba8e8d5c24")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (clearance 0.3)
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
@@ -7611,7 +7611,7 @@
           (size 1 1))))
     (path "/5c203f7a-70bd-5897-a57f-f61806e313f1/17704bed-91c4-438b-bcff-d013081fe69b")
     (sheetname "/LLC control/")
-    (sheetfile "llc-control.kicad_sch")
+    (sheetfile "sheets/llc-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -7832,7 +7832,7 @@
           (size 1 1))))
     (path "/7ce3f0ea-cd43-58fd-a226-a6b074d4044f/8cfa8ed9-af7c-49c9-809f-d63e67aaea31")
     (sheetname "/Input and precharge/")
-    (sheetfile "precharge.kicad_sch")
+    (sheetfile "sheets/precharge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -8061,7 +8061,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/bcb707fc-d758-4c9a-ae1b-9f84db39bff5")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -8288,7 +8288,7 @@
           (size 1 1))))
     (path "/5c203f7a-70bd-5897-a57f-f61806e313f1/95834342-36bf-470f-ab2a-3e43ee0ae5e2")
     (sheetname "/LLC control/")
-    (sheetfile "llc-control.kicad_sch")
+    (sheetfile "sheets/llc-control.kicad_sch")
     (zone_connect 1)
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
@@ -8663,7 +8663,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/b8ca9ef2-bca6-4464-989c-3611e43a642a")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -8886,7 +8886,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/7c2f1d19-7ff9-4f72-8e8a-d5cfc73f0b1b")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr through_hole dnp)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -9111,7 +9111,7 @@
           (size 1 1))))
     (path "/7ce3f0ea-cd43-58fd-a226-a6b074d4044f/371ea1ab-c08a-4fbc-8a57-b77e17259f86")
     (sheetname "/Input and precharge/")
-    (sheetfile "precharge.kicad_sch")
+    (sheetfile "sheets/precharge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -10487,7 +10487,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/3018184c-0fe0-412e-943d-39002797b434")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -10720,7 +10720,7 @@
           (size 1 1))))
     (path "/5c203f7a-70bd-5897-a57f-f61806e313f1/ffb35be3-f01a-470e-9ad5-f26b26efcbc9")
     (sheetname "/LLC control/")
-    (sheetfile "llc-control.kicad_sch")
+    (sheetfile "sheets/llc-control.kicad_sch")
     (attr smd exclude_from_bom dnp)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -10917,7 +10917,7 @@
           (size 1 1))))
     (path "/5215d7bc-9c9f-4962-8a83-bb7a10470781/1b1f3c47-782f-42e9-9c96-b9c11aea6fec")
     (sheetname "/Synchronous Rectification/")
-    (sheetfile "Synchronous Rectification.kicad_sch")
+    (sheetfile "sheets/Synchronous Rectification.kicad_sch")
     (attr smd exclude_from_bom dnp)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -11131,7 +11131,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/bed7ef64-8549-43fb-b8fa-1be04776fbe0")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -11335,7 +11335,7 @@
           (size 1 1))))
     (path "/5215d7bc-9c9f-4962-8a83-bb7a10470781/3950bce0-c52d-46ec-a0f2-391595144d3b")
     (sheetname "/Synchronous Rectification/")
-    (sheetfile "Synchronous Rectification.kicad_sch")
+    (sheetfile "sheets/Synchronous Rectification.kicad_sch")
     (attr smd exclude_from_bom dnp)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -11565,7 +11565,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/f63b2e76-be02-460d-a519-128c4ff8dac7")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -11803,7 +11803,7 @@
           (size 1 1))))
     (path "/5215d7bc-9c9f-4962-8a83-bb7a10470781/4c75dd4e-be03-45ea-bbd2-3a396c62a89e")
     (sheetname "/Synchronous Rectification/")
-    (sheetfile "Synchronous Rectification.kicad_sch")
+    (sheetfile "sheets/Synchronous Rectification.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -12042,7 +12042,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/fa9189ab-b3bc-4053-9dd6-e4410bad6b25")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr through_hole)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -13177,7 +13177,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/f2c74f7c-69ef-4cf0-85a8-ef4477b74dee")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr through_hole)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -13439,7 +13439,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/4b08421b-8d56-4f8c-bb0a-422364e9f868")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr through_hole)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -14903,7 +14903,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/33155e89-ac04-48b8-aa34-a66986de6ba6")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -15574,7 +15574,7 @@
           (size 1 1))))
     (path "/5c203f7a-70bd-5897-a57f-f61806e313f1/1dc35b85-ae77-4421-b7ca-f27efdc5e24b")
     (sheetname "/LLC control/")
-    (sheetfile "llc-control.kicad_sch")
+    (sheetfile "sheets/llc-control.kicad_sch")
     (attr smd exclude_from_bom dnp)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -15804,7 +15804,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/9b5b8fe8-4572-43cb-b78b-eea4d54e9efb")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr through_hole)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -16037,7 +16037,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/f921f3ee-6e1f-4c35-8c5b-7fdceda81e93")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr through_hole)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -18103,7 +18103,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/aa84611a-c882-40b1-91bf-dc2d56f7cbd6")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -18340,7 +18340,7 @@
           (size 1 1))))
     (path "/5c203f7a-70bd-5897-a57f-f61806e313f1/ca694de4-453a-41ba-9cdf-980428ff685e")
     (sheetname "/LLC control/")
-    (sheetfile "llc-control.kicad_sch")
+    (sheetfile "sheets/llc-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -18595,7 +18595,7 @@
           (size 1 1))))
     (path "/5215d7bc-9c9f-4962-8a83-bb7a10470781/799eb82d-464c-4aea-a99b-e87273429d4f")
     (sheetname "/Synchronous Rectification/")
-    (sheetfile "Synchronous Rectification.kicad_sch")
+    (sheetfile "sheets/Synchronous Rectification.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -18825,7 +18825,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/52d08a70-d72c-4408-af89-71995e276386")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -19061,7 +19061,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/35974793-109e-478f-bee2-28aa84edfc5b")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -19474,7 +19474,7 @@
           (size 1 1))))
     (path "/7ce3f0ea-cd43-58fd-a226-a6b074d4044f/cdda1f5d-43d6-42e0-9e3c-8fdc9dea77b9")
     (sheetname "/Input and precharge/")
-    (sheetfile "precharge.kicad_sch")
+    (sheetfile "sheets/precharge.kicad_sch")
     (attr through_hole)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -19790,7 +19790,7 @@
           (size 1 1))))
     (path "/7ce3f0ea-cd43-58fd-a226-a6b074d4044f/dd0f951e-ba63-4b00-bf12-04c434badfc9")
     (sheetname "/Input and precharge/")
-    (sheetfile "precharge.kicad_sch")
+    (sheetfile "sheets/precharge.kicad_sch")
     (attr through_hole)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -20109,7 +20109,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/c79c5656-ac08-416e-a299-68600add5792")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr through_hole)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -20462,7 +20462,7 @@
           (size 1 1))))
     (path "/7ce3f0ea-cd43-58fd-a226-a6b074d4044f/2aad4416-f2c5-49fd-a646-b2795be924f7")
     (sheetname "/Input and precharge/")
-    (sheetfile "precharge.kicad_sch")
+    (sheetfile "sheets/precharge.kicad_sch")
     (attr through_hole)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -21878,7 +21878,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/4ffc112c-8540-4303-8377-4441ad408b89")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -24885,7 +24885,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/373cc82f-e311-458d-9206-a4d10dd09a7e")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (clearance 0.5)
     (attr smd exclude_from_bom dnp allow_missing_courtyard)
     (duplicate_pad_numbers_are_jumpers no)
@@ -25108,7 +25108,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/4db5a710-a056-4690-bb64-a85e28bb03a7")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -25329,7 +25329,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/56d7883d-69ba-4d58-9a80-8a8b545dfc9b")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -25533,7 +25533,7 @@
           (size 1 1))))
     (path "/5215d7bc-9c9f-4962-8a83-bb7a10470781/009ce433-9fe4-4d0e-a79b-0d41acab05c8")
     (sheetname "/Synchronous Rectification/")
-    (sheetfile "Synchronous Rectification.kicad_sch")
+    (sheetfile "sheets/Synchronous Rectification.kicad_sch")
     (attr smd exclude_from_bom dnp)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -25752,7 +25752,7 @@
           (size 1 1))))
     (path "/5c203f7a-70bd-5897-a57f-f61806e313f1/7bb9988a-c205-4c6c-9a3c-b1e2d7289b38")
     (sheetname "/LLC control/")
-    (sheetfile "llc-control.kicad_sch")
+    (sheetfile "sheets/llc-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -26046,7 +26046,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/030b6e44-b679-45ac-89dc-88e0ab9fe875")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr through_hole)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -26305,7 +26305,7 @@
           (size 1 1))))
     (path "/5c203f7a-70bd-5897-a57f-f61806e313f1/29ea5a22-b0c8-455f-adfc-a1e4ae7ca3cd")
     (sheetname "/LLC control/")
-    (sheetfile "llc-control.kicad_sch")
+    (sheetfile "sheets/llc-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -26560,7 +26560,7 @@
           (size 1 1))))
     (path "/5215d7bc-9c9f-4962-8a83-bb7a10470781/be11fc54-319a-496a-9110-d73851f7e653")
     (sheetname "/Synchronous Rectification/")
-    (sheetfile "Synchronous Rectification.kicad_sch")
+    (sheetfile "sheets/Synchronous Rectification.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -26797,7 +26797,7 @@
           (size 1 1))))
     (path "/5c203f7a-70bd-5897-a57f-f61806e313f1/081a64c3-3613-4406-8231-e00fc6d0c28b")
     (sheetname "/LLC control/")
-    (sheetfile "llc-control.kicad_sch")
+    (sheetfile "sheets/llc-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -27036,7 +27036,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/a708e64f-7a58-4763-a510-0101592cdd08")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -27341,7 +27341,7 @@
           (size 1 1))))
     (path "/7ce3f0ea-cd43-58fd-a226-a6b074d4044f/21011556-4568-407b-b662-2cf329cefb4f")
     (sheetname "/Input and precharge/")
-    (sheetfile "precharge.kicad_sch")
+    (sheetfile "sheets/precharge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -27561,7 +27561,7 @@
           (size 1 1))))
     (path "/7ce3f0ea-cd43-58fd-a226-a6b074d4044f/27960f40-5523-4d9a-9b35-a2a588774088")
     (sheetname "/Input and precharge/")
-    (sheetfile "precharge.kicad_sch")
+    (sheetfile "sheets/precharge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -27766,7 +27766,7 @@
           (size 1 1))))
     (path "/ce568beb-da71-5e14-ac50-07097acc03d6/bfe0b2f0-a264-4ef0-9270-9c3d6f796d04")
     (sheetname "/Harness and winding/")
-    (sheetfile "harness.kicad_sch")
+    (sheetfile "sheets/harness.kicad_sch")
     (attr through_hole)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -27969,7 +27969,7 @@
           (size 1 1))))
     (path "/5215d7bc-9c9f-4962-8a83-bb7a10470781/36d1d82a-b3d8-4e19-bdf3-1d35ff42bd0f")
     (sheetname "/Synchronous Rectification/")
-    (sheetfile "Synchronous Rectification.kicad_sch")
+    (sheetfile "sheets/Synchronous Rectification.kicad_sch")
     (attr smd exclude_from_bom dnp)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -28200,7 +28200,7 @@
           (size 1 1))))
     (path "/5c203f7a-70bd-5897-a57f-f61806e313f1/5699c46f-6c96-4fb9-8488-a96a16e7446a")
     (sheetname "/LLC control/")
-    (sheetfile "llc-control.kicad_sch")
+    (sheetfile "sheets/llc-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -28366,7 +28366,7 @@
         (font
           (size 1.27 1.27)
           (thickness 0.15))))
-    (property "Description" "Custom ETD39 transformer, 29:2:2 turns. See T1-WINDING.md and T1.1–T1.5."
+    (property "Description" "Custom ETD39 transformer, 29:2:2 turns. See docs/T1-WINDING.md and T1.1–T1.5."
       (at 0 0 0)
       (unlocked yes)
       (layer "F.Fab")
@@ -28420,7 +28420,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/8e871c2d-c01d-49fb-8a3b-6261894a19c0")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (clearance 0.6)
     (attr through_hole)
     (duplicate_pad_numbers_are_jumpers no)
@@ -28742,7 +28742,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/7dcec9ce-4c3b-42ee-81d1-10dff1a9db5a")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -28962,7 +28962,7 @@
           (size 1 1))))
     (path "/5c203f7a-70bd-5897-a57f-f61806e313f1/e8c22738-63c8-4029-bfbc-4ed5dfb2ef48")
     (sheetname "/LLC control/")
-    (sheetfile "llc-control.kicad_sch")
+    (sheetfile "sheets/llc-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -29190,7 +29190,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/2e701a4c-58a2-4d7d-a93c-2f3d0e1cabd8")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -29418,7 +29418,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/77ca24d8-fd3b-4fb8-ad3f-eb90c855344a")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -29646,7 +29646,7 @@
           (size 1 1))))
     (path "/5c203f7a-70bd-5897-a57f-f61806e313f1/9d0d3510-21e7-42f0-bd94-e42ff7828dd9")
     (sheetname "/LLC control/")
-    (sheetfile "llc-control.kicad_sch")
+    (sheetfile "sheets/llc-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -29884,7 +29884,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/08c1d1fa-fbe1-423d-88c3-79fac4244d15")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -30137,7 +30137,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/802336c3-a2cf-45f5-9cdc-4de27471d004")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -30335,7 +30335,7 @@
     (property ki_fp_filters "Pin* Test*")
     (path "/5215d7bc-9c9f-4962-8a83-bb7a10470781/8a79e2cf-4941-4d47-b2ad-bcfd90183eee")
     (sheetname "/Synchronous Rectification/")
-    (sheetfile "Synchronous Rectification.kicad_sch")
+    (sheetfile "sheets/Synchronous Rectification.kicad_sch")
     (attr exclude_from_pos_files exclude_from_bom)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_circle
@@ -30500,7 +30500,7 @@
           (size 1 1))))
     (path "/5215d7bc-9c9f-4962-8a83-bb7a10470781/563d6211-45cd-4c67-868c-5373d885ddba")
     (sheetname "/Synchronous Rectification/")
-    (sheetfile "Synchronous Rectification.kicad_sch")
+    (sheetfile "sheets/Synchronous Rectification.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -30804,7 +30804,7 @@
           (size 1 1))))
     (path "/5c203f7a-70bd-5897-a57f-f61806e313f1/527a2e8e-fff9-4060-aab3-0b6b5779796b")
     (sheetname "/LLC control/")
-    (sheetfile "llc-control.kicad_sch")
+    (sheetfile "sheets/llc-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -31032,7 +31032,7 @@
           (size 1 1))))
     (path "/5c203f7a-70bd-5897-a57f-f61806e313f1/9b664edd-9026-46e2-9164-e2b4169d7d7f")
     (sheetname "/LLC control/")
-    (sheetfile "llc-control.kicad_sch")
+    (sheetfile "sheets/llc-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -31260,7 +31260,7 @@
           (size 1 1))))
     (path "/5c203f7a-70bd-5897-a57f-f61806e313f1/8ae6101c-0814-45aa-8315-64ddf5c558c1")
     (sheetname "/LLC control/")
-    (sheetfile "llc-control.kicad_sch")
+    (sheetfile "sheets/llc-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -31496,7 +31496,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/89688122-11ec-4f7a-8497-1527b893f637")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -31724,7 +31724,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/79e3c1ab-bda1-4ef1-9fb0-726876c7afa9")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -31965,7 +31965,7 @@
           (size 1 1))))
     (path "/5c203f7a-70bd-5897-a57f-f61806e313f1/be645d0f-8568-47a0-a152-e3ddd33563eb")
     (sheetname "/LLC control/")
-    (sheetfile "llc-control.kicad_sch")
+    (sheetfile "sheets/llc-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -32300,7 +32300,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/7211bac7-764d-4dea-9074-f49d7a676153")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -32532,7 +32532,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/f7855624-10ba-4d0a-ac98-f6efd5f3f58d")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -32761,7 +32761,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/3042d9f8-3d19-42ba-8863-c31d4e09c1c3")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -33009,7 +33009,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/bcbcb847-66fa-41e0-9569-2a3ef68bf907")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -33240,7 +33240,7 @@
           (size 1 1))))
     (path "/5215d7bc-9c9f-4962-8a83-bb7a10470781/036e0876-da16-4b0c-86cb-905651c47a18")
     (sheetname "/Synchronous Rectification/")
-    (sheetfile "Synchronous Rectification.kicad_sch")
+    (sheetfile "sheets/Synchronous Rectification.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -33468,7 +33468,7 @@
           (size 1 1))))
     (path "/5215d7bc-9c9f-4962-8a83-bb7a10470781/eaba1dd7-dc1f-4241-a0ce-7da99e2409b3")
     (sheetname "/Synchronous Rectification/")
-    (sheetfile "Synchronous Rectification.kicad_sch")
+    (sheetfile "sheets/Synchronous Rectification.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -33703,7 +33703,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/843b3f4d-63b1-4a63-afd9-35ca8e24fefb")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -33931,7 +33931,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/8a2abe85-14c5-4c79-bfad-b2d98e1b2fda")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -34159,7 +34159,7 @@
           (size 1 1))))
     (path "/7ce3f0ea-cd43-58fd-a226-a6b074d4044f/85bc90b3-52ae-4ea3-92e7-52db989079bc")
     (sheetname "/Input and precharge/")
-    (sheetfile "precharge.kicad_sch")
+    (sheetfile "sheets/precharge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -34401,7 +34401,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/2aba1bda-d353-46b9-b1c1-0f5dbdc4e208")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -34693,7 +34693,7 @@
           (size 1 1))))
     (path "/5c203f7a-70bd-5897-a57f-f61806e313f1/bb169485-ea91-48f0-84f9-8d0dc38623fa")
     (sheetname "/LLC control/")
-    (sheetfile "llc-control.kicad_sch")
+    (sheetfile "sheets/llc-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -34921,7 +34921,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/59a57d85-bbd7-41e5-b2a9-bdb28f096a11")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -35118,7 +35118,7 @@
     (property ki_fp_filters "Pin* Test*")
     (path "/5215d7bc-9c9f-4962-8a83-bb7a10470781/2760ec73-3e79-4f83-bda5-08b3bd890030")
     (sheetname "/Synchronous Rectification/")
-    (sheetfile "Synchronous Rectification.kicad_sch")
+    (sheetfile "sheets/Synchronous Rectification.kicad_sch")
     (attr exclude_from_pos_files exclude_from_bom)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_circle
@@ -35268,7 +35268,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/3ab22b5e-e1da-4379-a7d4-94907fa53fe7")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -35516,7 +35516,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/a4aafab7-203e-4b58-9e49-88d756fae9d7")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -35808,7 +35808,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/5af42b24-a214-468b-8d8b-a2b2d2460fcc")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -36035,7 +36035,7 @@
           (size 1 1))))
     (path "/7ce3f0ea-cd43-58fd-a226-a6b074d4044f/c404a29a-a3ad-4218-a781-4cc6633013b5")
     (sheetname "/Input and precharge/")
-    (sheetfile "precharge.kicad_sch")
+    (sheetfile "sheets/precharge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -36263,7 +36263,7 @@
           (size 1 1))))
     (path "/7ce3f0ea-cd43-58fd-a226-a6b074d4044f/bdd8f32e-1b8b-44bb-b657-685d4079fec8")
     (sheetname "/Input and precharge/")
-    (sheetfile "precharge.kicad_sch")
+    (sheetfile "sheets/precharge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -36491,7 +36491,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/e1be5c4d-e01c-4289-8835-2639e8731da3")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -36726,7 +36726,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/803798a6-3a98-4f3d-9c87-a488fc591f20")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -36947,7 +36947,7 @@
           (size 1 1))))
     (path "/ce568beb-da71-5e14-ac50-07097acc03d6/b882b8dd-6b9d-4c13-b425-81bee9887dd9")
     (sheetname "/Harness and winding/")
-    (sheetfile "harness.kicad_sch")
+    (sheetfile "sheets/harness.kicad_sch")
     (attr through_hole dnp)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -37164,7 +37164,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/3cbeb86b-0730-4ae4-ae8a-02eae821cb82")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -37391,7 +37391,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/71f6cebe-4d7f-4004-8c07-dec680e09383")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -37620,7 +37620,7 @@
           (size 1 1))))
     (path "/7ce3f0ea-cd43-58fd-a226-a6b074d4044f/2af0cd0d-39f1-4f67-b1ef-e2690812431c")
     (sheetname "/Input and precharge/")
-    (sheetfile "precharge.kicad_sch")
+    (sheetfile "sheets/precharge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -37863,7 +37863,7 @@
           (size 1 1))))
     (path "/5215d7bc-9c9f-4962-8a83-bb7a10470781/0ee3d295-77cd-4680-8bdd-a7ec0dac9e21")
     (sheetname "/Synchronous Rectification/")
-    (sheetfile "Synchronous Rectification.kicad_sch")
+    (sheetfile "sheets/Synchronous Rectification.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -38159,7 +38159,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/346f1453-bb7a-4bce-bedc-b2ab6077de39")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -38395,7 +38395,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/310c4611-c41c-4b22-82ce-c8b5ff2ffdda")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -38631,7 +38631,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/b35a0019-12b1-45ea-a9f6-e83121090513")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -40001,7 +40001,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/907d63ec-64c8-43ea-9a39-9100b6bd7f6a")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -40233,7 +40233,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/fd004919-d5a6-43c8-9efe-2e144ff2f491")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -40474,7 +40474,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/39e6403c-3c36-44b6-8896-c46e05a649bd")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -40797,7 +40797,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/a8619aaa-c76b-4c5c-bf2f-6eb2b86e89fb")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -41025,7 +41025,7 @@
           (size 1 1))))
     (path "/7ce3f0ea-cd43-58fd-a226-a6b074d4044f/ac853b82-8e52-4002-a7d1-e112e0adacc4")
     (sheetname "/Input and precharge/")
-    (sheetfile "precharge.kicad_sch")
+    (sheetfile "sheets/precharge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -41253,7 +41253,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/a7c1dc02-f2aa-41f4-b6a0-3777ee46daf4")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -41498,7 +41498,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/44af3b64-a701-4495-b321-77fcd3c67ca0")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -41738,7 +41738,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/87787815-8225-428e-84b5-960446534fac")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -41972,7 +41972,7 @@
           (size 1 1))))
     (path "/5c203f7a-70bd-5897-a57f-f61806e313f1/c56ad907-a29a-4a90-b2c4-384417ee59ba")
     (sheetname "/LLC control/")
-    (sheetfile "llc-control.kicad_sch")
+    (sheetfile "sheets/llc-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -42197,7 +42197,7 @@
           (size 1 1))))
     (path "/5c203f7a-70bd-5897-a57f-f61806e313f1/70f06b1e-bc74-4ea7-8a68-9c789a8c74e2")
     (sheetname "/LLC control/")
-    (sheetfile "llc-control.kicad_sch")
+    (sheetfile "sheets/llc-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -42439,7 +42439,7 @@
           (size 1 1))))
     (path "/7ce3f0ea-cd43-58fd-a226-a6b074d4044f/5110e9c0-a000-44cd-a43c-6730e5907780")
     (sheetname "/Input and precharge/")
-    (sheetfile "precharge.kicad_sch")
+    (sheetfile "sheets/precharge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -42730,7 +42730,7 @@
           (size 1 1))))
     (path "/5215d7bc-9c9f-4962-8a83-bb7a10470781/bca50188-15fa-4377-afa4-016ffbd1656c")
     (sheetname "/Synchronous Rectification/")
-    (sheetfile "Synchronous Rectification.kicad_sch")
+    (sheetfile "sheets/Synchronous Rectification.kicad_sch")
     (attr smd exclude_from_bom allow_missing_courtyard allow_soldermask_bridges)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_rect
@@ -42855,7 +42855,7 @@
     (property ki_fp_filters "Pin* Test*")
     (path "/5215d7bc-9c9f-4962-8a83-bb7a10470781/71bcbe38-2a05-45d3-a46d-b263cf32e944")
     (sheetname "/Synchronous Rectification/")
-    (sheetfile "Synchronous Rectification.kicad_sch")
+    (sheetfile "sheets/Synchronous Rectification.kicad_sch")
     (attr exclude_from_pos_files exclude_from_bom)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_circle
@@ -43006,7 +43006,7 @@
           (size 1 1))))
     (path "/5c203f7a-70bd-5897-a57f-f61806e313f1/8bc874a9-49b3-45a0-9e42-c0d3f53beb10")
     (sheetname "/LLC control/")
-    (sheetfile "llc-control.kicad_sch")
+    (sheetfile "sheets/llc-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -43249,7 +43249,7 @@
           (size 1 1))))
     (path "/7ce3f0ea-cd43-58fd-a226-a6b074d4044f/9c7d4e4f-56d1-414e-a12e-f1bb67d89197")
     (sheetname "/Input and precharge/")
-    (sheetfile "precharge.kicad_sch")
+    (sheetfile "sheets/precharge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -43542,7 +43542,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/9b24997e-3b3b-48ed-8c19-748cf1dd4e58")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -43774,7 +43774,7 @@
           (size 1 1))))
     (path "/7ce3f0ea-cd43-58fd-a226-a6b074d4044f/e0a99247-1339-4286-8b69-9b0c61a6a80e")
     (sheetname "/Input and precharge/")
-    (sheetfile "precharge.kicad_sch")
+    (sheetfile "sheets/precharge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -44002,7 +44002,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/21cf6b97-fafe-4172-b88c-8780b1e908f8")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -44233,7 +44233,7 @@
           (size 1 1))))
     (path "/7ce3f0ea-cd43-58fd-a226-a6b074d4044f/5f5bfe50-4870-4609-8f1d-ebf13d7b65e0")
     (sheetname "/Input and precharge/")
-    (sheetfile "precharge.kicad_sch")
+    (sheetfile "sheets/precharge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -44488,7 +44488,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/8bc5218e-e3ef-4de7-bea4-c8f4c6a87c8a")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -44789,7 +44789,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/acbd108f-2470-4dac-b5a8-5493e1339ab9")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -45202,7 +45202,7 @@
           (size 1 1))))
     (path "/5215d7bc-9c9f-4962-8a83-bb7a10470781/816ec1a1-05c1-4459-bbcf-c3a1891f81df")
     (sheetname "/Synchronous Rectification/")
-    (sheetfile "Synchronous Rectification.kicad_sch")
+    (sheetfile "sheets/Synchronous Rectification.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -45437,7 +45437,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/1444efe3-3c7a-4f60-9ff4-8aa2b60435a0")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -45673,7 +45673,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/54087506-676c-4e93-afab-a2b536c23512")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -45901,7 +45901,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/1665fa47-de68-4bca-bec4-9313f520c2b4")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -46144,7 +46144,7 @@
           (size 1 1))))
     (path "/7ce3f0ea-cd43-58fd-a226-a6b074d4044f/3b65f1ae-9e0d-437f-abb2-b41df41e0a94")
     (sheetname "/Input and precharge/")
-    (sheetfile "precharge.kicad_sch")
+    (sheetfile "sheets/precharge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -46433,7 +46433,7 @@
           (size 1 1))))
     (path "/5215d7bc-9c9f-4962-8a83-bb7a10470781/74dcb51d-1dd1-47f6-a589-1b7417087114")
     (sheetname "/Synchronous Rectification/")
-    (sheetfile "Synchronous Rectification.kicad_sch")
+    (sheetfile "sheets/Synchronous Rectification.kicad_sch")
     (attr smd exclude_from_bom allow_missing_courtyard allow_soldermask_bridges)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_rect
@@ -46589,7 +46589,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/76140f78-cc02-4d98-8ce2-99242d5c4443")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -46787,7 +46787,7 @@
     (property ki_fp_filters "Pin* Test*")
     (path "/5215d7bc-9c9f-4962-8a83-bb7a10470781/dbd5e0e4-8bc4-4c5f-b3e5-15d6620ddd0f")
     (sheetname "/Synchronous Rectification/")
-    (sheetfile "Synchronous Rectification.kicad_sch")
+    (sheetfile "sheets/Synchronous Rectification.kicad_sch")
     (attr exclude_from_pos_files exclude_from_bom allow_soldermask_bridges)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_circle
@@ -46938,7 +46938,7 @@
           (size 1 1))))
     (path "/5c203f7a-70bd-5897-a57f-f61806e313f1/cc4eacc3-2e70-448b-a543-3ff73c9e851c")
     (sheetname "/LLC control/")
-    (sheetfile "llc-control.kicad_sch")
+    (sheetfile "sheets/llc-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -47174,7 +47174,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/52b1916f-be60-4776-ad27-57053f215d9e")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -47402,7 +47402,7 @@
           (size 1 1))))
     (path "/5c203f7a-70bd-5897-a57f-f61806e313f1/2daf5b99-9212-4f89-9b3d-1b2b85394a3a")
     (sheetname "/LLC control/")
-    (sheetfile "llc-control.kicad_sch")
+    (sheetfile "sheets/llc-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -47646,7 +47646,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/a1edc9fe-1090-4e8c-b778-dcd34571d223")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -47889,7 +47889,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/cd07b73a-d215-4396-bf35-a2a1c6a8c684")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -48460,7 +48460,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/e3c97f04-6956-4ed9-990b-589793c68df6")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -48682,7 +48682,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/fe2bf334-7fb3-4b46-99e2-cd5e1f2dacd8")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -48918,7 +48918,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/c609eb4b-8aa1-467e-bd7c-f510340c71b9")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -49159,7 +49159,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/f55eea1c-755f-449e-96e2-a5b4c1105819")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -49443,7 +49443,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/339132b0-47d4-4249-8ef9-3bd08fa456a2")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -49671,7 +49671,7 @@
           (size 1 1))))
     (path "/5c203f7a-70bd-5897-a57f-f61806e313f1/ad725554-4b6d-4ac8-8111-f01cf63894e2")
     (sheetname "/LLC control/")
-    (sheetfile "llc-control.kicad_sch")
+    (sheetfile "sheets/llc-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -49914,7 +49914,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/5015d936-d603-46c1-8978-d6263b2a5980")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -50222,7 +50222,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/5f38a75f-4be0-495c-9600-4e143f088122")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -50522,7 +50522,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/8630be39-d06d-4516-a62c-4c2245dd39cb")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -50881,7 +50881,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/4f05f2df-5e7d-4d79-bf15-0353717912d4")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -51123,7 +51123,7 @@
           (size 1 1))))
     (path "/5c203f7a-70bd-5897-a57f-f61806e313f1/d1f30f86-22d1-489d-95c8-b521e0a179c2")
     (sheetname "/LLC control/")
-    (sheetfile "llc-control.kicad_sch")
+    (sheetfile "sheets/llc-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -51390,7 +51390,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/9ec03ac8-48bc-4e0b-a36a-f3efdb85322b")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -51631,7 +51631,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/d097ce2f-27bb-4a9c-9de8-8366fa1780e5")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -51930,7 +51930,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/408bebea-09a1-44a7-b383-f1615cf26cff")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -52167,7 +52167,7 @@
           (size 1 1))))
     (path "/5c203f7a-70bd-5897-a57f-f61806e313f1/87803f84-1273-4f30-a5a3-4c9345031dd3")
     (sheetname "/LLC control/")
-    (sheetfile "llc-control.kicad_sch")
+    (sheetfile "sheets/llc-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -52395,7 +52395,7 @@
           (size 1 1))))
     (path "/7ce3f0ea-cd43-58fd-a226-a6b074d4044f/d205b173-4458-46e5-afbd-19dfc314692b")
     (sheetname "/Input and precharge/")
-    (sheetfile "precharge.kicad_sch")
+    (sheetfile "sheets/precharge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -52637,7 +52637,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/b147642e-2232-41ed-9003-4c2cd1dd88e8")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -52902,7 +52902,7 @@
           (size 1 1))))
     (path "/5c203f7a-70bd-5897-a57f-f61806e313f1/f28a8703-659b-4327-8190-8584eda19fea")
     (sheetname "/LLC control/")
-    (sheetfile "llc-control.kicad_sch")
+    (sheetfile "sheets/llc-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -53130,7 +53130,7 @@
           (size 1 1))))
     (path "/5215d7bc-9c9f-4962-8a83-bb7a10470781/acfd9921-e3ed-4103-9c1c-5cf6d04b4357")
     (sheetname "/Synchronous Rectification/")
-    (sheetfile "Synchronous Rectification.kicad_sch")
+    (sheetfile "sheets/Synchronous Rectification.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -53379,7 +53379,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/8ab71b70-68fa-4d7d-aaa2-1e6ebe6443ba")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -53616,7 +53616,7 @@
           (size 1 1))))
     (path "/5c203f7a-70bd-5897-a57f-f61806e313f1/83124ba2-8dc2-48d3-b221-6573b03de6c7")
     (sheetname "/LLC control/")
-    (sheetfile "llc-control.kicad_sch")
+    (sheetfile "sheets/llc-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -53868,7 +53868,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/ae3da983-c099-4453-afac-959959bc2417")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -54108,7 +54108,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/d13cc153-b05a-4c11-bbe1-b84ebf2f55e7")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -54349,7 +54349,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/f6aa4a7a-e87b-4b9e-9b33-ec7ca8df5dbd")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -54657,7 +54657,7 @@
           (size 1 1))))
     (path "/5c203f7a-70bd-5897-a57f-f61806e313f1/e1de7625-19fb-476e-95e5-e7a1b2a490c0")
     (sheetname "/LLC control/")
-    (sheetfile "llc-control.kicad_sch")
+    (sheetfile "sheets/llc-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -54893,7 +54893,7 @@
           (size 1 1))))
     (path "/5c203f7a-70bd-5897-a57f-f61806e313f1/872b91f1-4b5f-429c-a2e0-a7c858498bc3")
     (sheetname "/LLC control/")
-    (sheetfile "llc-control.kicad_sch")
+    (sheetfile "sheets/llc-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -55128,7 +55128,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/047bdfe8-7ad2-4f6b-9449-df7521a449f7")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -55356,7 +55356,7 @@
           (size 1 1))))
     (path "/5215d7bc-9c9f-4962-8a83-bb7a10470781/93fe94aa-8276-4c99-a86e-4dcefd2d8b13")
     (sheetname "/Synchronous Rectification/")
-    (sheetfile "Synchronous Rectification.kicad_sch")
+    (sheetfile "sheets/Synchronous Rectification.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -55568,7 +55568,7 @@
           (size 1 1))))
     (path "/7ce3f0ea-cd43-58fd-a226-a6b074d4044f/feaa1da0-5e69-4229-aa5c-c784921a2e73")
     (sheetname "/Input and precharge/")
-    (sheetfile "precharge.kicad_sch")
+    (sheetfile "sheets/precharge.kicad_sch")
     (attr smd exclude_from_bom dnp)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -55789,7 +55789,7 @@
           (size 1 1))))
     (path "/7ce3f0ea-cd43-58fd-a226-a6b074d4044f/dbe94e51-3436-4be4-9a70-b2e9d7a5595e")
     (sheetname "/Input and precharge/")
-    (sheetfile "precharge.kicad_sch")
+    (sheetfile "sheets/precharge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -56017,7 +56017,7 @@
           (size 1 1))))
     (path "/5215d7bc-9c9f-4962-8a83-bb7a10470781/eede2f53-795a-446a-85a9-8fc76d861361")
     (sheetname "/Synchronous Rectification/")
-    (sheetfile "Synchronous Rectification.kicad_sch")
+    (sheetfile "sheets/Synchronous Rectification.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -56259,7 +56259,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/a13d27b6-a273-483b-bce6-71a71199ef23")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -56814,7 +56814,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/c4f0935d-2e39-4377-acd5-ce40dcae6269")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (zone_connect 1)
     (attr exclude_from_pos_files exclude_from_bom)
     (duplicate_pad_numbers_are_jumpers no)
@@ -57131,7 +57131,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/08094157-55d1-441c-a41b-121ddf1a6fb5")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -57383,7 +57383,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/4133971b-fc68-4664-8a35-80e8bfce68ad")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -57629,7 +57629,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/27c8ec42-424b-4358-9e31-09568a91d386")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -57900,7 +57900,7 @@
           (size 1 1))))
     (path "/5215d7bc-9c9f-4962-8a83-bb7a10470781/56102a54-9af5-4767-b7d6-058ec03fc0ae")
     (sheetname "/Synchronous Rectification/")
-    (sheetfile "Synchronous Rectification.kicad_sch")
+    (sheetfile "sheets/Synchronous Rectification.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -58144,7 +58144,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/7b98ebd8-cf86-4a46-8603-06f8e0517b2d")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -58431,7 +58431,7 @@
           (size 1 1))))
     (path "/5c203f7a-70bd-5897-a57f-f61806e313f1/9e36496f-da06-4654-a9df-77160055bd33")
     (sheetname "/LLC control/")
-    (sheetfile "llc-control.kicad_sch")
+    (sheetfile "sheets/llc-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -58683,7 +58683,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/388816cf-2839-433d-b0bc-1589ae65538f")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -58928,7 +58928,7 @@
           (size 1 1))))
     (path "/5c203f7a-70bd-5897-a57f-f61806e313f1/8dcb6e5e-9cb9-41b3-8bcd-cb1c97d3abec")
     (sheetname "/LLC control/")
-    (sheetfile "llc-control.kicad_sch")
+    (sheetfile "sheets/llc-control.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -59252,7 +59252,7 @@
           (size 1 1))))
     (path "/5215d7bc-9c9f-4962-8a83-bb7a10470781/167e75c0-9c00-4f4b-9f65-ce4499fb466e")
     (sheetname "/Synchronous Rectification/")
-    (sheetfile "Synchronous Rectification.kicad_sch")
+    (sheetfile "sheets/Synchronous Rectification.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -59505,7 +59505,7 @@
           (size 1 1))))
     (path "/5215d7bc-9c9f-4962-8a83-bb7a10470781/1472e6d6-c6ff-4b7d-b6c3-0b8f95b84ec2")
     (sheetname "/Synchronous Rectification/")
-    (sheetfile "Synchronous Rectification.kicad_sch")
+    (sheetfile "sheets/Synchronous Rectification.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -59891,7 +59891,7 @@
           (size 1 1))))
     (path "/5215d7bc-9c9f-4962-8a83-bb7a10470781/84754455-0fa9-446a-9ca0-8c40b2706dd7")
     (sheetname "/Synchronous Rectification/")
-    (sheetfile "Synchronous Rectification.kicad_sch")
+    (sheetfile "sheets/Synchronous Rectification.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -60275,7 +60275,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/df4e5688-e6f3-4469-ba30-50e97e48fcb4")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -60520,7 +60520,7 @@
           (size 1 1))))
     (path "/7ce3f0ea-cd43-58fd-a226-a6b074d4044f/17ca130b-6af7-4705-b48f-f3eb49292850")
     (sheetname "/Input and precharge/")
-    (sheetfile "precharge.kicad_sch")
+    (sheetfile "sheets/precharge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -60842,7 +60842,7 @@
           (size 1 1))))
     (path "/7ce3f0ea-cd43-58fd-a226-a6b074d4044f/d8a41c3d-733b-4885-bcdd-4a3878d38834")
     (sheetname "/Input and precharge/")
-    (sheetfile "precharge.kicad_sch")
+    (sheetfile "sheets/precharge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -61039,7 +61039,7 @@
     (property ki_fp_filters "Pin* Test*")
     (path "/5215d7bc-9c9f-4962-8a83-bb7a10470781/2870bf50-29f6-4109-a2e5-1d3c94b23651")
     (sheetname "/Synchronous Rectification/")
-    (sheetfile "Synchronous Rectification.kicad_sch")
+    (sheetfile "sheets/Synchronous Rectification.kicad_sch")
     (attr exclude_from_pos_files exclude_from_bom)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_circle
@@ -61183,7 +61183,7 @@
           (size 1 1))))
     (path "/ce568beb-da71-5e14-ac50-07097acc03d6/fce86885-3463-47fb-bb1a-c605f85c3a94")
     (sheetname "/Harness and winding/")
-    (sheetfile "harness.kicad_sch")
+    (sheetfile "sheets/harness.kicad_sch")
     (attr through_hole dnp)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -61400,7 +61400,7 @@
           (size 1 1))))
     (path "/5215d7bc-9c9f-4962-8a83-bb7a10470781/ebc81e73-bfbe-47ba-b986-ca5fb5272fe5")
     (sheetname "/Synchronous Rectification/")
-    (sheetfile "Synchronous Rectification.kicad_sch")
+    (sheetfile "sheets/Synchronous Rectification.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -61652,7 +61652,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/3a90ead4-9609-465e-bcf6-a123f23babe0")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -61884,7 +61884,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/8858070a-6e4f-4d7a-b3d4-5a851855f7ae")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -62112,7 +62112,7 @@
           (size 1 1))))
     (path "/7ce3f0ea-cd43-58fd-a226-a6b074d4044f/793f63a5-4a46-474b-8819-4494a81a540f")
     (sheetname "/Input and precharge/")
-    (sheetfile "precharge.kicad_sch")
+    (sheetfile "sheets/precharge.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -62348,7 +62348,7 @@
           (size 1 1))))
     (path "/b3b1c094-4efe-5925-ade3-63c27e601c4f/e1593d69-0d90-4d65-8405-a3e6a32769b8")
     (sheetname "/Bias and protection/")
-    (sheetfile "bias-protection.kicad_sch")
+    (sheetfile "sheets/bias-protection.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -62576,7 +62576,7 @@
           (size 1 1))))
     (path "/9b8b940a-d42f-5fc0-a1c0-3f565eee31bc/367fe26c-64b9-41af-a422-f408f4d175be")
     (sheetname "/Resonant stage/")
-    (sheetfile "resonant-stage.kicad_sch")
+    (sheetfile "sheets/resonant-stage.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -62804,7 +62804,7 @@
           (size 1 1))))
     (path "/5215d7bc-9c9f-4962-8a83-bb7a10470781/14b8d4ee-6cf2-44c9-8446-0e08375e9dc7")
     (sheetname "/Synchronous Rectification/")
-    (sheetfile "Synchronous Rectification.kicad_sch")
+    (sheetfile "sheets/Synchronous Rectification.kicad_sch")
     (attr smd)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_line
@@ -63001,7 +63001,7 @@
     (property ki_fp_filters "Pin* Test*")
     (path "/5215d7bc-9c9f-4962-8a83-bb7a10470781/9d23eefa-ab0b-4418-b36d-52cfa7cf5380")
     (sheetname "/Synchronous Rectification/")
-    (sheetfile "Synchronous Rectification.kicad_sch")
+    (sheetfile "sheets/Synchronous Rectification.kicad_sch")
     (attr exclude_from_pos_files exclude_from_bom)
     (duplicate_pad_numbers_are_jumpers no)
     (fp_circle

@@ -10,7 +10,7 @@ project and sheet links, schematic annotations, local libraries and model paths,
 component groups and an editable enclosure with printed terminal labels.
 On 2026-12-23 OpenPE contributors grouped the circuits by function and
 added a transient testbench, matched ordering information and native
-SPICE bindings. See SOURCING.md and SPICE.md for the operating assumptions.
+SPICE bindings. See docs/README.md for the operating assumptions.
 The OpenPE-authored standalone SPICE library uses Apache-2.0. See
 LICENSE-OpenPE.txt and retain the separate JLCEDA-NOTICE.txt attribution.
 On 2026-12-24 OpenPE contributors removed all print from the transparent cover.
@@ -33,7 +33,7 @@ See UPSTREAM-NOTICE.md and LIBRARY-NOTICE.md for the original component library.
 On 2026-12-28 OpenPE contributors organized the schematic sheets, aligned the copper routes to 45-degree increments, refilled zones and revised the enclosure and mask finish.
 
 The modified hardware and enclosure are distributed under CERN-OHL-P-2.0.
-See LICENSE.txt. This directory contains the editable KiCad design and the
+See CERN-OHL-P-2.0.txt. The project includes the editable KiCad design and the
 OpenPE Assembly document (.FCStd). Preserve the author and license notices,
 identify further changes and provide corresponding source as required.
 

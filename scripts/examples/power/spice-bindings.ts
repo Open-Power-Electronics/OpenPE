@@ -36,7 +36,7 @@ function bindings(profile: string, file: string) {
   const series = (refs: string, ohms: number) =>
     set(refs, { 'OpenPE.SeriesResistance': String(ohms) });
   switch (profile) {
-    case 'lm5116-buck':
+    case 'synchronous-buck':
       use('D1 D2', 'SCHOTTKY', 'C A');
       use('Q1 Q3', 'LV_NMOS', '5 4 1');
       use('U1', 'LM5116', 21);
@@ -45,7 +45,7 @@ function bindings(profile: string, file: string) {
       series('L1', 0.027);
       series('C1', 0.085);
       break;
-    case 'adp1074-forward':
+    case 'active-clamp-forward':
       use('D1 D3 D4 D6 D7 D8', 'SIGNAL');
       use('D2 D10', 'Z11');
       use('D5 D9', 'SCHOTTKY');
@@ -61,7 +61,7 @@ function bindings(profile: string, file: string) {
       series('C6 C7 C8 C9 C12 C13', 0.036);
       series('C10', 0.08);
       break;
-    case 'lt8710-sepic':
+    case 'synchronous-sepic':
       use('D1', 'TVS40');
       use('D2 D3 D4', 'LED');
       use('JP1', 'OPEN');
@@ -78,7 +78,7 @@ function bindings(profile: string, file: string) {
       series('C1 C7 C8', 0.012);
       series('C11 C12 C13', 0.055);
       break;
-    case 'pfc-boost-stm32':
+    case 'boost-pfc':
       use('D1 D2 D3', 'CLAMP', 3);
       use('D5 D6', 'SIGNAL');
       use('D15', 'FAST');
@@ -264,7 +264,7 @@ export function bindPowerModels(
       const fields = definitions.get(id) ?? {};
       const excluded =
         val(child(part, 'dnp')) === 'yes' ||
-        (stem === 'pfc-boost-stm32' && id === 'A1') ||
+        (stem === 'boost-pfc' && id === 'A1') ||
         (!fields['Sim.Name'] && /^(?:J\d|H\d|TP\d|MB\d|T1\.|TH1$|M1$|F1\.)/.test(id));
       const active = child(part, 'exclude_from_sim')!;
       assert.ok(active, id);

@@ -157,14 +157,14 @@ try {
   assert.equal(await page.locator('[data-source-mark="voltage"]').count(), 12);
   const expectations = {
     'emc-flyback': [10, 0.005, 'V(VOUT)'],
-    'pfc-boost-stm32': [20, 0.4, 'V(DC bus)'],
+    'boost-pfc': [20, 0.4, 'V(DC bus)'],
     'usb-c-buck-boost': [2, 0.08, 'V(OUT_P)'],
     'bldc-inverter': [10, 0.4, 'V(Phase U–V)'],
     'battery-balancer': [6, 1, 'V(Cell 8)'],
     'llc-converter': [1, 0.05, 'V(LOAD_24V)'],
-    'lm5116-buck': [3.5, 0.05, 'V(Output)'],
-    'adp1074-forward': [3.5, 0.05, 'V(Output)'],
-    'lt8710-sepic': [6, 0.05, 'V(Output)'],
+    'synchronous-buck': [3.5, 0.05, 'V(Output)'],
+    'active-clamp-forward': [3.5, 0.05, 'V(Output)'],
+    'synchronous-sepic': [6, 0.05, 'V(Output)'],
   };
   for (const { id, file } of home.examples) {
     const [ms, microseconds, signal] = expectations[file];

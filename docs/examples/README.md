@@ -19,14 +19,14 @@ All nine featured projects include routed boards, [editable enclosures](#enclosu
 | Project guide | File stem | Main device or module package | What to inspect |
 | --- | --- | --- | --- |
 | [EMC Flyback](emc-flyback.md) | `emc-flyback` | SOIC-8 | Primary, secondary and clamp loops, gate drive and an editable U-channel |
-| [Boost PFC](pfc-boost-stm32.md) | `pfc-boost-stm32` | Two 1×20 sockets | Rectifier, inrush and boost switching on a non-isolated high-voltage board |
+| [Boost PFC](boost-pfc.md) | `boost-pfc` | Two 1×20 sockets | Rectifier, inrush and boost switching on a non-isolated high-voltage board |
 | [USB-C Buck-Boost](usb-c-buck-boost.md) | `usb-c-buck-boost` | HTSSOP-28 | USB-C input and a four-switch supply operating in buck and boost |
 | [BLDC Inverter](bldc-inverter.md) | `bldc-inverter` | LQFP-32 | Three half bridges and a floating star load |
 | [Battery Balancer](battery-balancer.md) | `battery-balancer` | HTQFP-64 | Cell sensing, passive balancing and isolated communication |
 | [LLC Converter](llc-converter.md) | `llc-converter` | SOIC-8 | Precharge, resonant half bridge and synchronous rectification |
-| [Synchronous Buck](lm5116-buck.md) | `lm5116-buck` | HTSSOP-20 | LM5116 synchronous gates and reduced-load startup |
-| [Active-Clamp Forward](adp1074-forward.md) | `adp1074-forward` | LGA-24 | ADP1074 primary clamp and secondary current |
-| [Synchronous SEPIC](lt8710-sepic.md) | `lt8710-sepic` | TSSOP-20 | LT8710 coupled windings, Kelvin sensing and adjustment |
+| [Synchronous Buck](synchronous-buck.md) | `synchronous-buck` | HTSSOP-20 | LM5116 synchronous gates and reduced-load startup |
+| [Active-Clamp Forward](active-clamp-forward.md) | `active-clamp-forward` | LGA-24 | ADP1074 primary clamp and secondary current |
+| [Synchronous SEPIC](synchronous-sepic.md) | `synchronous-sepic` | TSSOP-20 | LT8710 coupled windings, Kelvin sensing and adjustment |
 
 ### Reference circuits
 
@@ -60,13 +60,14 @@ In a desktop checkout, place a project directory under `examples/`, then return 
 
 ## Sheets and testbenches
 
-Each featured root sheet shows the power path above the circuit. Numbered child sheets identify their circuit and controller family. Select a sheet in the tree to edit it. Frame outlines and headings have no electrical role.
+Read the project name and controller at the upper left of each featured root sheet. Follow the power path at the upper right, then the numbered circuit sections below. Six projects fit on one sheet. **USB-C Buck-Boost**, **Battery Balancer** and **LLC Converter** each have an overview and six child sheets. Select a child in the tree to open it. Its heading gives the page number and function on the left and the project and controller on the right. Frame outlines and headings have no electrical role.
 
 The nine featured boards use horizontal, vertical and 45° copper tracks. Curved board edges, pads, teardrops and zone contours keep their own geometry.
 
 The nine controller references show simulation sources and loads beside their
-connectors. The nine featured projects group those components in a dashed
-testbench on the first sheet or on a dedicated **Testbench** sheet.
+connectors. Eight featured projects group these components in a dashed
+testbench across the top of the first sheet. **Battery Balancer** has a
+dedicated **Testbench** sheet for the 16-cell stack.
 They connect through named nets and have no PCB footprint. Their native values
 and source parameters drive the transient experiment.
 [Real and Virtual](../schematic/README.md#real-and-virtual-sections) describe board participation independently of model support and SPICE membership.
@@ -104,15 +105,17 @@ insulation, thermal performance and protection against contact separately.
 
 ## Catalog parts and project guides
 
-Each featured folder follows [EMC Flyback](../../examples/emc-flyback/). Open the `.kicad_pro` file and keep its schematics, board and matching `.FCStd` assembly together. The library tables point to `symbols/` and `footprints/`. Package STEP files and the electrical library share `models/`.
+Open the `.kicad_pro` file in the project root. Its matching root schematic, board and FreeCAD assembly stay beside it, along with the two library tables and any custom `.kicad_dru` rules. Keep the whole directory together when copying the example. Local settings and analysis results can appear alongside these files after use.
 
 | To find | Open |
 | --- | --- |
-| Part numbers by reference and selection notes | `SOURCING.csv` and `SOURCING.md` |
-| Simulation probes, assumptions and limits | `SPICE.md` |
-| Geometry sources and model checksums | `MODEL-SOURCES.md` and `manifest.json` |
-| Board supports and enclosure details | `MOUNTING-HARDWARE.md` |
-| Hardware provenance and terms | `NOTICE.txt`, `LICENSE.txt` and the accompanying library notices |
+| Child schematics in the three multi-page projects | `sheets/` |
+| Symbols, footprints, STEP geometry and the SPICE library | `symbols/`, `footprints/` and `models/` |
+| Simulation, component selection, model sources and mounting details | [Project guide](../../examples/emc-flyback/docs/README.md) in `docs/` |
+| Part numbers by reference and model checksums | `docs/SOURCING.csv` and `docs/manifest.json` |
+| Hardware provenance, modifications and terms | `LICENSES/NOTICE.txt` and the accompanying files in `LICENSES/` |
+
+Boost PFC adds its [controller pin map](../../examples/boost-pfc/docs/A1-PINOUT.csv). LLC Converter includes [winding instructions](../../examples/llc-converter/docs/T1-WINDING.md), an [inspection record](../../examples/llc-converter/docs/T1-INSPECTION.csv) and original materials in `docs/upstream/`. Editable model geometry stays in `sources/` and transformer parts in `transformer/` where supplied.
 
 The [catalog selections](MAINTENANCE.md#parts-and-attribution) include valued DNP options and off-board accessories. Check the listed exceptions for custom magnetics, unvalued positions and fixtures. Retain the hardware licenses and notices when redistributing a project.
 

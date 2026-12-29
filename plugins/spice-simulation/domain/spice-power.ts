@@ -23,7 +23,7 @@ type Study = {
   assumptions: string[];
 };
 const studies: Record<Profile, Study> = {
-  'lm5116-buck': {
+  'synchronous-buck': {
     title: 'Synchronous Buck',
     voltage: 24,
     frequency: 200000,
@@ -41,7 +41,7 @@ const studies: Record<Profile, Study> = {
       'Reduced load for the source fuse. Fixed 200 kHz PWM with UVLO, soft start and voltage feedback. No current limit or fuse trip prediction.',
     ],
   },
-  'adp1074-forward': {
+  'active-clamp-forward': {
     title: 'Active-Clamp Forward',
     voltage: 48,
     frequency: 250000,
@@ -59,7 +59,7 @@ const studies: Record<Profile, Study> = {
       'Parallel primary, 5:1 effective ratio, 250 kHz PWM and approximate synchronous timing. No isolator dynamics or magnetic saturation.',
     ],
   },
-  'lt8710-sepic': {
+  'synchronous-sepic': {
     title: 'Synchronous SEPIC',
     voltage: 9,
     frequency: 300000,
@@ -77,7 +77,7 @@ const studies: Record<Profile, Study> = {
       'Coupled 6.8 uH windings, fixed 300 kHz clock and 108.9 kOhm feedback trim. The 10 mOhm shunts use the drawing values.',
     ],
   },
-  'pfc-boost-stm32': {
+  'boost-pfc': {
     title: 'Boost PFC',
     voltage: 311,
     frequency: 50000,
@@ -295,7 +295,7 @@ export function buildPowerSpice(d: SpiceCircuit, c: TransientConfig, key: Profil
     });
   }
   let uic = false;
-  if (key === 'adp1074-forward') {
+  if (key === 'active-clamp-forward') {
     // Set only the floating secondary common mode. Output probes remain differential.
     lines.push('Riso ' + terminal('R902', '2') + ' 0 100meg');
   }
@@ -354,7 +354,7 @@ export function buildPowerSpice(d: SpiceCircuit, c: TransientConfig, key: Profil
         );
       } else if (/^D\d+$/.test(ref) && numbers.length === 2) {
         ports[1] = sense(numbers[1], numbers[0], 'diode');
-      } else if (key === 'lt8710-sepic' && ref === 'L1') {
+      } else if (key === 'synchronous-sepic' && ref === 'L1') {
         ports[2] = sense('3', '4');
       } else if (ref === 'T1' || ref === 'T501' || ref === 'T502') {
         ports[0] = sense(numbers[0], numbers[ref === 'T1' ? 1 : 2]);

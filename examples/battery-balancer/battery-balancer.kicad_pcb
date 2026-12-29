@@ -310,7 +310,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/48301c4a-517b-482a-a947-a562c3815add")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -570,7 +570,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/08b7df64-9ef3-4932-b8e1-a4462cec6f48")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -772,7 +772,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/7701288c-9cd3-44be-ad2e-84876651b697")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -928,7 +928,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/b7583cc7-9cf1-423b-a451-253e56d501f2")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -1084,7 +1084,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/90a2a901-6912-4278-8226-7a3a4d598ad5")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -1240,7 +1240,7 @@
           (size 1 1))))
     (path "/a79a3925-cb21-4487-b958-9a05a84bf473/dd521e7d-0389-5166-976b-565d7e28b9eb")
     (sheetname "/Isolated link/")
-    (sheetfile "com.kicad_sch")
+    (sheetfile "sheets/com.kicad_sch")
     (units
       (unit
         (name "A")
@@ -1396,7 +1396,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/344b9b04-8308-4e62-85c9-86bed8fc044d")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -1554,7 +1554,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/895fc76b-3bdf-487e-aed8-ca4863078ce0")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -1756,7 +1756,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/730e5e25-3b3e-4f04-b866-62e8a0029434")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -1912,7 +1912,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/52720ca4-465b-4452-96e5-8ce52e23d399")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -2068,7 +2068,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/4a62a510-cfd2-4fdf-9b9a-9bf63cb9557d")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -2218,7 +2218,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/f3ae7d1a-413c-4d74-bd0b-9a2062e9af7c")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -2374,7 +2374,7 @@
           (size 1 1))))
     (path "/8e8ad9ff-5248-4f1e-b405-c0f581870fe4/6a7aa279-42d6-4e31-afbf-9978523dfd6c")
     (sheetname "/Auxiliary supply/")
-    (sheetfile "batterypositive_to_8V8.kicad_sch")
+    (sheetfile "sheets/batterypositive_to_8V8.kicad_sch")
     (units
       (unit
         (name "A")
@@ -2530,7 +2530,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/93cad972-c0e7-4ca8-95c4-b048362a86b8")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -2670,7 +2670,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/67bd4105-4a2f-40de-99d3-ddc56c18eaca")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -2810,7 +2810,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/7026d7eb-ff1e-426e-b2ca-e42ed36069be")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -2950,7 +2950,7 @@
           (size 1 1))))
     (path "/8e8ad9ff-5248-4f1e-b405-c0f581870fe4/93c74a2a-8b7c-4c12-8a96-40fd391be62b")
     (sheetname "/Auxiliary supply/")
-    (sheetfile "batterypositive_to_8V8.kicad_sch")
+    (sheetfile "sheets/batterypositive_to_8V8.kicad_sch")
     (units
       (unit
         (name "A")
@@ -3124,7 +3124,7 @@
           (size 1 1))))
     (path "/8e8ad9ff-5248-4f1e-b405-c0f581870fe4/ea838bb6-b056-484e-b04c-d5b65592de94")
     (sheetname "/Auxiliary supply/")
-    (sheetfile "batterypositive_to_8V8.kicad_sch")
+    (sheetfile "sheets/batterypositive_to_8V8.kicad_sch")
     (units
       (unit
         (name "A")
@@ -3326,7 +3326,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/8d08d750-54c1-45fe-ae4b-68eca50b7c88")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -3482,7 +3482,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/49964f37-e3b2-4a95-a5fb-8bb269f18d55")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -3638,7 +3638,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/82040aac-05ab-4494-9bbd-ca0b83accb99")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -3812,7 +3812,7 @@
           (size 1 1))))
     (path "/749c695e-829e-4cef-8f09-73fd0dfbea42/7c0a168e-5c59-47b9-a3e4-1520fffc3193")
     (sheetname "/Cell inputs/")
-    (sheetfile "cells.kicad_sch")
+    (sheetfile "sheets/cells.kicad_sch")
     (units
       (unit
         (name "A")
@@ -4014,7 +4014,7 @@
           (size 1 1))))
     (path "/a79a3925-cb21-4487-b958-9a05a84bf473/5c2dcc94-fb3e-5223-9832-ab8ac1674794")
     (sheetname "/Isolated link/")
-    (sheetfile "com.kicad_sch")
+    (sheetfile "sheets/com.kicad_sch")
     (units
       (unit
         (name "A")
@@ -4188,7 +4188,7 @@
           (size 1 1))))
     (path "/749c695e-829e-4cef-8f09-73fd0dfbea42/9b763da2-063d-4d09-b5ee-c502a2041187")
     (sheetname "/Cell inputs/")
-    (sheetfile "cells.kicad_sch")
+    (sheetfile "sheets/cells.kicad_sch")
     (units
       (unit
         (name "A")
@@ -4392,7 +4392,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/581eed06-014b-48ff-9961-559b14e834fb")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -4594,7 +4594,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/bee86311-3a93-4b1d-a807-342282bcfec1")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -4944,7 +4944,7 @@
           (size 1 1))))
     (path "/749c695e-829e-4cef-8f09-73fd0dfbea42/d66a9d51-6cc0-4b71-b467-b0c5c3955118")
     (sheetname "/Cell inputs/")
-    (sheetfile "cells.kicad_sch")
+    (sheetfile "sheets/cells.kicad_sch")
     (units
       (unit
         (name "A")
@@ -5146,7 +5146,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/15cdfc38-658d-4737-8b54-b9aeaa585215")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -5302,7 +5302,7 @@
           (size 1 1))))
     (path "/a79a3925-cb21-4487-b958-9a05a84bf473/705c3a71-5033-5cdf-8d7f-5781ebc43c26")
     (sheetname "/Isolated link/")
-    (sheetfile "com.kicad_sch")
+    (sheetfile "sheets/com.kicad_sch")
     (units
       (unit
         (name "A")
@@ -5476,7 +5476,7 @@
           (size 1 1))))
     (path "/749c695e-829e-4cef-8f09-73fd0dfbea42/ea57d326-c88f-4f39-9d6e-cf479d2369ee")
     (sheetname "/Cell inputs/")
-    (sheetfile "cells.kicad_sch")
+    (sheetfile "sheets/cells.kicad_sch")
     (units
       (unit
         (name "A")
@@ -5674,7 +5674,7 @@
           (size 1 1))))
     (path "/a79a3925-cb21-4487-b958-9a05a84bf473/b41474dc-3919-49f6-a0f4-1958aab0c88b")
     (sheetname "/Isolated link/")
-    (sheetfile "com.kicad_sch")
+    (sheetfile "sheets/com.kicad_sch")
     (units
       (unit
         (name "A")
@@ -6093,7 +6093,7 @@
           (size 1 1))))
     (path "/a79a3925-cb21-4487-b958-9a05a84bf473/e85b3150-0fc3-586b-805c-4895ef2c7476")
     (sheetname "/Isolated link/")
-    (sheetfile "com.kicad_sch")
+    (sheetfile "sheets/com.kicad_sch")
     (units
       (unit
         (name "A")
@@ -6356,7 +6356,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/0d13ba84-060c-40dc-80b8-e99fef0cfcc9")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -6558,7 +6558,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/f73689df-bd03-48b6-ba76-fdecfdbff210")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -6698,7 +6698,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/08f57aa3-dfd4-483a-a5b7-95e425a15dec")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -6832,7 +6832,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/b415ee95-342a-417b-a8fa-f4b8cb628400")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -7164,7 +7164,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/26f4bf09-6b57-44d2-be1a-f2d720627ba3")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -7320,7 +7320,7 @@
           (size 1 1))))
     (path "/a79a3925-cb21-4487-b958-9a05a84bf473/961425dd-5ca4-50e2-8b9d-e5b8755b3d1c")
     (sheetname "/Isolated link/")
-    (sheetfile "com.kicad_sch")
+    (sheetfile "sheets/com.kicad_sch")
     (units
       (unit
         (name "A")
@@ -7444,7 +7444,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/861cb134-68b1-4700-a051-944ef61c713a")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -7584,7 +7584,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/0802e505-be98-414b-a72a-9a568b078f1e")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -7758,7 +7758,7 @@
           (size 1 1))))
     (path "/749c695e-829e-4cef-8f09-73fd0dfbea42/0b692e51-d755-4e90-8fbf-3112c661d87a")
     (sheetname "/Cell inputs/")
-    (sheetfile "cells.kicad_sch")
+    (sheetfile "sheets/cells.kicad_sch")
     (units
       (unit
         (name "A")
@@ -7960,7 +7960,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/079f135f-f93c-4a83-93d0-d3f75a571aa6")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -8116,7 +8116,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/486d0f89-641c-433b-98f8-9903015446a1")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -8272,7 +8272,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/eed840a7-479b-4334-bbba-53e7d1fe635a")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -8428,7 +8428,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/7351e9a7-9f18-4514-a286-57d888e0b608")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -8578,7 +8578,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/ad388b5b-f176-47af-94ea-daad8a4a615e")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -8728,7 +8728,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/4d9e9bf0-3133-4758-a3ba-c7713c15c045")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -8884,7 +8884,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/b07cfce4-2ae6-4a07-9fa2-1f6a1dff7bbd")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -9040,7 +9040,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/68e52301-fc61-4c65-871e-8258ef4eebdb")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -9196,7 +9196,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/6ec9c124-63a6-429a-847a-993e0f9b4a6d")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -9354,7 +9354,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/3e6cce24-ea4b-4c83-a126-241649b4aeea")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -9556,7 +9556,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/4fa7caf3-4f28-4e04-a1c0-c910c4aa8ed5")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -9712,7 +9712,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/283b9921-7f2c-4b8e-acb2-c356823bfd76")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -9862,7 +9862,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/8bdebec9-35d8-4f15-8f4a-d7b96df9da88")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -10012,7 +10012,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/9cf22a17-444d-4e60-8f27-75c988529ba2")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -10170,7 +10170,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/45a180a9-4bec-4d48-920d-f7782e1ae841")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -10390,7 +10390,7 @@
           (size 1 1))))
     (path "/749c695e-829e-4cef-8f09-73fd0dfbea42/c0c71dbf-63c8-4274-9fad-541417082901")
     (sheetname "/Cell inputs/")
-    (sheetfile "cells.kicad_sch")
+    (sheetfile "sheets/cells.kicad_sch")
     (units
       (unit
         (name "A")
@@ -10592,7 +10592,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/419c421b-a635-4414-985a-ec0ea14099a5")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -10748,7 +10748,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/bf1767fb-c1df-4875-9677-37749b610d10")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -10904,7 +10904,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/65f53355-d8cb-4e58-97b5-dd63526ee3c8")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -11060,7 +11060,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/2b42c23c-99ab-440d-84a7-174993c86367")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -11210,7 +11210,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/3b4cb321-1d15-48b0-b6d8-a57ef940e598")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -11366,7 +11366,7 @@
           (size 1 1))))
     (path "/a79a3925-cb21-4487-b958-9a05a84bf473/af95013c-4eb2-5a41-b83a-b46546dbf498")
     (sheetname "/Isolated link/")
-    (sheetfile "com.kicad_sch")
+    (sheetfile "sheets/com.kicad_sch")
     (units
       (unit
         (name "A")
@@ -11522,7 +11522,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/1390d95e-f0c1-42c4-9c6b-0920c40487ef")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -11678,7 +11678,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/3825806e-1db4-4366-a842-ad8ae0adf553")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -11820,7 +11820,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/52ab409d-9446-4be6-8877-db57994ab39f")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -12016,7 +12016,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/1cdf23c3-e863-4fbe-8131-e1a0e0367efe")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -12172,7 +12172,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/cb087a11-4489-4347-90f2-e0bb22645ab3")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -12306,7 +12306,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/79ac9eee-2ab3-4da2-bb9f-7ed77bfe300b")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -12462,7 +12462,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/daabb4bf-8183-48ea-a6ef-3cadf230dd32")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -12618,7 +12618,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/6f1ed55a-2880-4b1a-8b7a-575c66b835c9")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -12758,7 +12758,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/6a50f285-2191-43a7-897c-701e9926b17e")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -12898,7 +12898,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/8aa50d77-90fe-445a-9c4f-0820da73bc25")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -13054,7 +13054,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/a9b5b360-2e83-4aa5-9231-0e21f886133d")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -13228,7 +13228,7 @@
           (size 1 1))))
     (path "/749c695e-829e-4cef-8f09-73fd0dfbea42/cefb3011-c5a4-421b-b021-faad398ff7ea")
     (sheetname "/Cell inputs/")
-    (sheetfile "cells.kicad_sch")
+    (sheetfile "sheets/cells.kicad_sch")
     (units
       (unit
         (name "A")
@@ -13414,7 +13414,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/50cd7d0e-ccf4-4f5a-bfc6-b9796d6453d8")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -13554,7 +13554,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/d1f000ad-ddb5-4172-b799-0559d94624ff")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -13710,7 +13710,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/c1215ff6-96fd-4b11-a4c3-7fa6eeff64e1")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -13866,7 +13866,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/08133b3b-4989-45eb-b470-a60693155b79")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -14022,7 +14022,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/82d3b93a-3ccf-4153-889f-f0edc8c02007")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -14162,7 +14162,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/1d1a815a-3f1a-4cb9-8881-a9dc34b7e1de")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -14318,7 +14318,7 @@
           (size 1 1))))
     (path "/a79a3925-cb21-4487-b958-9a05a84bf473/6c67f083-2791-5eb0-a668-b01b2013d644")
     (sheetname "/Isolated link/")
-    (sheetfile "com.kicad_sch")
+    (sheetfile "sheets/com.kicad_sch")
     (units
       (unit
         (name "A")
@@ -14491,7 +14491,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/ea996148-e760-49fc-8f58-d76515d9bc0a")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -15293,7 +15293,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/022fa625-b6d3-4acd-9218-b0b9fe213259")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -15449,7 +15449,7 @@
           (size 1 1))))
     (path "/a79a3925-cb21-4487-b958-9a05a84bf473/b626fe09-56ce-5795-8440-ac6556cd7b3e")
     (sheetname "/Isolated link/")
-    (sheetfile "com.kicad_sch")
+    (sheetfile "sheets/com.kicad_sch")
     (units
       (unit
         (name "A")
@@ -15605,7 +15605,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/78e0d8f7-c2db-4c91-89d4-5ceec4ad2471")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -15761,7 +15761,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/ee5afbc6-e1a7-4229-a408-0e79457311c3")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -15917,7 +15917,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/ed5992fc-36c2-4382-a58c-93525fee40f8")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -16073,7 +16073,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/965b69aa-f352-471e-a273-3727ee169dc9")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -16238,7 +16238,7 @@
           (size 1 1))))
     (path "/8e8ad9ff-5248-4f1e-b405-c0f581870fe4/fcc35fbe-cb86-4d22-8a45-70680d13c01c")
     (sheetname "/Auxiliary supply/")
-    (sheetfile "batterypositive_to_8V8.kicad_sch")
+    (sheetfile "sheets/batterypositive_to_8V8.kicad_sch")
     (units
       (unit
         (name "A")
@@ -16464,7 +16464,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/c93691ff-aed4-47e5-8a4b-40bce23e5e5a")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -16620,7 +16620,7 @@
           (size 1 1))))
     (path "/a79a3925-cb21-4487-b958-9a05a84bf473/8d7163cf-52e2-550a-b0d0-8f2fa1c443c7")
     (sheetname "/Isolated link/")
-    (sheetfile "com.kicad_sch")
+    (sheetfile "sheets/com.kicad_sch")
     (units
       (unit
         (name "A")
@@ -16776,7 +16776,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/532f9376-1a19-40a2-8df1-e5ef36844ff3")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -16910,7 +16910,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/d181bb9a-cd0e-4149-ac89-f2f62f9875b7")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -17066,7 +17066,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/9f9b55e4-0c33-4143-958d-55ebee45021d")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -17222,7 +17222,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/e9400b2c-ef91-468f-a7f2-b7a421b1bd16")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -17362,7 +17362,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/f2c84630-be3c-4935-9272-0e28b796c462")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -17496,7 +17496,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/9958befe-9e24-4254-8282-7b53c405dde9")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -17652,7 +17652,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/7617b0d0-8be9-420b-8389-3d10ad21980f")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -17808,7 +17808,7 @@
           (size 1 1))))
     (path "/8e8ad9ff-5248-4f1e-b405-c0f581870fe4/86d09e8c-481c-49bb-970d-37bd21042871")
     (sheetname "/Auxiliary supply/")
-    (sheetfile "batterypositive_to_8V8.kicad_sch")
+    (sheetfile "sheets/batterypositive_to_8V8.kicad_sch")
     (units
       (unit
         (name "A")
@@ -17964,7 +17964,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/13f8656a-5587-45f7-bbf5-e76097d98de7")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -18120,7 +18120,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/66ce1cbc-8ec3-44e9-a8fd-e83b56254114")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -18278,7 +18278,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/261f725c-b7bb-4549-9216-cada6e424e10")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -18498,7 +18498,7 @@
           (size 1 1))))
     (path "/749c695e-829e-4cef-8f09-73fd0dfbea42/791fb6f8-b6db-4056-9919-d83237ccfc09")
     (sheetname "/Cell inputs/")
-    (sheetfile "cells.kicad_sch")
+    (sheetfile "sheets/cells.kicad_sch")
     (units
       (unit
         (name "A")
@@ -18876,7 +18876,7 @@
           (size 1 1))))
     (path "/8e8ad9ff-5248-4f1e-b405-c0f581870fe4/694f3c32-cf62-46a1-9619-637b61ea439c")
     (sheetname "/Auxiliary supply/")
-    (sheetfile "batterypositive_to_8V8.kicad_sch")
+    (sheetfile "sheets/batterypositive_to_8V8.kicad_sch")
     (units
       (unit
         (name "A")
@@ -19032,7 +19032,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/40158fa0-f0e3-4be3-b271-a12ec965602e")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -19188,7 +19188,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/0b58521c-5b82-481c-9ebb-0016551efeff")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -19362,7 +19362,7 @@
           (size 1 1))))
     (path "/749c695e-829e-4cef-8f09-73fd0dfbea42/96a14d52-af6d-4639-a63a-f9837ff0428a")
     (sheetname "/Cell inputs/")
-    (sheetfile "cells.kicad_sch")
+    (sheetfile "sheets/cells.kicad_sch")
     (units
       (unit
         (name "A")
@@ -19558,7 +19558,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/919688cd-7d16-4f51-a871-1d2d494a0c7e")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -19714,7 +19714,7 @@
           (size 1 1))))
     (path "/8e8ad9ff-5248-4f1e-b405-c0f581870fe4/53f9b7f6-d696-46c3-8408-59391e5ef2ad")
     (sheetname "/Auxiliary supply/")
-    (sheetfile "batterypositive_to_8V8.kicad_sch")
+    (sheetfile "sheets/batterypositive_to_8V8.kicad_sch")
     (units
       (unit
         (name "A")
@@ -19890,7 +19890,7 @@
           (size 1 1))))
     (path "/a79a3925-cb21-4487-b958-9a05a84bf473/b78543ab-1951-5fa8-8729-b59989958d1b")
     (sheetname "/Isolated link/")
-    (sheetfile "com.kicad_sch")
+    (sheetfile "sheets/com.kicad_sch")
     (units
       (unit
         (name "A")
@@ -20080,7 +20080,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/59303328-c2df-4e3a-a843-126ae4ef493a")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -20602,7 +20602,7 @@
           (size 1 1))))
     (path "/8e8ad9ff-5248-4f1e-b405-c0f581870fe4/d2bb52c6-115b-472b-9ed9-c9dfd8c45682")
     (sheetname "/Auxiliary supply/")
-    (sheetfile "batterypositive_to_8V8.kicad_sch")
+    (sheetfile "sheets/batterypositive_to_8V8.kicad_sch")
     (units
       (unit
         (name "A")
@@ -20776,7 +20776,7 @@
           (size 1 1))))
     (path "/749c695e-829e-4cef-8f09-73fd0dfbea42/012f3ae7-dc98-4b45-8738-a7a611e260e8")
     (sheetname "/Cell inputs/")
-    (sheetfile "cells.kicad_sch")
+    (sheetfile "sheets/cells.kicad_sch")
     (units
       (unit
         (name "A")
@@ -20996,7 +20996,7 @@
           (size 1 1))))
     (path "/749c695e-829e-4cef-8f09-73fd0dfbea42/ea2b51c4-f695-4db1-9e3c-6629a9b64e9d")
     (sheetname "/Cell inputs/")
-    (sheetfile "cells.kicad_sch")
+    (sheetfile "sheets/cells.kicad_sch")
     (units
       (unit
         (name "A")
@@ -21200,7 +21200,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/f8deb7f1-98d8-4cea-ad61-b5c17dffb440")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -21402,7 +21402,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/4af80d3d-b144-4e83-906c-e3167ae0ca16")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -21536,7 +21536,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/6d048c1c-5a05-4920-b723-d4445e8f1fb2")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -21710,7 +21710,7 @@
           (size 1 1))))
     (path "/749c695e-829e-4cef-8f09-73fd0dfbea42/a26f0a21-5462-4473-8442-37cb199fe0a4")
     (sheetname "/Cell inputs/")
-    (sheetfile "cells.kicad_sch")
+    (sheetfile "sheets/cells.kicad_sch")
     (units
       (unit
         (name "A")
@@ -21912,7 +21912,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/d3bb0bcd-cd71-4baf-9475-5cbf3bf35687")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -22062,7 +22062,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/72958236-0d64-4853-8d53-3edd7150b066")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -22218,7 +22218,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/9a2961f3-de5b-4bd7-8ac2-f380ae32c2e0")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -22368,7 +22368,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/144eef7b-d7bc-4320-9446-2347b72f1cbd")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -22524,7 +22524,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/67e8f88c-bf50-450c-ace9-1d1718f64d21")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -22698,7 +22698,7 @@
           (size 1 1))))
     (path "/749c695e-829e-4cef-8f09-73fd0dfbea42/3aa98db1-f437-4c4c-aa54-52b0bc8d758b")
     (sheetname "/Cell inputs/")
-    (sheetfile "cells.kicad_sch")
+    (sheetfile "sheets/cells.kicad_sch")
     (units
       (unit
         (name "A")
@@ -22900,7 +22900,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/6607b9b2-5c01-4b27-969d-6ded2de6d96f")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -23058,7 +23058,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/46069226-1dd9-4ef7-b037-6ac1ac89f554")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -23260,7 +23260,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/617bd267-355d-444f-a42c-2a5322e800e6")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -23410,7 +23410,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/e7f4e934-ed1d-44c5-ae3a-4a1838aa033b")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -23566,7 +23566,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/313a9500-eae7-4364-aa27-5150b280179f")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -23722,7 +23722,7 @@
           (size 1 1))))
     (path "/a79a3925-cb21-4487-b958-9a05a84bf473/086c3a9f-2c1f-5d8f-94c8-546f23c6e411")
     (sheetname "/Isolated link/")
-    (sheetfile "com.kicad_sch")
+    (sheetfile "sheets/com.kicad_sch")
     (units
       (unit
         (name "A")
@@ -23874,7 +23874,7 @@
           (size 1 1))))
     (path "/749c695e-829e-4cef-8f09-73fd0dfbea42/36705d2a-8028-4e15-98b4-2e4479301f77")
     (sheetname "/Cell inputs/")
-    (sheetfile "cells.kicad_sch")
+    (sheetfile "sheets/cells.kicad_sch")
     (units
       (unit
         (name "A")
@@ -24596,7 +24596,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/0e3beb05-f4fb-4d67-b85b-41ecf01fcbc5")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -24770,7 +24770,7 @@
           (size 1 1))))
     (path "/749c695e-829e-4cef-8f09-73fd0dfbea42/df35f803-0e6a-4b1b-a25f-4132337f94db")
     (sheetname "/Cell inputs/")
-    (sheetfile "cells.kicad_sch")
+    (sheetfile "sheets/cells.kicad_sch")
     (units
       (unit
         (name "A")
@@ -24992,7 +24992,7 @@
           (size 1 1))))
     (path "/a79a3925-cb21-4487-b958-9a05a84bf473/79005ab1-29ce-5a5c-8f2d-7af7ed7d4f28")
     (sheetname "/Isolated link/")
-    (sheetfile "com.kicad_sch")
+    (sheetfile "sheets/com.kicad_sch")
     (units
       (unit
         (name "A")
@@ -25216,7 +25216,7 @@
           (size 1 1))))
     (path "/a79a3925-cb21-4487-b958-9a05a84bf473/8e8c5bb6-8dd7-544f-b0e2-ea9595da9441")
     (sheetname "/Isolated link/")
-    (sheetfile "com.kicad_sch")
+    (sheetfile "sheets/com.kicad_sch")
     (units
       (unit
         (name "A")
@@ -25414,7 +25414,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/28c51e5f-0e74-455c-8814-3b5761347a12")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -25564,7 +25564,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/b00b2919-98f6-4f77-b5ed-43a1ab015c37")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -25738,7 +25738,7 @@
           (size 1 1))))
     (path "/8e8ad9ff-5248-4f1e-b405-c0f581870fe4/9c07a732-84d9-4388-a419-fecf75189b47")
     (sheetname "/Auxiliary supply/")
-    (sheetfile "batterypositive_to_8V8.kicad_sch")
+    (sheetfile "sheets/batterypositive_to_8V8.kicad_sch")
     (units
       (unit
         (name "A")
@@ -25958,7 +25958,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/fd600c62-7168-476e-acbf-98a9e17895d6")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -26132,7 +26132,7 @@
           (size 1 1))))
     (path "/749c695e-829e-4cef-8f09-73fd0dfbea42/a6b5eb37-7972-4fe3-9c3f-81d845983497")
     (sheetname "/Cell inputs/")
-    (sheetfile "cells.kicad_sch")
+    (sheetfile "sheets/cells.kicad_sch")
     (units
       (unit
         (name "A")
@@ -26334,7 +26334,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/fc94f98f-385e-405a-8e5e-b382e93ea23b")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -26484,7 +26484,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/64558b19-82f4-4ca9-98c3-e17a6499bd1d")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -26658,7 +26658,7 @@
           (size 1 1))))
     (path "/749c695e-829e-4cef-8f09-73fd0dfbea42/ada639d3-e109-4e86-9f69-a9acda1daaa6")
     (sheetname "/Cell inputs/")
-    (sheetfile "cells.kicad_sch")
+    (sheetfile "sheets/cells.kicad_sch")
     (units
       (unit
         (name "A")
@@ -26854,7 +26854,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/605ae591-a9ce-4fe3-b0c5-6bbff43d6c05")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -27010,7 +27010,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/065051e4-6388-4a4a-926e-6e999d3ac266")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -27162,7 +27162,7 @@
           (size 1 1))))
     (path "/a79a3925-cb21-4487-b958-9a05a84bf473/e89eef60-6192-4431-891c-d6ad877315ac")
     (sheetname "/Isolated link/")
-    (sheetfile "com.kicad_sch")
+    (sheetfile "sheets/com.kicad_sch")
     (units
       (unit
         (name "A")
@@ -27564,7 +27564,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/2258ed6c-2342-4a03-8913-09ae719074db")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -27704,7 +27704,7 @@
           (size 1 1))))
     (path "/8e8ad9ff-5248-4f1e-b405-c0f581870fe4/ffaedbca-163a-4c2f-92df-89d322733f3d")
     (sheetname "/Auxiliary supply/")
-    (sheetfile "batterypositive_to_8V8.kicad_sch")
+    (sheetfile "sheets/batterypositive_to_8V8.kicad_sch")
     (units
       (unit
         (name "A")
@@ -27854,7 +27854,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/fe361f56-ce2c-4d2d-bad8-d44b977039a0")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -28012,7 +28012,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/b7f66a7b-40f8-4919-82c1-ae03c414a382")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -28214,7 +28214,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/bff401e3-a477-493c-b1d4-a8f181718faa")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -28370,7 +28370,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/5683e449-72bf-4a58-a37c-e80ada2afc13")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -28526,7 +28526,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/5bb16897-2a69-4e56-bf08-28388ee68b7e")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -28676,7 +28676,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/ca7a7ed1-2db9-4513-8197-f79ae069454e")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -28832,7 +28832,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/60ac89ef-c8ef-4cde-8d14-468ec63dfbf5")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -28980,7 +28980,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/d2a4f236-c227-43d6-b46c-e3b75db81fd2")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -29114,7 +29114,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/649fad04-2ada-47f3-bee5-961d8f447f3c")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -29270,7 +29270,7 @@
           (size 1 1))))
     (path "/a79a3925-cb21-4487-b958-9a05a84bf473/dbb5d5f6-2317-5eb5-95f5-fc12dfdae798")
     (sheetname "/Isolated link/")
-    (sheetfile "com.kicad_sch")
+    (sheetfile "sheets/com.kicad_sch")
     (units
       (unit
         (name "A")
@@ -29410,7 +29410,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/163b8e5e-796f-4f93-b87a-fb0b4f180711")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -29566,7 +29566,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/c844d6bc-e783-40ac-851a-a67e5a02b9d2")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -29722,7 +29722,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/69b43b80-46c9-4e30-9b38-820057df42b5")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -29880,7 +29880,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/7c48e875-e744-4117-8063-69c0e890d031")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -30082,7 +30082,7 @@
           (size 1 1))))
     (path "/8e8ad9ff-5248-4f1e-b405-c0f581870fe4/8523a319-3f18-4fc4-babd-3077ae3d7335")
     (sheetname "/Auxiliary supply/")
-    (sheetfile "batterypositive_to_8V8.kicad_sch")
+    (sheetfile "sheets/batterypositive_to_8V8.kicad_sch")
     (units
       (unit
         (name "A")
@@ -30238,7 +30238,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/e023d05e-5235-47d7-9ca4-5941d12a3c47")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -30388,7 +30388,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/377a7abb-3c54-4720-acc2-07006692db7a")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -30544,7 +30544,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/a7599394-7a4c-429b-9a51-98de90e55dbb")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -30702,7 +30702,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/f2547926-c7a3-4d23-8f46-b4f9f9ed60a6")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -30904,7 +30904,7 @@
           (size 1 1))))
     (path "/a79a3925-cb21-4487-b958-9a05a84bf473/e34b2541-d903-5bce-a9c6-d64cac267ab5")
     (sheetname "/Isolated link/")
-    (sheetfile "com.kicad_sch")
+    (sheetfile "sheets/com.kicad_sch")
     (units
       (unit
         (name "A")
@@ -31060,7 +31060,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/a93b76b1-d51b-405a-b207-42689a989a07")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -31200,7 +31200,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/0cae994b-a83a-4760-bb64-d122dd231b49")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -31356,7 +31356,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/bf6ed00b-d4ef-422a-8ad9-10fe842e4866")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -31512,7 +31512,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/024253cc-e0a6-4dc8-b0ea-7dea9cd946b6")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -31662,7 +31662,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/c7dfabec-a728-4d08-b5a5-366735946439")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -31820,7 +31820,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/373d0be1-a821-4427-a51f-edd20ec36e6c")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -32022,7 +32022,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/2410ab22-97d3-4a59-a942-3aa19da27909")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -32178,7 +32178,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/3d9f5e09-6691-4f17-b87e-e70fc9b7f94e")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -32334,7 +32334,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/9759c914-30cf-4021-bbb7-34e52b5f7da4")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -32474,7 +32474,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/b91269cd-6291-49d5-b5b9-54eef44a75cc")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -32598,7 +32598,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/00f78d3e-916e-46e6-b85a-19f3f162a229")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -32738,7 +32738,7 @@
           (size 1 1))))
     (path "/8e8ad9ff-5248-4f1e-b405-c0f581870fe4/f6e667bf-005d-4a6d-8062-3b8f6db2543d")
     (sheetname "/Auxiliary supply/")
-    (sheetfile "batterypositive_to_8V8.kicad_sch")
+    (sheetfile "sheets/batterypositive_to_8V8.kicad_sch")
     (units
       (unit
         (name "A")
@@ -32894,7 +32894,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/621324ea-a0ee-4077-97d9-62121c99bbf9")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -33067,7 +33067,7 @@
           (size 1 1))))
     (path "/8e8ad9ff-5248-4f1e-b405-c0f581870fe4/fc56f321-a2be-46ca-b94e-e6485a5d219a")
     (sheetname "/Auxiliary supply/")
-    (sheetfile "batterypositive_to_8V8.kicad_sch")
+    (sheetfile "sheets/batterypositive_to_8V8.kicad_sch")
     (units
       (unit
         (name "A")
@@ -33367,7 +33367,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/9fb0da99-79bf-43d1-aab2-6a4e6d2338df")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -33509,7 +33509,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/b730f3aa-bc5f-473f-bde7-edffbedcaceb")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -33728,7 +33728,7 @@
           (size 1 1))))
     (path "/a79a3925-cb21-4487-b958-9a05a84bf473/d4b257f3-916e-579f-bfbb-818bb9832e4f")
     (sheetname "/Isolated link/")
-    (sheetfile "com.kicad_sch")
+    (sheetfile "sheets/com.kicad_sch")
     (units
       (unit
         (name "A")
@@ -34007,7 +34007,7 @@
           (size 1 1))))
     (path "/749c695e-829e-4cef-8f09-73fd0dfbea42/1f5bed25-7a18-4172-8bb4-2df0b961dd14")
     (sheetname "/Cell inputs/")
-    (sheetfile "cells.kicad_sch")
+    (sheetfile "sheets/cells.kicad_sch")
     (units
       (unit
         (name "A")
@@ -34211,7 +34211,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/78311073-6dc4-47c0-b23b-11ba7d49d122")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -34425,7 +34425,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/9cbc67cd-a01d-4f4d-affd-1577c93b401a")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -34621,7 +34621,7 @@
           (size 1 1))))
     (path "/41de0930-7261-49c2-a5fd-63965d7660c6/5d05a0c7-f1a4-4e59-95ac-7275bf91f9b1")
     (sheetname "/Balancing/")
-    (sheetfile "balance.kicad_sch")
+    (sheetfile "sheets/balance.kicad_sch")
     (units
       (unit
         (name "A")
@@ -34797,7 +34797,7 @@
           (size 1 1))))
     (path "/a79a3925-cb21-4487-b958-9a05a84bf473/2fcde031-4a3f-5c1a-853c-cad8f699414d")
     (sheetname "/Isolated link/")
-    (sheetfile "com.kicad_sch")
+    (sheetfile "sheets/com.kicad_sch")
     (units
       (unit
         (name "A")
@@ -35001,7 +35001,7 @@
           (size 1 1))))
     (path "/a79a3925-cb21-4487-b958-9a05a84bf473/5821399f-01ee-57d1-8b5b-f01bc69f3463")
     (sheetname "/Isolated link/")
-    (sheetfile "com.kicad_sch")
+    (sheetfile "sheets/com.kicad_sch")
     (units
       (unit
         (name "A")
@@ -35157,7 +35157,7 @@
           (size 1 1))))
     (path "/231e2394-b031-42e4-9898-537e12a43c10/4e029f64-4356-48ce-9830-a062c7d5cf63")
     (sheetname "/Battery monitor/")
-    (sheetfile "bq79616.kicad_sch")
+    (sheetfile "sheets/bq79616.kicad_sch")
     (units
       (unit
         (name "A")
@@ -35313,7 +35313,7 @@
           (size 1 1))))
     (path "/8e8ad9ff-5248-4f1e-b405-c0f581870fe4/c88bc0db-400a-4ff7-a896-8064ca254aaa")
     (sheetname "/Auxiliary supply/")
-    (sheetfile "batterypositive_to_8V8.kicad_sch")
+    (sheetfile "sheets/batterypositive_to_8V8.kicad_sch")
     (units
       (unit
         (name "A")

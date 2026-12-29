@@ -13,15 +13,14 @@ to the input filter, bias regulator, indicators and fitted ancillary circuits.
 OpenPE_EMC.lib combines the upstream control and fitted power-device models
 under CC BY 4.0 (LICENSE.txt) with the OpenPE indicator and bias regulator
 models under Apache-2.0 (LICENSE-OpenPE.txt).
-Preserve the upstream model notices and JLCEDA-NOTICE.txt. See SOURCING.md
-and SPICE.md for assembly choices and simulation limits.
+Preserve the upstream model notices and JLCEDA-NOTICE.txt. See docs/README.md for assembly choices and simulation limits.
 On 2026-12-24 OpenPE contributors removed all print from the transparent cover.
 The aluminium channel now has a blue finish. Its bend and jack dimensions are unchanged.
 
-Copied KiCad symbols, packages and STEP models retain CC BY-SA 4.0 with the KiCad library exception. See the accompanying KiCad library credits and MODEL-SOURCES.md for the model-specific terms.
+Copied KiCad symbols, packages and STEP models retain CC BY-SA 4.0 with the KiCad library exception. See the accompanying KiCad library credits and docs/README.md for the model-specific terms.
 
 Würth Elektronik eiSos GmbH & Co. KG provided the original WE-CMB-S model.
 OpenPE aligned the assembly frame for L1. The modified model retains the
-separate terms in WURTH-KICAD-LICENSE.txt. See manifest.json for file
-hashes and MOUNTING-HARDWARE.md for the standoff geometry.
+separate terms in WURTH-KICAD-LICENSE.txt. See docs/manifest.json for file
+hashes and docs/README.md for the standoff geometry.
 On 2026-12-28 OpenPE contributors aligned the schematic headings, revised the cover vents and updated the display finishes.

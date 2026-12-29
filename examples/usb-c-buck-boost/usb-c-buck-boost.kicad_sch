@@ -843,7 +843,7 @@
         (font
           (size 1.75 1.75)
           (bold yes))))
-    (property "Sheetfile" "usb-input.kicad_sch"
+    (property "Sheetfile" "sheets/usb-input.kicad_sch"
       (at 60.96 120.015 0)
       (show_name no)
       (do_not_autoplace yes)
@@ -945,7 +945,7 @@
         (font
           (size 1.75 1.75)
           (bold yes))))
-    (property "Sheetfile" "power-bridge.kicad_sch"
+    (property "Sheetfile" "sheets/power-bridge.kicad_sch"
       (at 157.48 120.015 0)
       (show_name no)
       (do_not_autoplace yes)
@@ -1040,7 +1040,7 @@
         (font
           (size 1.75 1.75)
           (bold yes))))
-    (property "Sheetfile" "output-switch.kicad_sch"
+    (property "Sheetfile" "sheets/output-switch.kicad_sch"
       (at 254 120.015 0)
       (show_name no)
       (do_not_autoplace yes)
@@ -1142,7 +1142,7 @@
         (font
           (size 1.75 1.75)
           (bold yes))))
-    (property "Sheetfile" "regulation.kicad_sch"
+    (property "Sheetfile" "sheets/regulation.kicad_sch"
       (at 60.96 177.165 0)
       (show_name no)
       (do_not_autoplace yes)
@@ -1286,7 +1286,7 @@
         (font
           (size 1.75 1.75)
           (bold yes))))
-    (property "Sheetfile" "digital-control.kicad_sch"
+    (property "Sheetfile" "sheets/digital-control.kicad_sch"
       (at 157.48 177.165 0)
       (show_name no)
       (do_not_autoplace yes)
@@ -1409,7 +1409,7 @@
         (font
           (size 1.75 1.75)
           (bold yes))))
-    (property "Sheetfile" "user-interface.kicad_sch"
+    (property "Sheetfile" "sheets/user-interface.kicad_sch"
       (at 254 177.165 0)
       (show_name no)
       (do_not_autoplace yes)
@@ -2590,7 +2590,7 @@
         (size 1.27 1.27))
       (justify left))
     (uuid "db0d3112-3942-5317-ab93-6708388f3799"))
-  (text "01   /   LM5176   /   POWER + CONTROL"
+  (text "01   /   USB-C BUCK-BOOST   /   LM5176"
     (exclude_from_sim no)
     (at 12.7 6.35 0)
     (effects

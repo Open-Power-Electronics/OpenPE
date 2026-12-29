@@ -289,7 +289,7 @@ export function fitPfcParts(board: SExpr, data: Map<string, string>) {
       name = pfcPackages[id];
     if (!name) continue;
     fitFootprint(fp, name);
-    if (id !== 'C12' && id !== 'K2') customPackage(data, 'pfc-boost-stm32', fp);
+    if (id !== 'C12' && id !== 'K2') customPackage(data, 'boost-pfc', fp);
   }
   leads(board);
 }

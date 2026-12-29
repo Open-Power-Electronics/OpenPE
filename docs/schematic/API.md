@@ -71,8 +71,10 @@ Owner is `core`; editing commands declare mutation `document`. `schematic.place`
 
 `schematic.sheet.create` is an object command with closed input
 `{schematicId,name,fileName,position:Point,pins:{name,shape}[]}`. The command
-snaps the position to the schematic grid. The filename is relative to the
-parent file's directory. Up to 256 named pins may use `input`, `output`,
+snaps the position to the schematic grid. Supply `fileName` as a bare
+`.kicad_sch` filename. Creation and extraction use the project's
+[`sheets/` directory](../projects/electrical.md#schematic-hierarchy).
+Up to 256 named pins may use `input`, `output`,
 `bidirectional`, `tri_state` or `passive`. The result
 `{revision,schematicId,blockId}` identifies the new child sheet and its block in
 the parent. Both files share one revision and undo step.

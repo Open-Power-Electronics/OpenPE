@@ -25,7 +25,7 @@ const source = {
   file: 'LM5116_PSPICE_TRANS/LM5116_TRANS.LIB',
   modelSha256: '0ea5bbfb5414f17ae9bda56c55eb5eb7fa72c352471736c4f2cc84042439a229',
 };
-const directory = path.resolve('test-results/power-simulations/lm5116-buck/ti');
+const directory = path.resolve('test-results/power-simulations/synchronous-buck/ti');
 const cache = path.join(directory, source.archive + '.zip');
 const args = process.argv.slice(2);
 assert.ok(
@@ -43,9 +43,9 @@ if (args.length) {
   assert.ok(info.isFile() && info.size <= 128 * 1024);
   const vendor = decodeTiModel(await readFile(cache), source);
   const { readNativeProject } = createRequire(import.meta.url)('../electron/native-project.cjs');
-  const entry = path.resolve('examples/lm5116-buck/lm5116-buck.kicad_pro');
+  const entry = path.resolve('examples/synchronous-buck/synchronous-buck.kicad_pro');
   const project = projectFromNativeFiles(await readNativeProject(entry));
-  const model = lock.projects['lm5116-buck'];
+  const model = lock.projects['synchronous-buck'];
   const local = await readProjectModelFile(entry, model);
   assert.ok(local);
   const circuit = spiceCircuitForPages(projectSchematicPages(project));

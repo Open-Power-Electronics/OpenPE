@@ -8,7 +8,7 @@ var power_models_lock_default = {
       sha256: "65a1a7c660913611c30cf2e4c65d12563e04e21d38f1ee5c5742021635ca4063",
       file: "models/OpenPE_EMC.lib"
     },
-    "pfc-boost-stm32": {
+    "boost-pfc": {
       id: "openpe-pfc",
       sha256: "876206ea5993d24dc9843d0e430ed46c05aa2e046e7b4d2c8406cfadcab7730c",
       file: "models/OpenPE_PFC.lib"
@@ -33,17 +33,17 @@ var power_models_lock_default = {
       sha256: "85902e71e0039f904194b6d172e976a92705d1d9c8551397fecf93ea03f463b9",
       file: "models/OpenPE_LLC.lib"
     },
-    "lm5116-buck": {
+    "synchronous-buck": {
       id: "openpe-buck",
       sha256: "ce51e77cd3f8aebbbcc52e8fd4535050f08c40abfcc0dbb665a8bf35d9a0f5f0",
       file: "models/OpenPE_BUCK.lib"
     },
-    "adp1074-forward": {
+    "active-clamp-forward": {
       id: "openpe-acf",
       sha256: "5e3d145f7e627546e3c36d86fb46f045e627446b05a3bbe46967976527a76f88",
       file: "models/OpenPE_ACF.lib"
     },
-    "lt8710-sepic": {
+    "synchronous-sepic": {
       id: "openpe-sepic",
       sha256: "f9d502a3002c39ac41b43ead10dbbff509cf0ea41185ba3de576ad7890e565a8",
       file: "models/OpenPE_SEPIC.lib"

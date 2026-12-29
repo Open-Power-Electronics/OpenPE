@@ -8,6 +8,8 @@ Use the [catalog](README.md#catalog) to open and study a project. This guide cov
 
 The [Home manifest](../../resources/example-catalog/home-manifest.json) defines the display title, stable ID, directory, file stem and order. The `examples` and `references` lists match the File submenus. The separate `bench` flag selects projects with SPICE profiles. All eighteen projects have a profile.
 
+Name each featured project for its application or topology. Start the Home description with the controller model. Use the lowercase title with spaces replaced by hyphens for both the directory and file stem. For example, **Boost PFC** opens `examples/boost-pfc/boost-pfc.kicad_pro`. Keep the catalog ID stable across renames. The PFC and standalone converter generators use that ID for source inventories, licence directories and generated UUIDs. Use the published stem for model locks, sourcing and simulation profiles.
+
 Write one guide per Home project at `docs/examples/<file-stem>.md`. Use the manifest title for its heading and [catalog](README.md#catalog) link. Use the manifest's directory and file stem to link to the [original files](../../examples/). For example, the ID `emc-flyback-demo` identifies [EMC Flyback](emc-flyback.md), whose file stem is `emc-flyback`.
 
 Put shared workflows in the catalog, cross-project measurements in [SPICE testbenches](TESTBENCHES.md) and project-specific evidence in the individual guide. Keep the installation inputs, including testbench notes, parts lists and attribution, with the original project. The project converters write the design files separately from these guides.
@@ -31,7 +33,7 @@ list the native and supporting files separately. Format generation and
 `npm run check:architecture` verify every entry before writing Home data.
 A changed, missing or linked file fails the build. Unlisted files, including
 personal projects in the same root, are never build inputs. Only the library
-credit file `KICAD-LIBRARIES.txt` admits both LF and CRLF.
+credit file `LICENSES/KICAD-LIBRARIES.txt` admits both LF and CRLF.
 
 `scripts/build-home-previews.mjs` generates two ignored outputs. It verifies
 the length, checksum and SHA-256 digest of cached gzip streams before reuse.
@@ -62,7 +64,7 @@ The nine featured project folders sit directly under [examples/](../../examples/
 The nine controller circuits live in [examples/references/](../../examples/references/).
 The manifest's `directory` is relative to the single example root. Installers
 preserve these paths under `examples-native/`. Each project folder contains the
-project, root schematic, board and any child sheets or matching Assembly document.
+project, root schematic, board and any matching Assembly document. The featured multi-page projects keep child drawings under `sheets/`. The generator writes the same relative path to the parent sheet block and each linked PCB footprint.
 The converters publish these files through [native-files.ts](../../scripts/examples/shared/native-files.ts).
 
 `scripts/pack-examples.mjs` stages reviewed bytes under `examples-native/`.
@@ -87,7 +89,9 @@ owns pinned package/STEP delivery.
 
 Use the [featured folder layout](README.md#catalog-parts-and-project-guides) for the nine featured projects only. Keep child sheets, custom rules, source geometry and licence files specific to each design. The USB-C Buck-Boost and BLDC Inverter generators derive local symbols for new placements from the embedded KiCad definitions with the local package defaults. Existing placements retain their original library IDs.
 
-EMC Flyback retains its reviewed manufacturer and mounting records. For the other eight projects, [featured-guides.ts](../../scripts/examples/shared/featured-guides.ts) derives the model inventory and mounting notes from the board, local packages, Assembly and pinned model catalogs. Include library-only packages. Check the resulting `manifest.json` against the packaged `models/` directory. These records describe the distributed revision and grant no runtime access. Update the reviewed file list and installation digests with regenerated output.
+[Project guides](../../scripts/examples/power/project-guides.ts) combine simulation, part selection, model sources and mounting notes into one `docs/README.md` per featured project. Keep the machine-readable inventory in `docs/manifest.json` and the parts table in `docs/SOURCING.csv`. Inventory paths are relative to the project root. These records describe the distributed revision and grant no runtime access.
+
+[Model notes](../../scripts/examples/shared/featured-guides.ts) verify the original EMC Flyback manufacturer and mounting records before combining them. Its published inventory pins the combined guide and the Würth terms. For the other eight projects, derive the model inventory and mounting notes from the board, local packages, Assembly and pinned model catalogs. Include library-only packages. Check the inventory against the packaged `models/` directory. Update the reviewed file list and installation digests with regenerated output.
 
 ## Regeneration and resource preparation
 
@@ -139,7 +143,7 @@ digests and independent test expectations. Builds never approve new hashes.
 | Command or converter | Projects | Implementation and checks |
 | --- | --- | --- |
 | `npm run examples:emc-flyback` | EMC Flyback | [Conversion and verification](emc-flyback.md#conversion-and-verification) |
-| `npm run examples:pfc-boost-stm32` | Boost PFC | [Conversion and verification](pfc-boost-stm32.md#conversion-and-verification) |
+| `npm run examples:pfc-boost-stm32` | Boost PFC | [Conversion and verification](boost-pfc.md#conversion-and-verification) |
 | `npm run examples:power` | USB-C Buck-Boost, BLDC Inverter, Battery Balancer and LLC Converter | [Shared converter](#shared-converter) |
 | `npm run examples:converters` | Synchronous Buck, Active-Clamp Forward and Synchronous SEPIC | [Three standalone converters](#standalone-converters) |
 | [Reference converter](../../scripts/build-reference-examples.ts) in `npm run examples` | Nine controller references | [Reference circuit conversion](#reference-circuit-conversion) |
@@ -151,7 +155,9 @@ in the mounting instructions. The PFC converter copies [module geometry](../../s
 and [STEP styling](../../scripts/example-step-style.ts) verbatim into the native project's
 `sources/` directory.
 
-[Sheet layout](../../scripts/examples/power/sheet-layout.ts) aligns the headings and signal paths with the drawing bounds. The single-sheet converters keep the testbench on a common grid above the physical circuit. [Board routing](../../scripts/examples/shared/board-routes.ts) mitres individual bends between straight runs, corrects shared junctions on the native nanometre grid, routes the LLC bias link through the U1 and C4 gap and replaces the ADP1074 track arcs with tangent segments. Regenerate the copper fills after these changes and compare KiCad pin partitions before publishing. Retain the rounded board edges and mechanical cutouts.
+[Sheet layout](../../scripts/examples/power/sheet-layout.ts) places the first frame at (12.7, 12.7) mm with the two headings 6.35 mm above it. Move complete drawings in 1.27 mm steps to retain pin and port contacts. The [sheet guide](README.md#sheets-and-testbenches) describes the reading order.
+
+[Board routing](../../scripts/examples/shared/board-routes.ts) mitres individual bends between straight runs, corrects shared junctions on the native nanometre grid, routes the LLC bias link through the U1 and C4 gap and replaces the ADP1074 track arcs with tangent segments. Regenerate the copper fills after these changes and compare KiCad pin partitions before publishing. Retain the rounded board edges and mechanical cutouts.
 
 During preparation, [the wiring plans](../../scripts/examples/shared/wire-layouts.json)
 set shorter rows and columns for individual circuits in 1.27 mm grid steps.
@@ -316,7 +322,7 @@ written from those pinned bytes and are not downloaded again.
 
 ## Parts and attribution
 
-Each featured project includes the [parts and experiment guides](README.md#catalog-parts-and-project-guides), hardware notices, `LICENSE-OpenPE.txt` and `JLCEDA-NOTICE.txt`. These nine projects also include `LICENSE.txt`, `NOTICE.txt` and applicable library credits. Keep them with the hardware and its editable sources.
+Keep the [supporting files](README.md#catalog-parts-and-project-guides) with the hardware and editable sources. Each `LICENSES/` folder includes the hardware terms, `NOTICE.txt`, `LICENSE-OpenPE.txt`, `JLCEDA-NOTICE.txt` and applicable library credits. Keep a single copy of the hardware license in each project. Boost PFC and Battery Balancer retain the SPDX filename used by the source notices. The other seven use `LICENSE.txt`.
 
 The [shared selection table](../../resources/example-catalog/power-sourcing.json)
 is keyed by native project stem and order code. The generators apply the

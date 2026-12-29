@@ -23,6 +23,7 @@ import {
 import { modelCadFromProject } from '../../lib/assembly/cad/geometry';
 import { modelCadMachining, updateMachinedSolid } from '../../lib/assembly/cad/machining';
 import { nativeIdentity } from '../../lib/kicad/project-identity';
+import { hardwareLicense } from '../../scripts/examples/power/project-guides';
 import { powerEnclosure } from '../../scripts/examples/power/enclosures';
 import {
   profileGroups,
@@ -173,8 +174,11 @@ test('featured enclosures keep their finishes, license, clear covers and connect
   };
   for (const { id, title, directory } of homeExamples) {
     const folder = path.join('examples', directory);
-    const license = await readFile(path.join(folder, 'LICENSE.txt'), 'utf8');
-    const notice = await readFile(path.join(folder, 'NOTICE.txt'), 'utf8');
+    const license = await readFile(
+      path.join(folder, 'LICENSES', hardwareLicense(directory)),
+      'utf8',
+    );
+    const notice = await readFile(path.join(folder, 'LICENSES', 'NOTICE.txt'), 'utf8');
     assert.match(
       license,
       id === 'lt8710-sepic'
@@ -384,7 +388,7 @@ test('pinned source and license bytes, shared STEP assets and local model links 
     const upstream = await readPinned(manifest);
     const root = path.join('examples', manifest.id);
     assert.deepEqual(
-      await readFile(path.join(root, 'LICENSE.txt')),
+      await readFile(path.join(root, 'LICENSES', hardwareLicense(manifest.id))),
       upstream.get(manifest.license),
     );
     for (const [file, bytes] of upstream)
@@ -392,11 +396,13 @@ test('pinned source and license bytes, shared STEP assets and local model links 
         assert.deepEqual(await readFile(path.join(root, file)), bytes, file);
     for (const file of ['LICENSE.txt', 'NOTICE.txt'])
       assert.deepEqual(
-        await readFile(path.join(root, file)),
+        await readFile(
+          path.join(root, 'LICENSES', file === 'LICENSE.txt' ? hardwareLicense(manifest.id) : file),
+        ),
         await readFile(path.join('public/licenses', manifest.id, file)),
         file,
       );
-    const notice = await readFile(path.join(root, 'NOTICE.txt'), 'utf8');
+    const notice = await readFile(path.join(root, 'LICENSES', 'NOTICE.txt'), 'utf8');
     for (const word of [manifest.spdx, manifest.author, manifest.commit, manifest.source])
       assert.ok(notice.includes(word), manifest.id + ' ' + word);
     for (const [name, sha] of Object.entries(manifest.models))
@@ -471,7 +477,7 @@ for (const [id, { counts, pages, nets, gaps }] of Object.entries(expected)) {
         assert.equal(children(sheet, 'polyline').length, 0, file.name);
         for (const frame of frames)
           assert.equal(val(child(child(frame, 'stroke')!, 'type')), 'dash', file.name);
-        const bench = id === 'battery-balancer' ? 'testbench' : id;
+        const bench = id === 'battery-balancer' ? 'sheets/testbench' : id;
         if (file.name === bench + '.kicad_sch')
           assert.equal(
             children(sheet, 'text').filter((t) => val(t) === 'SIMULATION TESTBENCH (virtual)')
@@ -602,7 +608,7 @@ for (const [id, { counts, pages, nets, gaps }] of Object.entries(expected)) {
         assert.equal(design.rule_severities.hole_clearance, 'error');
         assert.equal(settings.erc.rule_severities.power_pin_not_driven, 'error');
         const rectifier = parseSExpr(
-          copy.files.find((f) => f.name === 'Synchronous Rectification.kicad_sch')!.source,
+          copy.files.find((f) => f.name === 'sheets/Synchronous Rectification.kicad_sch')!.source,
         );
         assert.equal(children(rectifier, 'image').length, 0);
         const notes = children(rectifier, 'text').map((t) => val(t));
@@ -615,7 +621,11 @@ for (const [id, { counts, pages, nets, gaps }] of Object.entries(expected)) {
           ['UPSTREAM-README.md', 'README.md'],
           ['UPSTREAM-TRANSFORMER.md', 'transformer/transformer_README.md'],
         ])
-          assert.deepEqual(await readFile(path.join('examples', id, name)), pins.get(source), name);
+          assert.deepEqual(
+            await readFile(path.join('examples', id, 'docs/upstream', name)),
+            pins.get(source),
+            name,
+          );
         assert.equal(
           copy.files.find((f) => f.name === 'Bench.kicad_dru')!.source,
           pins.get('kicad/DCDCv9-4.kicad_dru')!.toString(),
@@ -626,7 +636,7 @@ for (const [id, { counts, pages, nets, gaps }] of Object.entries(expected)) {
         const rules = bundle.files.find((f) => f.name === id + '.kicad_dru')!;
         assert.equal(copy.files.find((f) => f.name === 'Bench.kicad_dru')!.source, rules.source);
         const fuses = children(
-          parseSExpr(bundle.files.find((f) => f.name === 'cells.kicad_sch')!.source),
+          parseSExpr(bundle.files.find((f) => f.name === 'sheets/cells.kicad_sch')!.source),
           'symbol',
         ).filter((n) => val(child(n, 'lib_id')) === 'Device:Fuse');
         assert.equal(fuses.length, 51);

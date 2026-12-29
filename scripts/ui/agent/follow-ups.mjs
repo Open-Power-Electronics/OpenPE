@@ -275,11 +275,30 @@ try {
     .getByRole('listbox', { name: 'Choose model', exact: true })
     .getByRole('option', { name: 'GPT-6-Astra', exact: true })
     .click();
+  const checkComposerAction = async (label, capture) => {
+    assert.equal(await chat.locator('.composer-bottom .send-button').count(), 1);
+    const action = button(label);
+    assert.equal(await action.getAttribute('title'), label);
+    assert.equal(await action.innerText(), '');
+    assert.ok(await action.locator('svg').isVisible());
+    const { width, height } = await action.boundingBox();
+    assert.deepEqual([width, height], [32, 32]);
+    assert.equal(await action.evaluate((el) => getComputedStyle(el).borderRadius), '50%');
+    if (capture)
+      await chat.locator('.composer').screenshot({
+        path: `${uiOutput}/composer-${capture}.png`,
+        animations: 'disabled',
+      });
+  };
+  await checkComposerAction('Send message', 'send');
   await button('Send message').click();
   await assertInputFocus('Pointer Send returns focus to the composer for a follow-up.');
   await page.keyboard.type('Immediate next draft');
   assert.equal(await input.inputValue(), 'Immediate next draft');
+  await checkComposerAction('Queue message', 'queue');
+  assert.equal(await button('Stop generation').count(), 0);
   await input.fill('');
+  await checkComposerAction('Stop generation');
   await waitRequests(1);
   assert.equal(await page.evaluate(() => window.requests[0].body.model), 'fixture/gpt-6-astra');
   await button('Settings').focus();
@@ -297,18 +316,25 @@ try {
   const draft = Array.from({ length: 7 }, (_, index) => `Draft requirement ${index + 1}`).join(
     '\n',
   );
+  const scroll = chat.locator('.chat-scroll');
+  const waitForTranscriptEnd = () =>
+    page.waitForFunction(() => {
+      const element = [...document.querySelectorAll('.chat-scroll')].find(
+        (element) => element.clientHeight > 0,
+      );
+      return (
+        element.scrollHeight > element.clientHeight &&
+        element.scrollHeight - element.scrollTop - element.clientHeight < 2
+      );
+    });
+  // Verify that the streamed reply reached the bottom before resizing the composer.
+  await waitForTranscriptEnd();
   await input.fill(draft);
   assert.ok(
     (await input.boundingBox()).height > collapsedInputHeight + 40,
     'Multiline drafts should grow the composer instead of hiding lines.',
   );
-  const scroll = chat.locator('.chat-scroll');
-  await page.waitForFunction(() => {
-    const element = [...document.querySelectorAll('.chat-scroll')].find(
-      (element) => element.clientHeight > 0,
-    );
-    return element.scrollHeight - element.scrollTop - element.clientHeight < 2;
-  });
+  await waitForTranscriptEnd();
   const grownHeight = (await input.boundingBox()).height;
   assert.ok(grownHeight <= Math.min(220, 900 * 0.3) + 1);
   await input.fill('Describe the feedback loop and compensation. '.repeat(4));
@@ -412,6 +438,8 @@ try {
   assert.ok((await input.boundingBox()).height <= 301);
   assert.ok((await input.boundingBox()).height > 181);
   assert.equal(await collapseDraft.getAttribute('aria-expanded'), 'true');
+  await checkComposerAction('Queue message');
+  assert.equal(await button('Stop generation').count(), 0);
   await chat
     .locator('.composer')
     .screenshot({ path: `${uiOutput}/expanded-draft-328.png` });
@@ -790,7 +818,7 @@ try {
   await assertInputFocus('Pointer Stop returns focus even when the draft is empty.');
   await queue.getByText('Queue paused', { exact: true }).waitFor();
   await input.fill('Composing next draft');
-  assert.equal(await button('Queue message').innerText(), 'Queue');
+  await checkComposerAction('Queue message');
   assert.equal(await button('Stop generation').count(), 0);
   await input.dispatchEvent('compositionstart');
   await button('Resume queue').click();
@@ -812,6 +840,8 @@ try {
   assert.equal(await page.evaluate(() => window.savedSettings.followUpMode), 'steer');
   const steersBeforeComposition = await page.evaluate(() => window.steers.length);
   await input.fill('Steering composition');
+  await checkComposerAction('Steer current run', 'steer');
+  assert.equal(await button('Stop generation').count(), 0);
   await input.dispatchEvent('compositionstart');
   await input.dispatchEvent('keydown', { key: 'Enter', keyCode: 13, isComposing: false });
   await button('Steer current run').click();
@@ -1145,6 +1175,13 @@ try {
   await page.evaluate(() => window.ready(9));
   await picker.setInputFiles(photo);
   await pendingFiles.first().waitFor();
+  assert.equal(await input.inputValue(), '');
+  await checkComposerAction('Queue message');
+  await pendingFiles.getByRole('button', { name: 'Remove board.jpg' }).click();
+  await checkComposerAction('Stop generation');
+  await picker.setInputFiles(photo);
+  await pendingFiles.first().waitFor();
+  await checkComposerAction('Queue message');
   await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'));
   await chat.locator('.composer-stack').screenshot({ path: `${uiOutput}/queue.png` });
   assert.equal(
@@ -1152,6 +1189,7 @@ try {
     true,
   );
   await button('Queue message').click();
+  await checkComposerAction('Stop generation');
   assert.equal(await queue.getByRole('button', { name: 'Steer', exact: true }).isDisabled(), true);
   await queue.getByRole('button', { name: 'Preview queued message' }).click();
   await page

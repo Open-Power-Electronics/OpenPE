@@ -1,6 +1,6 @@
 # USB-C Buck-Boost
 
-[All examples](README.md#catalog) · [Project](../../examples/usb-c-buck-boost/usb-c-buck-boost.kicad_pro) · [Schematic](../../examples/usb-c-buck-boost/usb-c-buck-boost.kicad_sch) · [Layout](../../examples/usb-c-buck-boost/usb-c-buck-boost.kicad_pcb) · [Assembly](../../examples/usb-c-buck-boost/usb-c-buck-boost.FCStd) · [SPICE](../../examples/usb-c-buck-boost/SPICE.md) · [Parts](../../examples/usb-c-buck-boost/SOURCING.md)
+[All examples](README.md#catalog) · [Project](../../examples/usb-c-buck-boost/usb-c-buck-boost.kicad_pro) · [Schematic](../../examples/usb-c-buck-boost/usb-c-buck-boost.kicad_sch) · [Layout](../../examples/usb-c-buck-boost/usb-c-buck-boost.kicad_pcb) · [Assembly](../../examples/usb-c-buck-boost/usb-c-buck-boost.FCStd) · [SPICE](../../examples/usb-c-buck-boost/docs/README.md#transient-simulation) · [Parts](../../examples/usb-c-buck-boost/docs/README.md#component-selection)
 
 Trace the LM5176 supply from USB-C negotiation to the output switch. Compare the buck and boost operating cases on the same board.
 
@@ -10,7 +10,7 @@ The upstream author reports no fabrication or power-on tests. The project includ
 
 The overview links to six hardware sheets. Use **Visualization → Tags** to inspect the three editable component groups.
 
-Open [USB input](../../examples/usb-c-buck-boost/usb-input.kicad_sch) and [Power bridge](../../examples/usb-c-buck-boost/power-bridge.kicad_sch) from the overview.
+Open [USB input](../../examples/usb-c-buck-boost/sheets/usb-input.kicad_sch) and [Power bridge](../../examples/usb-c-buck-boost/sheets/power-bridge.kicad_sch) from the overview.
 
 Start at J1 and follow **PD input** through U1 (STUSB4500) and R4 to
 the gate of Q1. In **Four-switch bridge**, compare the input leg
@@ -30,11 +30,11 @@ J2 block. A 23 × 9 mm rear window clears the 6 mm overhang of U4.
 Separate openings expose J3, BOOT, RESET and the encoder. The dial and
 sleeve share the SW3 shaft axis, 7.5 mm right and 2.5 mm down from the
 footprint origin. The fitted encoder remains visible below the cover.
-The [modification notice](../../examples/usb-c-buck-boost/NOTICE.txt)
+The [modification notice](../../examples/usb-c-buck-boost/LICENSES/NOTICE.txt)
 identifies the original USB-C and encoder model sources.
 
 ## Source and verification
 
 The 100 × 80 mm board uses 4 copper layers with 120 footprints, 922 track segments and 208 vias. See the [conversion checks and DRC limits](MAINTENANCE.md#shared-converter-checks) and [enclosure comparison](README.md#enclosures).
 
-OpenPE adapts [PD Brick by enkhbold470](https://github.com/enkhbold470/kicad-projects/tree/ed46643a839d66541489124677bd557a8f830163/pd-brick) under [CERN-OHL-S-2.0](../../examples/usb-c-buck-boost/LICENSE.txt). Keep the license, credits, notices and corresponding source with the hardware.
+OpenPE adapts [PD Brick by enkhbold470](https://github.com/enkhbold470/kicad-projects/tree/ed46643a839d66541489124677bd557a8f830163/pd-brick) under [CERN-OHL-S-2.0](../../examples/usb-c-buck-boost/LICENSES/LICENSE.txt). Keep the license, credits, notices and corresponding source with the hardware.

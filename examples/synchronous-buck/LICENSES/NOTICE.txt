@@ -1,0 +1,8 @@
+Synchronous Buck | MIT
+https://github.com/harsh-hw-dev/120W-Synchronous-Buck-Converter-LM5116/tree/7868f5db7ecdb23f1316e8248935ba2096134b6f
+Design: KICAD FILES/120W_BUCK
+Original license and attribution in LICENSE.txt.
+OpenPE changes include KiCad conversion, local libraries, test fixtures, model bindings, assembly fit bodies and editable enclosures. See docs/README.md for parts and simulation details.
+On 2026-12-28 OpenPE contributors revised the schematic layout, board finish and enclosure.
+Retain the KiCad contributor credits, library exception and any individual GPL model headers. https://www.kicad.org/libraries/license/
+Illustrative only. No safety, regulatory, electrical or manufacturing qualification.

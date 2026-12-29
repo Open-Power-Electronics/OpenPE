@@ -25,7 +25,7 @@ and [display meshes](#assembly-lifetime-and-caches) remain separate.
 The example catalog appends pinned instance models to the existing model choices
 by footprint ID and exact portable path. A second model on an installed socket
 does not change the default geometry of newly placed sockets. The same catalog
-feeds offline preparation, preview meshes and Save as. [Boost PFC](../examples/pfc-boost-stm32.md)
+feeds offline preparation, preview meshes and Save as. [Boost PFC](../examples/boost-pfc.md)
 uses this for the fitted power packages, both sockets and a single plug-in board.
 `server/portable-example-assets.mjs` combines the installed EMC Flyback
 variants with the verified assets for Boost PFC and the [four projects that share a converter](../examples/MAINTENANCE.md#shared-converter). Shared paths

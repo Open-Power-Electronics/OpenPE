@@ -1,12 +1,15 @@
+import type { Project } from '../../../lib/project/model';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { writeExampleFile } from '../shared/native-files';
 import { publishPowerGuides } from '../power/project-guides';
 export async function publish(
   m: { id: string; repo: string; revision: string; license: string; source: string },
+  stem: string,
   title: string,
   pinned: Map<string, string>,
   extras: Map<string, string>,
+  project: Project,
   inventory: string,
 ) {
   const src = m.repo + '/tree/' + m.revision;
@@ -15,7 +18,7 @@ export async function publish(
     src,
     'Design: ' + m.source,
     'Original license and attribution in LICENSE.txt.',
-    'OpenPE changes include KiCad conversion, local libraries, test fixtures, model bindings, assembly fit bodies and editable enclosures. See SOURCING.md and SPICE.md.',
+    'OpenPE changes include KiCad conversion, local libraries, test fixtures, model bindings, assembly fit bodies and editable enclosures. See docs/README.md for parts and simulation details.',
     'On 2026-12-28 OpenPE contributors revised the schematic layout, board finish and enclosure.',
     ...(m.id === 'adp1074-forward'
       ? [
@@ -29,7 +32,7 @@ export async function publish(
   const items = new Map<string, string | Buffer>(extras);
   items.set('NOTICE.txt', notice);
   items.set('LICENSE.txt', pinned.get(m.license === '0BSD' ? 'LICENSE-0BSD.txt' : 'LICENSE')!);
-  await publishPowerGuides(m.id, inventory);
+  await publishPowerGuides(project, stem, inventory);
   for (const [name, file] of Object.entries({
     'KICAD-LIBRARIES.txt': 'public/licenses/kicad-libraries.txt',
     'KICAD-CREDITS.txt': 'resources/example-catalog/footprints/CREDITS.md',
@@ -41,7 +44,10 @@ export async function publish(
       'examples',
       ...(['LICENSE.txt', 'NOTICE.txt'].includes(file) ? ['public/licenses'] : []),
     ]) {
-      const dest = path.join(base, m.id, file);
+      const dest =
+        base === 'examples'
+          ? path.join(base, stem, file.endsWith('.txt') ? 'LICENSES' : '', file)
+          : path.join(base, m.id, file);
       await mkdir(path.dirname(dest), { recursive: true });
       await writeExampleFile(dest, content);
     }

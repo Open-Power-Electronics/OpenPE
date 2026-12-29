@@ -16,7 +16,12 @@ const referencePrefix = 'references/';
 if (
   entries.size !== standardExamples.length ||
   entries.size !== Object.keys(pins).length ||
-  manifest.examples.some(({ directory }) => !slug.test(directory) || directory === 'references') ||
+  manifest.examples.some(
+    ({ directory, file, title }) =>
+      directory !== file ||
+      file !== title.toLowerCase().replaceAll(' ', '-') ||
+      directory === 'references',
+  ) ||
   manifest.references.some(
     ({ directory }) =>
       !directory.startsWith(referencePrefix) || !slug.test(directory.slice(referencePrefix.length)),
@@ -54,7 +59,7 @@ function reviewedBytes(root, name, expected) {
     throw new Error('Expected a bounded regular example file: ' + target);
   const bytes = readFileSync(target);
   if (sha256(bytes) === expected) return bytes;
-  if (name === 'KICAD-LIBRARIES.txt') {
+  if (name === 'LICENSES/KICAD-LIBRARIES.txt') {
     const lf = Buffer.from(bytes.toString('utf8').replaceAll('\r\n', '\n'));
     if (
       sha256(lf) === expected &&

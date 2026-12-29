@@ -5,16 +5,13 @@
 *.FCStd binary
 # Pinned upstream assets must retain their original bytes for SHA-256 verification.
 resources/example-catalog/sources/** -text
-examples/llc-converter/UPSTREAM-* -text
+examples/llc-converter/docs/upstream/** -text
 examples/llc-converter/transformer/** -text
-examples/llc-converter/LICENSE.txt -text
+examples/llc-converter/LICENSES/LICENSE.txt -text
 examples/llc-converter/llc-converter.kicad_dru -text
 public/licenses/llc-converter/LICENSE.txt -text
 resources/third-party-source/newstroke-10.0.0/** -text
-examples/emc-flyback/manifest.json -text
-examples/emc-flyback/MODEL-SOURCES.md -text
-examples/emc-flyback/MOUNTING-HARDWARE.md -text
-examples/emc-flyback/WURTH-KICAD-LICENSE.txt -text
+examples/emc-flyback/LICENSES/WURTH-KICAD-LICENSE.txt -text
 resources/example-catalog/simulation/benches/*.lib text eol=lf
 examples/*/models/OpenPE_*.lib -text
 resources/example-catalog/footprints/emc-flyback/** -text

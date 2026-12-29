@@ -1,3 +1,5 @@
+import assert from 'node:assert/strict';
+import { hardwareLicense } from './project-guides';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { manifests } from './models';
@@ -34,10 +36,10 @@ const changes: Record<string, string[]> = {
     'The transformer/ directory contains unmodified bobbin and isolator STEP and',
     'STL files from the same commit under CERN-OHL-W-2.0. OpenPE contributors',
     'added the T1 winding sheet and inspection record on 2026-12-23. Keep the',
-    'source notice and license with these files. See T1-WINDING.md for details.',
+    'source notice and license with these files. See docs/T1-WINDING.md for details.',
     'DNP sites, solder bridges, net ties, test pads and markings have no body.',
     'The rear J6 and J7 options share the J1 input. J4 is upstream of the J5 fuse.',
-    'HIGH VOLTAGE. For unpowered inspection only. See UPSTREAM-BUILD-NOTES.md,',
+    'HIGH VOLTAGE. For unpowered inspection only. See docs/upstream/UPSTREAM-BUILD-NOTES.md,',
     'including the resonant capacitor failure report. No isolation, current rating,',
     'clearance, cooling, fit, power or safety claims have been verified by OpenPE.',
   ],
@@ -101,7 +103,7 @@ export async function publishNotices(
     'component groups and an editable enclosure with printed terminal labels.',
     'On 2026-12-23 OpenPE contributors grouped the circuits by function and',
     'added a transient testbench, matched ordering information and native',
-    'SPICE bindings. See SOURCING.md and SPICE.md for the operating assumptions.',
+    'SPICE bindings. See docs/README.md for the operating assumptions.',
     'The OpenPE-authored standalone SPICE library uses Apache-2.0. See',
     'LICENSE-OpenPE.txt and retain the separate JLCEDA-NOTICE.txt attribution.',
     'On 2026-12-24 OpenPE contributors removed all print from the transparent cover.',
@@ -109,7 +111,7 @@ export async function publishNotices(
     'On 2026-12-28 OpenPE contributors organized the schematic sheets, aligned the copper routes to 45-degree increments, refilled zones and revised the enclosure and mask finish.',
     '',
     'The modified hardware and enclosure are distributed under ' + spdx + '.',
-    'See LICENSE.txt. This directory contains the editable KiCad design and the',
+    'See ' + hardwareLicense(id) + '. The project includes the editable KiCad design and the',
     'OpenPE Assembly document (.FCStd). Preserve the author and license notices,',
     'identify further changes and provide corresponding source as required.',
     ...(spdx === 'CERN-OHL-S-2.0' || spdx === 'CERN-OHL-W-2.0'
@@ -156,17 +158,20 @@ export async function publishNotices(
     await readFile('resources/example-catalog/footprints/CREDITS.md'),
   );
   if (id === 'llc-converter') {
-    assets.set('UPSTREAM-BUILD-NOTES.md', pinned.get('v9-4_build_notes.md')!);
-    assets.set('UPSTREAM-README.md', pinned.get('README.md')!);
-    assets.set('UPSTREAM-TRANSFORMER.md', pinned.get('transformer/transformer_README.md')!);
-    assets.set('UPSTREAM-BOM.csv', pinned.get('kicad/production/PCBA/full_bom.csv')!);
+    assets.set('docs/upstream/UPSTREAM-BUILD-NOTES.md', pinned.get('v9-4_build_notes.md')!);
+    assets.set('docs/upstream/UPSTREAM-README.md', pinned.get('README.md')!);
+    assets.set(
+      'docs/upstream/UPSTREAM-TRANSFORMER.md',
+      pinned.get('transformer/transformer_README.md')!,
+    );
+    assets.set('docs/upstream/UPSTREAM-BOM.csv', pinned.get('kicad/production/PCBA/full_bom.csv')!);
     for (const piece of ['prim', 'sek', 'transformer_isolator'])
       for (const type of ['step', 'stl']) {
         const file = 'transformer/ETD39_' + piece + '.' + type;
         assets.set(file, pinned.get(file)!);
       }
     for (const file of ['T1-WINDING.md', 'T1-INSPECTION.csv'])
-      assets.set(file, await readFile('resources/example-catalog/' + file));
+      assets.set('docs/' + file, await readFile('resources/example-catalog/' + file));
   }
   if (id === 'battery-balancer') {
     assets.set('UPSTREAM-NOTICE.md', pinned.get('NOTICE.md')!);
@@ -174,9 +179,14 @@ export async function publishNotices(
     for (const [name, bytes] of pinned) if (name.startsWith('LICENSES/')) assets.set(name, bytes);
   }
   for (const [file, bytes] of assets) {
-    const target = path.join('examples', id, file);
-    await mkdir(path.dirname(target), { recursive: true });
-    await writeExampleFile(target, bytes);
+    // The upstream balancer already includes its hardware license under its SPDX name.
+    if (id === 'battery-balancer' && file === 'LICENSE.txt') {
+      assert.deepEqual(bytes, assets.get('LICENSES/' + hardwareLicense(id)));
+    } else {
+      const target = path.join('examples', id, file.includes('/') ? file : 'LICENSES/' + file);
+      await mkdir(path.dirname(target), { recursive: true });
+      await writeExampleFile(target, bytes);
+    }
     if (['LICENSE.txt', 'NOTICE.txt', 'UPSTREAM-NOTICE.md', 'LIBRARY-NOTICE.md'].includes(file)) {
       const licenseFile = path.join('public/licenses', id, file);
       await mkdir(path.dirname(licenseFile), { recursive: true });

@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import manufacturer from '../../../resources/example-catalog/footprints/emc-flyback/manifest.json';
 import { modelCadBoardBounds, modelCadFromProject } from '../../../lib/assembly/cad/geometry';
 import { children, parseSExpr, val } from '../../../lib/kicad/sexpr';
 import type { Project } from '../../../lib/project/model';
@@ -17,7 +20,7 @@ function stepSource(file: string) {
   return file.replace('footprints/models/', 'sources/').replace(/\.step$/, '.geo');
 }
 
-function mountingGuide(project: Project, title: string, stem: string, refs: Map<string, string>) {
+function mountingGuide(project: Project, stem: string, refs: Map<string, string>) {
   const pcb = project.pcb!;
   const { minX, minY, maxX, maxY } = modelCadBoardBounds(pcb);
   const bodies = modelCadFromProject(project)!.objects;
@@ -50,9 +53,7 @@ function mountingGuide(project: Project, title: string, stem: string, refs: Map<
   assert.ok(sites.length, stem);
   const size = ({ size: { x, y, z } }: typeof tray) => [x, y, z].map(mm).join(' × ');
   return [
-    '# ' + title + ' mounting hardware',
-    '',
-    `Open [${stem}.kicad_pro](${stem}.kicad_pro) and select **Assembly** to inspect the supports, tray and cover in [${stem}.FCStd](${stem}.FCStd).`,
+    `Open [${stem}.kicad_pro](../${stem}.kicad_pro) and select **Assembly** to inspect the supports, tray and cover in [${stem}.FCStd](../${stem}.FCStd).`,
     `The PCB outline spans ${mm(maxX - minX)} × ${mm(maxY - minY)} mm. Board thickness is ${mm(pcb.thickness)} mm.`,
     '',
     `The ${tray.name.toLowerCase()} spans ${size(tray)} mm and the ${cover.name.toLowerCase()} spans ${size(cover)} mm (X × Y × Z).`,
@@ -75,7 +76,8 @@ function mountingGuide(project: Project, title: string, stem: string, refs: Map<
 
 // Use the native design and reviewed model catalog only. Local models/ may
 // also contain unrelated files or results from earlier work.
-export function featuredGuides(project: Project, stem: string, title: string) {
+export async function featuredModelNotes(project: Project, stem: string) {
+  if (stem === 'emc-flyback') return flybackNotes();
   const files = project.nativeFiles!.files;
   const board = parseSExpr(files.find((f) => f.name === stem + '.kicad_pcb')!.source);
   const refs = new Map(children(board, 'footprint').map((fp) => [uuid(fp), ref(fp)]));
@@ -117,28 +119,26 @@ export function featuredGuides(project: Project, stem: string, title: string) {
     spice,
   };
   const sources = [
-    '# ' + title + ' model sources',
-    '',
     'Keep `models/` beside `' +
       stem +
       '.kicad_pro`. The board and local footprints use `${KIPRJMOD}/models/` paths.',
     'The [manifest](manifest.json) lists SHA-256 digests for the supplied STEP files and SPICE library.',
     '',
-    '## Electrical model',
+    '### Electrical model',
     '',
-    'See [SPICE.md](SPICE.md) for the scope of `' +
+    'See [Transient simulation](#transient-simulation) for the scope of `' +
       spice.file +
       '` and [SOURCING.csv](SOURCING.csv) for the fitted parts.',
     '',
-    '## Package geometry',
+    '### Package geometry',
     '',
-    'KiCad paths identify the original package library. Preserve STEP headers, [library terms](KICAD-LIBRARIES.txt), [credits](KICAD-CREDITS.txt) and [project notices](NOTICE.txt).',
+    'KiCad paths identify the original package library. Preserve STEP headers, [library terms](../LICENSES/KICAD-LIBRARIES.txt), [credits](../LICENSES/KICAD-CREDITS.txt) and [project notices](../LICENSES/NOTICE.txt).',
     ...(steps.some((m) => m.source.startsWith('sources/'))
       ? [
           'Files under `sources/` describe local fit models. Check critical dimensions against the component drawing.',
         ]
       : []),
-    'See [mounting hardware](MOUNTING-HARDWARE.md) for the editable enclosure and board supports.',
+    'See [mounting hardware](#mounting-hardware) for the editable enclosure and board supports.',
     '',
     '| STEP file in `models/` | PCB references | Source |',
     '| --- | --- | --- |',
@@ -148,9 +148,35 @@ export function featuredGuides(project: Project, stem: string, title: string) {
     ),
     '',
   ].join('\n');
-  return new Map([
-    ['manifest.json', JSON.stringify(manifest, null, 2) + '\n'],
-    ['MODEL-SOURCES.md', sources],
-    ['MOUNTING-HARDWARE.md', mountingGuide(project, title, stem, refs)],
-  ]);
+  return { sources, mounting: mountingGuide(project, stem, refs), manifest: () => manifest };
+}
+
+const sha256 = (b: string | Buffer) => createHash('sha256').update(b).digest('hex');
+
+// Keep the manufacturer's reviewed inputs immutable. The installed inventory
+// records the combined guide and the original terms at their published paths.
+async function flybackNotes() {
+  const notes = new Map<string, string>();
+  for (const { file, sha256: expected } of manufacturer.licenses) {
+    const bytes = await readFile('resources/example-catalog/footprints/emc-flyback/' + file);
+    assert.equal(sha256(bytes), expected, file);
+    notes.set(file, bytes.toString('utf8'));
+  }
+  const body = (file: string) => notes.get(file)!.replace(/^# .*\n\n/, '');
+  const license = 'WURTH-KICAD-LICENSE.txt';
+  const file = 'LICENSES/' + license;
+  return {
+    sources: body('MODEL-SOURCES.md').replace('](' + license + ')', '](../' + file + ')'),
+    mounting: body('MOUNTING-HARDWARE.md'),
+    manifest: (guide: string) => ({
+      ...manufacturer,
+      models: Object.fromEntries(
+        Object.entries(manufacturer.models).map(([id, model]) => [id, { ...model, license: file }]),
+      ),
+      licenses: [
+        { file: 'docs/README.md', sha256: sha256(guide) },
+        { file, sha256: sha256(notes.get(license)!) },
+      ],
+    }),
+  };
 }

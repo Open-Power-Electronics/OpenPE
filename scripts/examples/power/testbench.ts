@@ -11,6 +11,7 @@ import { nativeIdentity } from '../../../lib/kicad/project-identity';
 import { field, uuid } from '../shared/kicad';
 import {
   coord,
+  featuredId,
   section,
   identity,
   mm,
@@ -24,7 +25,7 @@ import {
   type Page,
 } from './drawings';
 
-const pfc = 'pfc-boost-stm32',
+const pfc = 'boost-pfc',
   battery = 'battery-balancer';
 type PartSpec = [reference: string, value: string];
 type Branch = { positive: string; negative: string; label: string; parts: PartSpec[] };
@@ -40,7 +41,7 @@ const step = (td: string, y2: string, tw: string) =>
   'y1=0 y2=' + y2 + ' td=' + td + ' tr=5u tf=5u tw=' + tw + ' per=25m';
 
 const benches: Record<string, Bench> = {
-  'lm5116-buck': {
+  'synchronous-buck': {
     input: '24 V DC   /   12 V output   /   Reduced load for the input fuse',
     branches: [
       arm('Input at J1', 'SUPPLY', 'GND', ['V1', 'dc=24'], ['R901', '0.06']),
@@ -48,7 +49,7 @@ const benches: Record<string, Bench> = {
       arm('Load step', 'LOAD', 'GND', ['I1', step('2m', '0.2', '500u')]),
     ],
   },
-  'adp1074-forward': {
+  'active-clamp-forward': {
     input: '48 V DC   /   Floating secondary   /   Synchronous rectification',
     branches: [
       arm('Input at J1', 'SUPPLY', 'GND', ['V1', 'dc=48'], ['R901', '0.08']),
@@ -56,7 +57,7 @@ const benches: Record<string, Bench> = {
       arm('Load step', 'LOAD', 'GNDA', ['I1', step('2m', '0.5', '500u')]),
     ],
   },
-  'lt8710-sepic': {
+  'synchronous-sepic': {
     input: '9 V DC   /   Coupled windings   /   Adjustable output',
     branches: [
       arm('Input at J1', 'SUPPLY', 'GND', ['V1', 'dc=9'], ['R901', '0.04']),
@@ -117,7 +118,7 @@ const benches: Record<string, Bench> = {
   },
   'llc-converter': {
     input:
-      'HIGH VOLTAGE   /   Unpowered study only   /   See resonant capacitor warning in UPSTREAM-BUILD-NOTES.md   /   500 V DC to 24 V   /   4.8 Ω',
+      'HIGH VOLTAGE   /   Unpowered study only   /   Capacitor warning in docs/upstream/UPSTREAM-BUILD-NOTES.md   /   500 V DC to 24 V   /   4.8 Ω',
     branches: [
       arm('HV input at J1', '+HV_in', '-HV_in', ['V1', 'dc=500'], ['R901', '0.3']),
       arm('Load at J5', 'LOAD_24V', 'GND', ['R902', '4.8']),
@@ -136,7 +137,8 @@ function fixture(
 ) {
   const spec = benches[stem];
   const circuit = emptyCircuit();
-  const stable = (id: string) => nativeIdentity(stem + ':bench:' + id);
+  const projectId = featuredId(stem);
+  const stable = (id: string) => nativeIdentity(projectId + ':bench:' + id);
   circuit.id = uuid(bench);
   const count = spec.branches.length === 16 ? 4 : spec.branches.length;
   const pitch = stem === battery ? 43.18 : stem === 'bldc-inverter' ? 63.5 : 50.8;
@@ -301,7 +303,7 @@ export function inlineBench(
   right: number,
   bottom: number,
 ) {
-  const key = stem + ':transient';
+  const key = featuredId(stem) + ':transient';
   const spec = benches[stem];
   const space = 1.27 * Math.floor((right - left - 6) / spec.branches.length);
   root.push(

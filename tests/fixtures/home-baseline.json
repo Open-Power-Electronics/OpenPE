@@ -1,7 +1,7 @@
 {
   "emc-flyback-demo": {
     "files": 30,
-    "contents": "8b835cb3c9c4ec39f3f826677d74e3bb06aeb7a47f6ae019369cb5c1ca569b16",
+    "contents": "f57bb080ef54ee946e3e250eee5b4eed1e5aae8446a132ac8754038123a5ab2b",
     "models": [
       "models/OpenPE_EMC.lib"
     ],
@@ -12,27 +12,27 @@
   },
   "pfc-boost-stm32": {
     "files": 11,
-    "contents": "a909b5cdaec586e31fb0453b76f665dc03cfae88c2084e1c6899b48e7b55edec",
+    "contents": "3d06237d7d882d3a5baf93109be85dfc62d310b75c1a87b6e56340e83922058d",
     "models": [
       "models/OpenPE_PFC.lib"
     ],
-    "netlist": "5a6a5b42d77959bb557d20195740cd7ca197e2802b28e6da15f12fd0a18292a2",
+    "netlist": "53727986caecde674c0d2656f827736e3d27fd672a75026590fc125f069b5ea8",
     "spice": "9a570b0b4c3d98762f646c08c9e54a93007daef1affbc99661e743bb48aba02c",
     "settings": "f9e873752a6efb0fc1a3f4355b3ab94683873ee7d8959792a38d2f0795329bc8"
   },
   "usb-c-buck-boost": {
     "files": 16,
-    "contents": "170bcfbe55ea740c8a03796de3f3697d67d9572b3dede6f67bc4cefad6929a04",
+    "contents": "ca2933ac973e34ecd574dfc9a2c946fcb821bc9ed799ea4f167402759790891e",
     "models": [
       "models/OpenPE_USB.lib"
     ],
-    "netlist": "0501b5261d65971aed44c1eb3375852d89b3293bb6d76f18e97f677f587ddf3b",
+    "netlist": "2ae2a2417cdf94784744c1dbff7eb81cf5520b3deaf721678a152c7df794ce92",
     "spice": "57713b52f8af03b48cd2d8b293ea416f418472a007b36f71f46f06e8927d9c50",
     "settings": "61b3281df46ca55d7866ea05da146b6b40790bbdf7012ce5404af667e92251ff"
   },
   "bldc-inverter": {
     "files": 10,
-    "contents": "e3ae0b6f0d53a3b8c96ca24d75510d0991b5aa028d659bbc79561fc5ffe15fd0",
+    "contents": "e8e12deaba6ea23b7056db95df2c4d7c203ec1e821970295e335f80423301d46",
     "models": [
       "models/OpenPE_BLDC.lib"
     ],
@@ -42,51 +42,51 @@
   },
   "battery-balancer": {
     "files": 31,
-    "contents": "6ca7cdf3d174c6661ddcd972ce6c15c4b7606f66b4fd2f0b91f9c0839bbff2d3",
+    "contents": "ab450fce73bc6b0f69b54bab429e41255847554400d2071649280ef31b1c34dc",
     "models": [
       "models/OpenPE_BMS.lib"
     ],
-    "netlist": "b64c2fcb82970a334d6faf70deeffd8550cea3c5b47b1ebd4b18e532617b5bf4",
+    "netlist": "a0c8c3340e28e5424ddad481460488560d11bcf0cc5a302a2dae208107e5abb8",
     "spice": "98e397710a387eaefd0f2a142451d6f030b19a9e61fbf15297c5efdf8ca210e0",
     "settings": "e3f0dcb47fa6a2ac42f08898bcf0241d22f14497e922f642c1e73aeafaa577d4"
   },
   "llc-converter": {
     "files": 116,
-    "contents": "1f137d6f5878e82eceed986f92dc63df0906b9f4f7c276663f7565264a091285",
+    "contents": "add42ae02551f0cfde1c72f9e0687aa09cea8fa808702dea749f434329dc0cee",
     "models": [
       "models/OpenPE_LLC.lib"
     ],
-    "netlist": "af41b31b3a1fb7d2651fcde011000e6cfb101b4d2f95036c10c782340f22e2aa",
+    "netlist": "5e8c370d4720828604dcde6009651da2121fab50d0a9ea5459202c2b72778481",
     "spice": "f3c90943ae664ba102b4f31da77530f42e67cc59e51262278950bebea915533d",
     "settings": "ff0fe9aeb175d38b84dd237008a107011a5715a3bc0c9be0afc517eacfebce17"
   },
   "lm5116-buck": {
     "files": 23,
-    "contents": "6b495cde574cd584b5510b812478f26879809a81c6d428bd27874581f8b8d3a1",
+    "contents": "b0106e9e9f6c5c09948824adf70fc058e2a550bcd2af449c298e8dab4f7bc7de",
     "models": [
       "models/OpenPE_BUCK.lib"
     ],
-    "netlist": "0887f682041bb28f9100b0444be669feeead4633ace22178f894f7343f841549",
+    "netlist": "bbfe519a73bd0cf0874cb5a7068c5982762d7ffe5c62c7ec5107c302e4f35df0",
     "spice": "14618393e005613a8ca8cbf7ef50c20168564af85bffc2e74bf535607e99dbc1",
     "settings": "c8b440b1f449223a3156790a9d2f314757049a19703c9a55f985cee77961934b"
   },
   "adp1074-forward": {
     "files": 27,
-    "contents": "38d724c1e893b544692c8305a6df5cfabbe9e415edb4773428d92d301b1ba1c3",
+    "contents": "7065e1e3c72c27396196c0f168d522698cb81313004e31b10be0ac5365e15166",
     "models": [
       "models/OpenPE_ACF.lib"
     ],
-    "netlist": "6e9c212e0b358aa6e8b551e9e3172ebc50e22b5e1622619d6dc2e888ae212ca7",
+    "netlist": "7ce67a635e4a042f7b15e44dbe8c5ffd4676564fc857edd50a7418e0b4aca1aa",
     "spice": "aa5e3a04fa7b6ecae10ed27733bb44251b3b33f91df88f9d099d4480f10bfc66",
     "settings": "b9b3358f3ae1bcf104849977b445dcd82a4f7b1f8d61aa219245ddb7dd9adceb"
   },
   "lt8710-sepic": {
     "files": 29,
-    "contents": "31e947537b167c462aea1f1a1c0822f8f648a33096971ca9ef3223d150dbda53",
+    "contents": "616c84dd181ad0282a7aa052e5ac4fb030bff7e6a3bc3e5c1e57055492c5f18f",
     "models": [
       "models/OpenPE_SEPIC.lib"
     ],
-    "netlist": "c2691c89feef67772d36d94014263df6b3d0d4c13596f244bf0034641fe115bd",
+    "netlist": "a12e5c2d85ad71aa78e7b53c28179bf78dc9b1ee3184a3e7116f990640de8b42",
     "spice": "bf43f0162c34b5ef421478e545976148c8f186fcc10f67ff3801061dc75377ac",
     "settings": "c4a9e58d7720f364da854a4373dc828909b9fd4fc939d51acdfafbc9778f8a1b"
   },

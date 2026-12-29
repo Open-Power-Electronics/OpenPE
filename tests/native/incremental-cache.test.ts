@@ -309,7 +309,7 @@ test('ordered native merges retain metadata across mixed cached records and reor
 
 for (const [id, file, childName] of [
   ['emc-flyback-demo', 'emc-flyback', null],
-  ['usb-c-buck-boost', 'usb-c-buck-boost', 'usb-input.kicad_sch'],
+  ['usb-c-buck-boost', 'usb-c-buck-boost', 'sheets/usb-input.kicad_sch'],
 ] as const) {
   test(
     file +

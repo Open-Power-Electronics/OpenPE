@@ -52,29 +52,34 @@ test('the offline catalog contains exactly the ordered identities, independent o
 
 test('the EMC model notice resolves to the pinned attribution, terms and hashes in the project', async () => {
   const stem = 'emc-flyback';
-  const published = await text(stem, 'manifest.json');
-  assert.equal(
-    published,
+  const published = JSON.parse(await text(stem, 'docs/manifest.json'));
+  const original = JSON.parse(
     await readFile('resources/example-catalog/footprints/emc-flyback/manifest.json', 'utf8'),
   );
-  const { licenses } = JSON.parse(published);
+  assert.deepEqual(published.mountingModel, original.mountingModel);
+  assert.deepEqual(published.analyticalModels, original.analyticalModels);
+  const model = 'emc-flyback-demo/WE-CMB_744822222.step';
+  assert.deepEqual(published.models[model], {
+    ...original.models[model],
+    license: 'LICENSES/WURTH-KICAD-LICENSE.txt',
+  });
+  const { licenses } = published;
   assert.deepEqual(licenses.map(({ file }: { file: string }) => file).sort(), [
-    'MODEL-SOURCES.md',
-    'MOUNTING-HARDWARE.md',
-    'WURTH-KICAD-LICENSE.txt',
+    'LICENSES/WURTH-KICAD-LICENSE.txt',
+    'docs/README.md',
   ]);
   for (const { file, sha256 } of licenses) {
     const bytes = await readFile(path.join('examples', stem, file));
     assert.equal(createHash('sha256').update(bytes).digest('hex'), sha256);
   }
-  assert.match(await text(stem, 'NOTICE.txt'), /WURTH-KICAD-LICENSE\.txt/);
+  assert.match(await text(stem, 'LICENSES/NOTICE.txt'), /WURTH-KICAD-LICENSE\.txt/);
 });
 
 for (const { file: stem, title } of homeExamples) {
   test(
     stem + ' native order codes match the checked inventory across all units and placed packages',
     async () => {
-      const rows = inventory(await text(stem, 'SOURCING.csv'));
+      const rows = inventory(await text(stem, 'docs/SOURCING.csv'));
       const placements = children(await read(stem, stem + '.kicad_pcb'), 'footprint').filter(
         (n) => !child(n, 'attr')?.includes('board_only'),
       );
@@ -128,19 +133,21 @@ for (const { file: stem, title } of homeExamples) {
               assert.equal(val(child(symbol, 'exclude_from_sim')), 'no');
             } else if (record.Assembly === 'Mounting hole') assert.match(name, /^M?H[1-4]$/);
             else if (record.Assembly === 'Test pad') {
-              assert.equal(stem, 'lt8710-sepic');
+              assert.equal(stem, 'synchronous-sepic');
               assert.match(name, /^TP/);
               assert.equal(val(child(symbol, 'in_bom')), 'no');
             } else if (record.Assembly === 'Unspecified DNP') {
-              assert.equal(stem, 'pfc-boost-stm32');
+              assert.equal(stem, 'boost-pfc');
               assert.equal(val(child(symbol, 'dnp')), 'yes');
               assert.equal(record.Value, 'DNP');
             } else {
-              if (['lm5116-buck', 'adp1074-forward', 'lt8710-sepic'].includes(stem)) {
+              if (
+                ['synchronous-buck', 'active-clamp-forward', 'synchronous-sepic'].includes(stem)
+              ) {
                 assert.ok(fp, name);
                 assert.equal(
                   record.Assembly,
-                  stem === 'lm5116-buck' && name === 'C5'
+                  stem === 'synchronous-buck' && name === 'C5'
                     ? 'OpenPE revision'
                     : val(child(symbol, 'dnp')) === 'yes'
                       ? 'Not populated'
@@ -158,20 +165,31 @@ for (const { file: stem, title } of homeExamples) {
       }
       assert.deepEqual(seen, new Set(rows.keys()));
       for (const key of [...codes.keys(), ...installed.keys()]) assert.ok(seen.has(key), key);
-      assert.ok((await text(stem, 'SPICE.md')).includes(title));
-      assert.ok((await text(stem, 'SOURCING.md')).includes(catalog.checked));
+      const guide = await text(stem, 'docs/README.md');
+      assert.ok(guide.startsWith('# ' + title + '\n'));
+      assert.ok(guide.includes(catalog.checked));
+      for (const heading of [
+        'Transient simulation',
+        'Component selection',
+        'Model sources',
+        'Mounting hardware',
+      ])
+        assert.ok(guide.includes('\n## ' + heading + '\n'), stem + ' ' + heading);
       assert.equal(
-        await text(stem, 'JLCEDA-NOTICE.txt'),
+        await text(stem, 'LICENSES/JLCEDA-NOTICE.txt'),
         await readFile('public/licenses/jlceda-attribution.txt', 'utf8'),
       );
-      assert.equal(await text(stem, 'LICENSE-OpenPE.txt'), await readFile('LICENSE', 'utf8'));
-      assert.match(await text(stem, 'NOTICE.txt'), /SOURCING\.md/);
+      assert.equal(
+        await text(stem, 'LICENSES/LICENSE-OpenPE.txt'),
+        await readFile('LICENSE', 'utf8'),
+      );
+      assert.match(await text(stem, 'LICENSES/NOTICE.txt'), /docs\/README\.md/);
     },
   );
 }
 
 test('the external PFC module maps 40 inverted contacts to the two carrier sockets exactly once', async () => {
-  const stem = 'pfc-boost-stm32';
+  const stem = 'boost-pfc';
   const sheet = await read(stem, stem + '.kicad_sch');
   const symbols = children(sheet, 'symbol');
   const controller = symbols.find((n) => ref(n) === 'A1')!;
@@ -194,7 +212,7 @@ test('the external PFC module maps 40 inverted contacts to the two carrier socke
   assert.equal(props(alternate, 'LCSC Part #'), 'C6186');
   assert.equal(val(child(alternate, 'dnp')), 'yes');
   assert.equal(val(child(alternate, 'exclude_from_sim')), 'yes');
-  const table = await text(stem, 'A1-PINOUT.csv');
+  const table = await text(stem, 'docs/A1-PINOUT.csv');
   assert.equal(table, controllerPinout(pcb).toString());
   const contacts = table
     .trimEnd()
@@ -214,9 +232,9 @@ test('the external PFC module maps 40 inverted contacts to the two carrier socke
 
 test('LLC custom T1 records preserve the mixed core pair, winding leads and unmeasured checks', async () => {
   const stem = 'llc-converter';
-  const parts = inventory(await text(stem, 'SOURCING.csv'));
-  const card = await text(stem, 'T1-WINDING.md');
-  const harness = children(await read(stem, 'harness.kicad_sch'), 'symbol');
+  const parts = inventory(await text(stem, 'docs/SOURCING.csv'));
+  const card = await text(stem, 'docs/T1-WINDING.md');
+  const harness = children(await read(stem, 'sheets/harness.kicad_sch'), 'symbol');
   for (const [id, grade, code] of [
     ['T1.1', 'N97 · ungapped', 'C20788488'],
     ['T1.2', 'N27 · 1.00 mm gap', 'C22131783'],
@@ -245,7 +263,7 @@ test('LLC custom T1 records preserve the mixed core pair, winding leads and unme
       [x, y].map((n) => Number(n.replace('−', '-'))),
     );
   }
-  const [header, ...checks] = (await text(stem, 'T1-INSPECTION.csv')).trimEnd().split('\n');
+  const [header, ...checks] = (await text(stem, 'docs/T1-INSPECTION.csv')).trimEnd().split('\n');
   const columns = header.split(',');
   assert.ok(checks.some((row) => row.includes('Only W2 shorted')));
   assert.ok(checks.some((row) => row.includes('Only W3 shorted')));
@@ -262,7 +280,7 @@ test('fitted PFC, balancer and LLC packages match the selected pitch, contact ho
     return (id: string) => children(source, 'footprint').find((fp) => ref(fp) === id)!;
   };
   const balancer = await board('battery-balancer'),
-    pfc = await board('pfc-boost-stm32'),
+    pfc = await board('boost-pfc'),
     llc = await board('llc-converter');
   const pads = (fp: SExpr) => children(fp, 'pad').filter((p) => val(p));
   const pitch = (fp: SExpr) => {

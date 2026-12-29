@@ -12,7 +12,7 @@ function set(p: SExpr, [x, y]: XY) {
 // Move every arm of the same junction together, never a via or pad. Rounding
 // errors in the imported diagonals are 1 .. 100 nm. Avoid tiny patch tracks.
 const junctions: Record<string, [XY, XY][]> = {
-  'pfc-boost-stm32': [
+  'boost-pfc': [
     [
       [177.51223, 54.30132],
       [177.51223, 54.30133],
@@ -110,7 +110,7 @@ const mitres: Record<string, [number, number, number][]> = {
     ]),
   ],
   'battery-balancer': [279.2, 280.79, 272.79, 271.21].map((x) => [x, 107.41, 0.18]),
-  'lt8710-sepic': [[178.6, 71.4, 2]],
+  'synchronous-sepic': [[178.6, 71.4, 2]],
 };
 
 function bevelBends(board: SExpr, stem: string) {
@@ -241,7 +241,7 @@ export function prepareBoardRoutes(board: SExpr, stem: string) {
     set(child(landing, 'start')!, [131654680, 91840320]);
     set(child(landing, 'end')!, [131990000, 91505000]);
   }
-  if (stem === 'adp1074-forward') {
+  if (stem === 'active-clamp-forward') {
     const arcs = children(board, 'arc');
     assert.equal(arcs.length, 48);
     for (const a of arcs) replaceSweep(board, a);

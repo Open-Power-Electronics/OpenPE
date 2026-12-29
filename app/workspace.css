@@ -1781,17 +1781,6 @@ body[data-workspace-resizing='true'] * {
   border-radius: 50%;
   background: var(--profile-accent);
   color: var(--profile-accent-foreground);
-  font-weight: 600;
-}
-
-.send-button.text-action {
-  display: inline-flex;
-  justify-content: center;
-  gap: var(--space-1);
-  width: auto;
-  padding-inline: var(--space-3);
-  border-radius: var(--radius);
-  font-size: var(--font-control);
 }
 
 @container (max-width: 360px) {
@@ -1807,21 +1796,13 @@ body[data-workspace-resizing='true'] * {
   .composer-context + .composer-settings .agent-settings-trigger:disabled > svg {
     display: none;
   }
-
-  .send-button.text-action {
-    padding-inline: var(--space-2);
-  }
-
-  .send-button.text-action > svg {
-    display: none;
-  }
 }
 
-.send-button:hover:not(:disabled, .stop) {
+.send-button:hover:not(:disabled) {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 32%, transparent);
 }
 
-.send-button:focus-visible:not(:disabled, .stop) {
+.send-button:focus-visible:not(:disabled) {
   --focused-action: color-mix(in srgb, var(--profile-accent) 80%, var(--profile-accent-foreground));
   background: var(--focused-action);
   color: contrast-color(var(--focused-action));
@@ -1831,16 +1812,6 @@ body[data-workspace-resizing='true'] * {
   opacity: 1;
   background: var(--tint);
   color: var(--soft);
-}
-
-.send-button.stop {
-  background: var(--accent-strong);
-  color: var(--on-accent);
-}
-
-.send-button.stop:is(:hover, :focus-visible):not(:disabled) {
-  background: var(--accent);
-  color: var(--on-accent);
 }
 
 .message {

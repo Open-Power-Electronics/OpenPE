@@ -444,7 +444,7 @@
         (bold yes))
       (justify left))
     (uuid "e4d9d3d8-d45c-5fc2-a21e-cad0bfb910d2"))
-  (text "HIGH VOLTAGE   /   Unpowered study only   /   See resonant capacitor warning in UPSTREAM-BUILD-NOTES.md   /   500 V DC to 24 V   /   4.8 Ω"
+  (text "HIGH VOLTAGE   /   Unpowered study only   /   Capacitor warning in docs/upstream/UPSTREAM-BUILD-NOTES.md   /   500 V DC to 24 V   /   4.8 Ω"
     (exclude_from_sim no)
     (at 300.99 16.51 0)
     (effects
@@ -841,7 +841,7 @@
         (font
           (size 1.75 1.75)
           (bold yes))))
-    (property "Sheetfile" "precharge.kicad_sch"
+    (property "Sheetfile" "sheets/precharge.kicad_sch"
       (at 60.96 120.015 0)
       (show_name no)
       (do_not_autoplace yes)
@@ -929,7 +929,7 @@
         (font
           (size 1.75 1.75)
           (bold yes))))
-    (property "Sheetfile" "resonant-stage.kicad_sch"
+    (property "Sheetfile" "sheets/resonant-stage.kicad_sch"
       (at 157.48 120.015 0)
       (show_name no)
       (do_not_autoplace yes)
@@ -1060,7 +1060,7 @@
         (font
           (size 1.75 1.75)
           (bold yes))))
-    (property "Sheetfile" "Synchronous Rectification.kicad_sch"
+    (property "Sheetfile" "sheets/Synchronous Rectification.kicad_sch"
       (at 254 120.015 0)
       (show_name no)
       (do_not_autoplace no)
@@ -1113,7 +1113,7 @@
         (font
           (size 1.75 1.75)
           (bold yes))))
-    (property "Sheetfile" "llc-control.kicad_sch"
+    (property "Sheetfile" "sheets/llc-control.kicad_sch"
       (at 60.96 177.165 0)
       (show_name no)
       (do_not_autoplace yes)
@@ -1194,7 +1194,7 @@
         (font
           (size 1.75 1.75)
           (bold yes))))
-    (property "Sheetfile" "bias-protection.kicad_sch"
+    (property "Sheetfile" "sheets/bias-protection.kicad_sch"
       (at 157.48 177.165 0)
       (show_name no)
       (do_not_autoplace yes)
@@ -1254,7 +1254,7 @@
         (font
           (size 1.75 1.75)
           (bold yes))))
-    (property "Sheetfile" "harness.kicad_sch"
+    (property "Sheetfile" "sheets/harness.kicad_sch"
       (at 254 177.165 0)
       (show_name no)
       (do_not_autoplace yes)
@@ -1780,7 +1780,7 @@
         (size 1.27 1.27))
       (justify right))
     (uuid "eec31b6a-ea8c-50c3-ab69-32f4767f2899"))
-  (text "01   /   LLC   /   ISOLATED POWER + BIAS"
+  (text "01   /   LLC CONVERTER   /   UCC25600"
     (exclude_from_sim no)
     (at 12.7 6.35 0)
     (effects

@@ -244,6 +244,7 @@ try {
   const chat = page.locator('.chat-panel:visible');
   const input = chat.getByRole('textbox', { name: 'Message your agent' });
   const button = (name) => chat.getByRole('button', { name, exact: true });
+  const commandForDraft = chat.getByRole('button', { name: /^(Queue message|Steer current run)$/ });
   const list = page.getByRole('listbox', { name: 'Design references' });
   const commands = page.getByRole('listbox', { name: 'Conversation commands' });
   const canvas = page.getByTestId('schematic-canvas');
@@ -342,12 +343,12 @@ try {
     await input.dispatchEvent('keydown', { key: 'Enter', keyCode: 13 });
     assert.equal(await input.inputValue(), symbol);
     await input.dispatchEvent('compositionend');
-    assert.ok(await button('Stop generation').isVisible());
+    assert.equal(await button('Stop generation').count(), 0);
   }
   await input.fill('');
   await type('@');
   await input.press('Escape');
-  assert.ok((await list.isHidden()) && (await button('Stop generation').isVisible()));
+  assert.ok((await list.isHidden()) && (await commandForDraft.isVisible()));
   assert.equal(await input.inputValue(), '@');
   await input.fill('/');
   await commands.waitFor();
@@ -362,12 +363,12 @@ try {
   assert.equal(await list.getByRole('option', { name: /^Feedback Sheet/ }).count(), 2);
   assert.ok(
     await list
-      .getByRole('option', { name: /^Feedback Sheet · Home › Feedback · fb1\.kicad_sch/ })
+      .getByRole('option', { name: /^Feedback Sheet · Home › Feedback · sheets\/fb1\.kicad_sch/ })
       .isVisible(),
   );
   await shots('matching-sheet-names');
   await input.press('ArrowDown');
-  assert.match(await selected.innerText(), /Home › Feedback · fb2\.kicad_sch/);
+  assert.match(await selected.innerText(), /Home › Feedback · sheets\/fb2\.kicad_sch/);
   await input.press('Enter');
   assert.equal(await input.inputValue(), 'Trace @SW on @Feedback ');
   await button('Queue message').click();
@@ -385,8 +386,8 @@ try {
     ],
   );
   assert.equal(second.workspace.references[1].id, child.schematicId);
-  const sheetLink = button('Locate sheet Feedback · Home › Feedback · fb2.kicad_sch');
-  assert.equal(await sheetLink.getAttribute('title'), 'Home › Feedback · fb2.kicad_sch');
+  const sheetLink = button('Locate sheet Feedback · Home › Feedback · sheets/fb2.kicad_sch');
+  assert.equal(await sheetLink.getAttribute('title'), 'Home › Feedback · sheets/fb2.kicad_sch');
   await sheetLink.press('Enter');
   await page.locator('.sheet-path [aria-current=page]').filter({ hasText: 'Feedback' }).waitFor();
   // The target lies outside a fresh canvas's default camera. Verify its real bounds
@@ -494,11 +495,11 @@ try {
   await command('/compact').dispatchEvent('click');
   assert.equal(await input.inputValue(), 'Keep this draft\n/');
   await input.press('Escape');
-  assert.ok((await commands.isHidden()) && (await button('Stop generation').isVisible()));
+  assert.ok((await commands.isHidden()) && (await commandForDraft.isVisible()));
   await input.press('Backspace');
   await type('/stop');
   await input.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
-  assert.ok((await commands.isVisible()) && (await button('Stop generation').isVisible()));
+  assert.ok((await commands.isVisible()) && (await commandForDraft.isVisible()));
   await input.press('Enter');
   await chat.getByText('Generation stopped', { exact: true }).waitFor();
   assert.equal(await input.inputValue(), 'Keep this draft\n');

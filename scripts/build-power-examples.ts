@@ -283,7 +283,7 @@ for (const manifest of manifests) {
   const nativeFiles = projectNativeFiles(finished);
   projectFromNativeFiles(nativeFiles);
   await writeHomeExampleNativeFiles(finished, stem);
-  await publishPowerGuides(stem, sourcing);
+  await publishPowerGuides(finished, stem, sourcing);
   await publishNotices(manifest, title, pinned, assets);
   console.log('Generated examples/' + stem);
 }

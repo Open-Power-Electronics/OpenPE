@@ -1,8 +1,0 @@
-(fp_lib_table
-  (version 7)
-  (lib
-    (name "OpenPE_SEPIC")
-    (type "KiCad")
-    (uri "${KIPRJMOD}/footprints/lt8710-sepic.pretty")
-    (options "")
-    (descr "Project library")))

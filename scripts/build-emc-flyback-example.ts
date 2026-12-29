@@ -547,18 +547,19 @@ const finished = projectFromNativeFiles({
   ],
 });
 await writeHomeExampleNativeFiles(finished, 'emc-flyback-demo');
-await publishPowerGuides(stem, sourcing);
+await publishPowerGuides(finished, stem, sourcing);
 await writeFile('resources/example-catalog/emc-flyback-packages.json', packages);
 for (const [name, source] of [
   ['LICENSE.txt', root + '/LICENSE'],
   ['NOTICE.txt', 'public/licenses/emc-flyback/NOTICE.txt'],
   ['KICAD-LIBRARIES.txt', 'public/licenses/kicad-libraries.txt'],
   ['KICAD-CREDITS.txt', 'resources/example-catalog/footprints/CREDITS.md'],
-  ...['manifest.json', 'MOUNTING-HARDWARE.md', 'MODEL-SOURCES.md', 'WURTH-KICAD-LICENSE.txt'].map(
-    (file) => [file, 'resources/example-catalog/footprints/emc-flyback/' + file],
-  ),
+  [
+    'WURTH-KICAD-LICENSE.txt',
+    'resources/example-catalog/footprints/emc-flyback/WURTH-KICAD-LICENSE.txt',
+  ],
 ])
-  await writeFile('examples/emc-flyback/' + name, await readFile(source));
+  await writeFile('examples/emc-flyback/LICENSES/' + name, await readFile(source));
 console.log(
   JSON.stringify({ parts: projectSchematicSymbols(finished).parts.length, ...parsed.audit }),
 );

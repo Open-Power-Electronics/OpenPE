@@ -34,13 +34,13 @@ const models: Record<string, { file: string; sha256: string }> = {};
 const packages = new Map<string, { id: string; footprint: string; models: object[] }>();
 const preparing = process.argv.includes('--prepare-models');
 for (const source of [buck, acf, sepic]) {
-  const stem = source.id;
+  const { id } = source;
+  const { file: stem, title } = homeExamples.find((t) => t.id === id)!;
   if (!preparing && process.argv.length > 2 && !process.argv.slice(2).includes(stem)) continue;
-  const title = homeExamples.find((t) => t.id === stem)!.title;
   const model = modelLock.projects[stem as keyof typeof modelLock.projects];
   const code = model.id.slice(7).toUpperCase();
   const base = path.basename(source.source);
-  const folder = path.resolve('resources/example-catalog/sources', stem);
+  const folder = path.resolve('resources/example-catalog/sources', id);
   const scratch = path.resolve('test-results', stem, 'build');
   const { stage, cli, partitions, configure } = exampleKiCad(scratch);
   const data = new Map<string, string>(),
@@ -48,7 +48,7 @@ for (const source of [buck, acf, sepic]) {
   const entry = stem + '.kicad_pro',
     sch = stem + '.kicad_sch',
     pcb = stem + '.kicad_pcb';
-  const stable = (name: string) => nativeIdentity(stem + ':' + name);
+  const stable = (name: string) => nativeIdentity(id + ':' + name);
   const pinned = new Map<string, string>();
   console.log('Preparing', stem);
   await mkdir(path.join(scratch, 'upgrade'), { recursive: true });
@@ -64,12 +64,7 @@ for (const source of [buck, acf, sepic]) {
     const name = 'upgrade/' + file;
     assert.equal(cli('version'), '10.0.1');
     cli(kind, 'upgrade', '--force', name);
-    let text = stableUpgrade(
-      original,
-      await readFile(path.join(scratch, name), 'utf8'),
-      file,
-      stem,
-    );
+    let text = stableUpgrade(original, await readFile(path.join(scratch, name), 'utf8'), file, id);
     if (code === 'SEPIC') {
       // Legacy timestamps repeat even within one footprint. No source groups
       // refer to these child IDs. Assign unique IDs before creating native links.
@@ -94,7 +89,7 @@ for (const source of [buck, acf, sepic]) {
   const b = await upgrade('pcb');
   const s =
     code === 'SEPIC'
-      ? sepicSheet(pinned.get('sepic.sch')!, pinned.get('sepic-cache.lib')!, stem)
+      ? sepicSheet(pinned.get('sepic.sch')!, pinned.get('sepic-cache.lib')!, id)
       : await upgrade('sch');
   prepareCircuit(s, b, stem, code, title);
   const assets: Record<string, { file: string; sha256: string }> = { ...source.models };
@@ -121,7 +116,7 @@ for (const source of [buck, acf, sepic]) {
   );
   for (const [name, model] of Object.entries(models))
     assert.deepEqual(model, reviewed.models[name], name);
-  finishSheet(s, stem, code, title, data);
+  finishSheet(s, stem, code, data);
   const settings =
     code === 'SEPIC'
       ? sepicSettings(pinned.get('sepic.pro')!)
@@ -263,7 +258,7 @@ for (const source of [buck, acf, sepic]) {
   const tagged = setProjectComponentTags(
     project,
     groups[code].map(([name, refs], index) => ({
-      id: stem + '-' + (index + 1),
+      id: id + '-' + (index + 1),
       name,
       color: ['#ffac35', '#60a5fa', '#34d399', '#d89aff'][index],
       componentIds: refs.split(' ').map((r) => {
@@ -275,8 +270,8 @@ for (const source of [buck, acf, sepic]) {
   );
   const finished = withModelCad(tagged, converterCase(tagged, stem, code, stable));
   projectFromNativeFiles(projectNativeFiles(finished));
-  await writeHomeExampleNativeFiles(finished, stem);
-  await publish(source, title, pinned, extras, inventory);
+  await writeHomeExampleNativeFiles(finished, id);
+  await publish(source, stem, title, pinned, extras, finished, inventory);
   console.log('Published', stem);
 }
 if (preparing)

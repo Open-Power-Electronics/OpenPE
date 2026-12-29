@@ -13,6 +13,7 @@ import {
   nodes,
   point,
   signal,
+  textAt,
   vertices,
   type Page,
   type Box,
@@ -203,7 +204,7 @@ export function mountingPanel(root: SExpr, holes: SExpr) {
 }
 
 export function pfcSheet(root: SExpr, pages: Page[]) {
-  const stem = 'pfc-boost-stm32';
+  const stem = 'boost-pfc';
   // Three equal baselines for the AC input, rectifier and DC bus. The
   // measurement chains sit below the bus, alongside the controller sockets.
   const cells: Box[] = [
@@ -219,9 +220,9 @@ export function pfcSheet(root: SExpr, pages: Page[]) {
     [10, 10, 86, 80, 10, 14],
     [88, 10, 186, 80, 85, 5],
     [188, 10, 350, 80, 195, 10],
-    [10, 82, 216, 199, 7, 85],
-    [218, 82, 350, 182, 211, 88],
-    [218, 184, 350, 246, 211, 192],
+    [10, 82, 216, 234, 7, 85],
+    [218, 82, 350, 178, 211, 85],
+    [218, 180, 350, 234, 211, 181],
   ];
   for (const [i, page] of pages.entries()) {
     const start = root.length;
@@ -254,16 +255,31 @@ export function pfcSheet(root: SExpr, pages: Page[]) {
     const [left, top, right, bottom, originX, originY] = layout[i];
     const items = nodes(root.slice(start));
     routePanel('pfc-' + i, items, originX - l / 1.27, originY - t / 1.27);
-    // C6-C8 share local power labels. Place the whole bypass bank in the
-    // space under the current sensor without detaching any of its wires.
+    // The local bypass bank and the remaining U1 units form a separate
+    // row below the sensing chains. No conductor crosses either boundary.
     if (i === 3) {
       for (const item of items) {
         const points = item[0] === 'wire' ? vertices(item).map(coord) : [point(item)];
-        const inBank = points.map(([, y]) => y >= 201 * 1.27);
-        if (!inBank.some(Boolean)) continue;
-        assert.ok(inBank.every(Boolean));
-        moveElement(item, -110 * 1.27, -24 * 1.27);
+        const rows = points.map(([, y]) => (y >= 201 * 1.27 ? 2 : y >= 175 * 1.27 ? 1 : 0));
+        assert.ok(rows.every((row) => row === rows[0]));
+        if (rows[0] === 2) moveElement(item, -110 * 1.27, 4 * 1.27);
+        if (rows[0] === 1) moveElement(item, 0, 28 * 1.27);
       }
+      // Centre unused gate U5D above U5E, keeping its three no-connects on the pins.
+      const u5 = items.filter((item) => item[0] === 'symbol' && ref(item) === 'U5');
+      const gate = u5.find((item) => val(child(item, 'unit')) === '4')!;
+      const supply = u5.find((item) => val(child(item, 'unit')) === '5')!;
+      const [x, y] = point(gate);
+      const [cx, cy] = point(supply);
+      const marks = items.filter(
+        (item) => item[0] === 'no_connect' && inside(point(item), [x - 8, y - 3, x + 8, y + 3]),
+      );
+      assert.equal(marks.length, 3);
+      for (const item of [gate, ...marks]) moveElement(item, cx - x, cy - 19.05 - y);
+      root.push(
+        textAt(key + ':bypass', 'LOCAL BYPASS', 16 * 1.27, 190 * 1.27, 1.5, true),
+        textAt(key + ':supply', 'U1 SUPPLY', 149 * 1.27, 190 * 1.27, 1.5, true),
+      );
     }
     // Keep connector assignments, the non-isolated interface warning and
     // individual sense/drive captions. The section title identifies the power stages.
@@ -294,7 +310,7 @@ export function pfcSheet(root: SExpr, pages: Page[]) {
       moveElement(field(ground, 'Value'), -5.715, 0);
     }
   }
-  inlineBench(root, stem, 10, 201, 216, 246);
+  topBench(root, stem, 350, 42);
   return [];
 }
 
@@ -366,15 +382,15 @@ export function usbSections(page: Page) {
 
 export function inverterSheet(root: SExpr, pages: Page[]) {
   const stem = 'bldc-inverter';
-  // The left column includes the virtual load. Three identical half bridges
+  // Keep the flags with the supplies at left. Three identical half bridges
   // span the bottom row with their gates, shunts and bypasses aligned.
   const layouts: Placement[][] = [
     [
       [10, 10, 147, 51, -5, -3],
       [10, 53, 117, 104, -7, -7],
       [119, 53, 147, 104, -8, -1],
-      [347, 122, 416, 142, 330, 12],
-      [347, 144, 416, 160, 247, 32],
+      [10, 106, 147, 133, 27, 0],
+      [10, 135, 147, 160, -56, 27],
     ],
     [
       [149, 10, 291, 85, -16, -2],
@@ -383,16 +399,16 @@ export function inverterSheet(root: SExpr, pages: Page[]) {
       [293, 122, 345, 160, -17, 17],
     ],
     [
-      [347, 95, 416, 120, -24, 79],
-      [347, 10, 416, 69, -78, -2],
+      [347, 122, 416, 160, -24, 112],
+      [347, 10, 416, 85, -78, 6],
       [293, 71, 345, 120, -75, 10],
-      [347, 71, 416, 93, -78, -10],
+      [347, 87, 416, 120, -78, 11],
     ],
   ];
   const numbers = [
-    [1, 2, 3, 12, 13],
-    [4, 6, 5, 8],
-    [11, 9, 7, 10],
+    [1, 2, 3, 4, 5],
+    [6, 8, 7, 10],
+    [13, 11, 9, 12],
   ];
   const origins = [
     [0, 0],
@@ -420,6 +436,13 @@ export function inverterSheet(root: SExpr, pages: Page[]) {
     if (i < 3) arrange(items, layouts[i], numbers[i]);
     else arrange(items, [[x, 162, x + 134, 241, x - 9, -8]], [i + 11]);
   }
-  inlineBench(root, stem, 10, 106, 147, 160);
+  topBench(root, stem, 416, 54);
   return [];
+}
+
+// Both hardware drawings start at grid row 10. Move complete panels so
+// the fixture spans the full width with the same two-grid gutter as EMC.
+function topBench(root: SExpr, stem: string, right: number, height: number) {
+  for (const item of nodes(root)) moveElement(item, 0, (height + 2) * 1.27);
+  inlineBench(root, stem, 10, 10, right, 10 + height);
 }

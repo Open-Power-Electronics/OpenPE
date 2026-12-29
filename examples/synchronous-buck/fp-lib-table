@@ -1,0 +1,8 @@
+(fp_lib_table
+  (version 7)
+  (lib
+    (name "OpenPE_BUCK")
+    (type "KiCad")
+    (uri "${KIPRJMOD}/footprints/synchronous-buck.pretty")
+    (options "")
+    (descr "Project library")))

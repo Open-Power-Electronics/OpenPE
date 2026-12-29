@@ -108,7 +108,7 @@ function updateFields(stem: string, node: SExpr, sku: string) {
     if (id === 'T1') {
       set(
         'Description',
-        'Custom ETD39 transformer, 29:2:2 turns. See T1-WINDING.md and T1.1–T1.5.',
+        'Custom ETD39 transformer, 29:2:2 turns. See docs/T1-WINDING.md and T1.1–T1.5.',
       );
       set('comment', 'Use the corrected 29-turn primary. See the upstream v9-4 build notes.');
     }
@@ -119,7 +119,7 @@ function updateFields(stem: string, node: SExpr, sku: string) {
     }
     if (/^T1\.[345]$/.test(id)) set('Description', 'Insulated winding stock for T1');
   }
-  if (stem === 'pfc-boost-stm32') {
+  if (stem === 'boost-pfc') {
     if (id === 'K1' || id === 'K2') {
       set('Value', 'SRD-12V');
       set('Description', 'Songle SRD-12VDC-SL-C, SPDT');
@@ -152,7 +152,7 @@ function exclusion(stem: string, sym: SExpr) {
     if (/^MH[1-4]$/.test(name)) return 'Mounting hole';
   }
   if (
-    stem === 'pfc-boost-stm32' &&
+    stem === 'boost-pfc' &&
     val(child(sym, 'dnp')) === 'yes' &&
     val(field(sym, 'Value'), 2) === 'DNP'
   )
@@ -162,10 +162,10 @@ function exclusion(stem: string, sym: SExpr) {
     if (/^T1\.[345]$/.test(name)) return 'Winding material';
     if (/^(?:NT[12]|TP[1-6]|JP1)$/.test(name)) return 'PCB copper';
   }
-  if (stem === 'lt8710-sepic' && /^TP/.test(name)) return 'Test pad';
+  if (stem === 'synchronous-sepic' && /^TP/.test(name)) return 'Test pad';
   if (/^H[1-4]$/.test(name) && val(child(sym, 'in_bom')) === 'no') return 'Mounting hole';
-  if (stem === 'lm5116-buck' && name === 'C5') return 'OpenPE revision';
-  if (['lm5116-buck', 'adp1074-forward', 'lt8710-sepic'].includes(stem))
+  if (stem === 'synchronous-buck' && name === 'C5') return 'OpenPE revision';
+  if (['synchronous-buck', 'active-clamp-forward', 'synchronous-sepic'].includes(stem))
     return val(child(sym, 'dnp')) === 'yes' ? 'Not populated' : 'Upstream BOM';
   assert.fail('No catalog selection for ' + stem + ' ' + name);
 }

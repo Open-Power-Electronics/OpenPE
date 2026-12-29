@@ -41,7 +41,7 @@ export function portableModelCatalog(
   for (const fp of children(board, 'footprint')) {
     const id = val(fp);
     const footprint = data.get(
-      'footprints/pfc-boost-stm32.pretty/' + id.split(':')[1] + '.kicad_mod',
+      'footprints/boost-pfc.pretty/' + id.split(':')[1] + '.kicad_mod',
     );
     if (!byId.has(id)) byId.set(id, { id, ...(footprint ? { footprint } : {}), models: [] });
     const entry = byId.get(id)!;

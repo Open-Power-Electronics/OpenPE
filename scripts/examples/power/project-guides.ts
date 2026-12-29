@@ -2,7 +2,9 @@
 // Developer-only companion files. The application opens original native data.
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { readFile } from 'node:fs/promises';
+import type { Project } from '../../../lib/project/model';
+import { featuredModelNotes } from '../shared/featured-guides';
+import { mkdir, readFile } from 'node:fs/promises';
 import { writeExampleFile } from '../shared/native-files';
 import manifest from '../../../resources/example-catalog/home-manifest.json';
 import catalog from '../../../resources/example-catalog/power-sourcing.json';
@@ -14,36 +16,36 @@ type Guide = {
   selection: string[];
 };
 const studies = {
-  'lm5116-buck':
+  'synchronous-buck':
     'The 24 V bench uses a 15 Ω load and a 0.2 A step from 2 to 2.5 ms. Read the output across J2 pins 2 and 1. The source 33UH1 becomes L1 (33 µH). Q3 pad 5 denotes the shared 5–8 drain. C5 is increased from 470 nF to 680 nF to slow startup. The 200 kHz controller approximates the soft start, UVLO, gate drives and FB loop. The original 0.75 A fuse selection is inconsistent with a 120 W load. The fuse model is a resistance. Do not infer a 10 A rating from this study.',
-  'adp1074-forward':
+  'active-clamp-forward':
     'The 48 V fixture drives the parallel primary. The secondary uses a 2.5 Ω load and a 0.5 A step from 2 to 2.5 ms. The assumed effective transformer ratio is 5:1, with 94.5 µH magnetizing inductance and a separate bias winding. Observe the active clamp, forward transfer and L2 current. The secondary is measured relative to GNDA. A 250 kHz PWM approximation replaces the internal isolators, timing and protection.',
-  'lt8710-sepic':
+  'synchronous-sepic':
     'The 9 V bench drives two coupled 6.8 µH windings (k = 0.98). R3 and R4 are 10 mΩ Kelvin shunts. RV2 contributes 108.9 kΩ in series with R5. The SS voltage ramps both the duty feed-forward and the error amplifier reference over 0–3 V. The 300 kHz clock and pot settings are fixed assumptions. The 12 Ω output sees a 0.25 A step from 4 to 4.5 ms. R1 is unpopulated. Values follow the schematic when the old board fields differ.',
 };
 const upstream =
   'Upstream BOM identifies a part from the original drawing. OpenPE revision identifies added parts and revised values. No order codes have been assigned for this design. Custom package envelopes use pad positions and approximate dimensions. The editable sources are in `sources/`.';
 const guides: Record<keyof typeof catalog.projects, Guide> = {
-  'lm5116-buck': {
+  'synchronous-buck': {
     timing: '3.5 ms, 50 ns maximum step',
     experiment: [
-      studies['lm5116-buck'],
+      studies['synchronous-buck'],
       'Plot V(Output), I(I1) and V(SW). This study uses OpenPE behavioural subcircuits. No MCU or firmware is required.',
     ],
     selection: [upstream],
   },
-  'adp1074-forward': {
+  'active-clamp-forward': {
     timing: '3.5 ms, 50 ns maximum step',
     experiment: [
-      studies['adp1074-forward'],
+      studies['active-clamp-forward'],
       'Plot V(Output), I(I1) and V(NGATE). This study uses OpenPE behavioural subcircuits. No MCU or firmware is required.',
     ],
     selection: [upstream],
   },
-  'lt8710-sepic': {
+  'synchronous-sepic': {
     timing: '6 ms, 50 ns maximum step',
     experiment: [
-      studies['lt8710-sepic'],
+      studies['synchronous-sepic'],
       'Plot V(Output), I(I1) and V(BG). This study uses OpenPE behavioural subcircuits. No MCU or firmware is required.',
     ],
     selection: [upstream],
@@ -60,7 +62,7 @@ const guides: Record<keyof typeof catalog.projects, Guide> = {
       'The right-angle Cliff jacks have one electrical connection and four mechanical pins. The [Keystone miniature test points](https://www.keyelco.com/category.cfm/Test-Points-color-keyed-Thru-Hole-Mount/Miniature-Style/id/747) use 1 mm mounting holes. Pin numbers in alternate CAD libraries may include the mechanical pins.',
     ],
   },
-  'pfc-boost-stm32': {
+  'boost-pfc': {
     timing: '20 ms · 400 ns maximum step',
     experiment: [
       'V1 supplies a 311 V peak, 50 Hz sine wave through 0.5 Ω. R902 loads the bus with 1.5 kΩ. I1 adds 50 mA from 10 ms to 15 ms. The DC link starts at 380 V with the auxiliary supply active.',
@@ -125,29 +127,35 @@ const guides: Record<keyof typeof catalog.projects, Guide> = {
       'U11 uses [Infineon 2EDR8259XXUMA1](https://www.infineon.com/assets/row/public/documents/24/49/infineon-2edr8259x-datasheet-en.pdf) in a 14-pin package. The original drawing used 16 pins, including two absent positions. The output-side pins, copper and model now match the fitted driver.',
       'C4 uses [Vishay VY1332M59Y5UQ63V0](https://www.vishay.com/docs/28537/vy1series.pdf#page=2), 3.3 nF, Y1, 15 mm maximum diameter, 10 mm inline lead spacing. The surrounding components and fan-out were moved. D8/D15/D16 are the unidirectional [Bourns CDSOD323-T15](https://www.bourns.com/docs/Product-Datasheets/CDSOD323-TxxC.pdf), with cathode at the protected node.',
       'C_start1 uses [YMIN SLA3R8L4060820](https://www.ymin.com/uploads/files/20230506/c214df47b1e0cf42ef6b85c0d31cf0c5.pdf), 40 F at 3.8 V in an 8 × 20 mm can. This replaces 25 F. Charge time and pulse-current compatibility remain unverified. M1 is the external 12 V SF6025SM12 fan. The JP1 model joins 1 to 2. J5 and J5.1 are the board and cable halves of the XT60 pair.',
-      'F1 fits the two F1.1/F1.2 clips. JP1, NT1/NT2 and the test pads are copper. Q3/Q4 retain the staggered lead forming of the source board. Review [the upstream build notes](UPSTREAM-BUILD-NOTES.md), including the reported resonant-capacitor failure. Do not energize this study.',
+      'F1 fits the two F1.1/F1.2 clips. JP1, NT1/NT2 and the test pads are copper. Q3/Q4 retain the staggered lead forming of the source board. Review [the upstream build notes](upstream/UPSTREAM-BUILD-NOTES.md), including the reported resonant-capacitor failure. Do not energize this study.',
       '**T1 is a custom assembly.** Use the [winding sheet](T1-WINDING.md) and [inspection record](T1-INSPECTION.csv). Only the two core halves T1.1 and T1.2 have catalog codes. The two printed bobbins, isolator, litz stock T1.3–T1.5 and finished transformer require separate fabrication or sourcing. Keep the project’s transformer directory with the drawings.',
     ],
   },
 };
 
-export async function publishPowerGuides(stem: string, sourcing: string) {
+export function hardwareLicense(stem: string) {
+  if (stem === 'battery-balancer') return 'CERN-OHL-P-2.0.txt';
+  if (stem === 'boost-pfc') return 'CERN-OHL-S-2.0.txt';
+  return 'LICENSE.txt';
+}
+
+export async function powerGuides(project: Project, stem: string) {
   assert.ok(Object.hasOwn(guides, stem), stem);
   const key = stem as keyof typeof guides;
   const item = manifest.examples.find((e) => e.file === stem)!;
   assert.ok(item?.bench, stem);
   const guide = guides[key];
-  const destination = path.join('examples', stem);
+  const license = hardwareLicense(stem);
   const selections = Object.values(catalog.projects[key]);
   const model = powerModels.projects[key];
   const attribution =
     '**嘉立创EDA/EasyEDA官方库（JLCEDA/EasyEDA Official Library）** · [JLCEDA](https://lceda.cn/) · [EasyEDA](https://easyeda.com)';
   const inventory =
     [
-      '# ' + item.title + ' · Component selection',
+      '## Component selection',
       attribution,
-      'See [JLCEDA-NOTICE.txt](JLCEDA-NOTICE.txt) for the full catalog attribution and [NOTICE.txt](NOTICE.txt) for hardware provenance. Library rights remain with their respective owners.',
-      '## How to read the inventory',
+      'See [JLCEDA-NOTICE.txt](../LICENSES/JLCEDA-NOTICE.txt) for the full catalog attribution and [NOTICE.txt](../LICENSES/NOTICE.txt) for hardware provenance. Library rights remain with their respective owners.',
+      '### How to read the inventory',
       '[SOURCING.csv](SOURCING.csv) lists every reference once across the complete drawing set. ' +
         selections.flat().length +
         ' reference positions have ' +
@@ -158,52 +166,79 @@ export async function publishPowerGuides(stem: string, sourcing: string) {
       'In OpenPE, select the JLCPCB catalog in the component chooser. Search by the exact LCSC Part # and compare the manufacturer, part number and package. A row marked LCSC uses the OpenPE LCSC pricing provider by exact manufacturer part number. Package text is left blank when the provider gives no package.',
       'The native symbol and its linked footprint carry the order code. The KiCad footprint column identifies the installed KiCad land pattern. Alternate library pin counts can include mounting pegs, shared terminals, exposed pads and test features. Inspect pin one, lead forming, ratings, polarity and clearances before hardware use.',
       'Simulation-only parts, mounting holes, copper features and unspecified DNP positions have no order code. Valued DNP options keep their selection for reference. Off-board accessories are listed separately from placement data.',
-      '## Assembly notes',
+      '### Assembly notes',
       ...guide.selection,
       'This is an unqualified study for offline simulation and inspection. The enclosure and markings are illustrative.',
     ].join('\n\n') + '\n';
   const bench =
     key === 'battery-balancer'
       ? 'on the **Testbench** child sheet'
-      : key === 'bldc-inverter'
-        ? 'in the dashed frame below the DC input and logic supplies'
-        : key === 'pfc-boost-stm32'
-          ? 'in the dashed frame at the lower left of the schematic'
-          : 'in the dashed frame at the top of the schematic';
+      : 'in the dashed frame at the top of the schematic';
   const spice =
     [
-      '# ' + item.title + ' · Transient simulation',
+      '## Transient simulation',
       '**' + guide.timing + '** · OpenPE with bundled ngspice 47',
       'Open [' +
         stem +
-        '.kicad_pro](' +
+        '.kicad_pro](../' +
         stem +
         '.kicad_pro) as a complete project. Keep the drawings and the models directory together. The virtual sources and loads are ' +
         bench +
         '.',
       'Open **SPICE** to see the project models. If the project includes a matching completed run in `schematic-spice/`, OpenPE restores the timing and output waveform automatically. The saved files are local analysis results. Opening them never starts a simulation.',
       'For a new experiment use **Save as**. Click the body of V1 to probe its current and select **Run**. Use **+ (Add waveform)** in the waveform header to add the signals below. A run without a probe can finish with the waveform dock hidden.',
-      '## Experiment',
+      '### Experiment',
       ...guide.experiment,
-      '## Model scope',
+      '### Model scope',
       'OpenPE compiles all schematic pages and the native simulation settings. The bench is excluded from manufacturing. Connectors are terminal anchors. Unused pins, unpopulated options and mechanical details have no internal conduction unless explicitly modelled. The control equivalents represent the stated operating case at nominal temperature. The waveforms do not establish manufacturer accuracy or safe operating limits.',
       'Edit source parameters and supported passive values in Properties. Duration and maximum step are in the SPICE dialog. Changes to required connections or model bindings can take the circuit outside its reviewed profile. The project uses one verified local SPICE library.',
-      '- [' + model.file + '](' + model.file + ') · SHA-256 `' + model.sha256 + '`',
+      '- [' + model.file + '](../' + model.file + ') · SHA-256 `' + model.sha256 + '`',
       'From the OpenPE source checkout, `npm run simulation:check-power -- ' +
         stem +
         '` runs the offline acceptance case with the bundled solver. The report in `test-results/power-simulations/' +
         stem +
         '/summary.json` uses the full-resolution native time grid. Display traces are reduced for viewing.',
       key === 'emc-flyback'
-        ? 'The hardware, control loop and fitted power-device models use [CC BY 4.0](LICENSE.txt). The indicator and bias regulator models use [Apache-2.0](LICENSE-OpenPE.txt). Keep [NOTICE.txt](NOTICE.txt) with the library.'
-        : 'The hardware terms are in [LICENSE.txt](LICENSE.txt). OpenPE-authored standalone SPICE libraries use [Apache-2.0](LICENSE-OpenPE.txt). Preserve the source notices of any upstream libraries.',
+        ? 'The hardware, control loop and fitted power-device models use [CC BY 4.0](../LICENSES/LICENSE.txt). The indicator and bias regulator models use [Apache-2.0](../LICENSES/LICENSE-OpenPE.txt). Keep [NOTICE.txt](../LICENSES/NOTICE.txt) with the library.'
+        : 'The hardware terms are in [' +
+          license +
+          '](../LICENSES/' +
+          license +
+          '). OpenPE-authored standalone SPICE libraries use [Apache-2.0](../LICENSES/LICENSE-OpenPE.txt). Preserve the source notices of any upstream libraries.',
     ].join('\n\n') + '\n';
-  for (const [file, bytes] of [
-    ['SOURCING.csv', sourcing],
-    ['SOURCING.md', inventory],
-    ['SPICE.md', spice],
-    ['LICENSE-OpenPE.txt', await readFile('LICENSE')],
-    ['JLCEDA-NOTICE.txt', await readFile('public/licenses/jlceda-attribution.txt')],
-  ] as const)
-    await writeExampleFile(path.join(destination, file), bytes);
+  const notes = await featuredModelNotes(project, stem);
+  const readme =
+    [
+      '# ' + item.title,
+      '[Open project](../' +
+        stem +
+        '.kicad_pro) · [Parts list](SOURCING.csv) · [Model inventory](manifest.json) · [Notices](../LICENSES/NOTICE.txt)',
+      '[Transient simulation](#transient-simulation) · [Component selection](#component-selection) · [Model sources](#model-sources) · [Mounting hardware](#mounting-hardware)',
+      spice.trimEnd(),
+      inventory.trimEnd(),
+      '## Model sources',
+      notes.sources.trimEnd(),
+      '## Mounting hardware',
+      notes.mounting.trimEnd(),
+    ].join('\n\n') + '\n';
+  return new Map([
+    ['docs/README.md', readme],
+    ['docs/manifest.json', JSON.stringify(notes.manifest(readme), null, 2) + '\n'],
+  ]);
+}
+
+export async function publishPowerGuides(project: Project, stem: string, sourcing: string) {
+  const destination = path.join('examples', stem);
+  const files = await powerGuides(project, stem);
+  files.set('docs/SOURCING.csv', sourcing);
+  files.set('LICENSES/LICENSE-OpenPE.txt', await readFile('LICENSE', 'utf8'));
+  files.set(
+    'LICENSES/JLCEDA-NOTICE.txt',
+    await readFile('public/licenses/jlceda-attribution.txt', 'utf8'),
+  );
+  for (const [file, bytes] of files) {
+    const target = path.join(destination, file);
+    await mkdir(path.dirname(target), { recursive: true });
+    await writeExampleFile(target, bytes);
+  }
 }

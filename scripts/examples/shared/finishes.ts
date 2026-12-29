@@ -10,7 +10,7 @@ export const flybackFinish = {
 
 const finishes = {
   'emc-flyback': flybackFinish,
-  'pfc-boost-stm32': {
+  'boost-pfc': {
     body: '#DADBD9',
     accent: '#242628',
     cover: '#D6DADD',
@@ -34,9 +34,9 @@ const finishes = {
     cover: '#ECEDEB',
     mask: '#39463C',
   },
-  'lm5116-buck': { body: '#282B2D', accent: '#C5C6C5', cover: '#E2E5E7', mask: '#3D4F5B' },
-  'adp1074-forward': { body: '#D3D5D5', accent: '#222427', cover: '#DBE0E2', mask: '#262B30' },
-  'lt8710-sepic': { body: '#555759', accent: '#DFE0DD', cover: '#F0F0EE', mask: '#4C4D40' },
+  'synchronous-buck': { body: '#282B2D', accent: '#C5C6C5', cover: '#E2E5E7', mask: '#3D4F5B' },
+  'active-clamp-forward': { body: '#D3D5D5', accent: '#222427', cover: '#DBE0E2', mask: '#262B30' },
+  'synchronous-sepic': { body: '#555759', accent: '#DFE0DD', cover: '#F0F0EE', mask: '#4C4D40' },
   'llc-converter': {
     body: '#343638',
     accent: '#D2D3D1',

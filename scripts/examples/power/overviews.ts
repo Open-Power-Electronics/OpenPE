@@ -9,6 +9,7 @@ import { field, print, ref, uuid } from '../shared/kicad';
 import {
   bounds,
   coord,
+  featuredId,
   linkDrawing,
   moveElement,
   newPage,
@@ -55,7 +56,8 @@ function position(page: Page) {
 }
 
 function boostPfc(root: SExpr, sheets: Sheets) {
-  const stem = 'pfc-boost-stm32',
+  const stem = 'boost-pfc',
+    id = featuredId(stem),
     plan = plans[stem];
   const pages = plan.pages.map((item, k) =>
     newPage(root, stem, k + 2, item.title, item.filename, item.ports),
@@ -94,12 +96,12 @@ function boostPfc(root: SExpr, sheets: Sheets) {
     ['N', 69.85],
   ] as const)
     ac.drawing.push(
-      signal(stem + ':line:' + name, 'hierarchical_label', name, 114.3, y, 1, 'output'),
+      signal(id + ':line:' + name, 'hierarchical_label', name, 114.3, y, 1, 'output'),
     );
   ac.drawing.push(
-    wire(stem + ':return', 147.32, 72.39, 152.4, 72.39),
-    wire(stem + ':ref', 152.4, 72.39, 158.75, 72.39),
-    signal(stem + ':return', 'hierarchical_label', 'GND_311V', 158.75, 72.39, 1, 'input'),
+    wire(id + ':return', 147.32, 72.39, 152.4, 72.39),
+    wire(id + ':ref', 152.4, 72.39, 158.75, 72.39),
+    signal(id + ':return', 'hierarchical_label', 'GND_311V', 158.75, 72.39, 1, 'input'),
   );
   for (const pin of children(rect.drawing, 'hierarchical_label')) {
     const rename: Record<string, string> = { AC1_IN: 'L', AC2_IN: 'N' };
@@ -155,10 +157,10 @@ function boostPfc(root: SExpr, sheets: Sheets) {
   moveElement(j10, 44.45, -16.51);
   boost.drawing.push(
     j10,
-    wire(stem + ':out+', 236.22, 53.34, 248.92, 53.34),
-    wire(stem + ':out-', 236.22, 55.88, 248.92, 55.88),
-    signal(stem + ':out+', 'hierarchical_label', 'DC_380V', 236.22, 53.34, 0, 'output'),
-    signal(stem + ':out-', 'hierarchical_label', 'GND_380V', 236.22, 55.88, 0, 'output'),
+    wire(id + ':out+', 236.22, 53.34, 248.92, 53.34),
+    wire(id + ':out-', 236.22, 55.88, 248.92, 55.88),
+    signal(id + ':out+', 'hierarchical_label', 'DC_380V', 236.22, 53.34, 0, 'output'),
+    signal(id + ':out-', 'hierarchical_label', 'GND_380V', 236.22, 55.88, 0, 'output'),
   );
 
   // The two socket rows retain their GPIO names. The six controller
@@ -315,7 +317,7 @@ export function scopeNets(
         '/com/': '/Isolated link/',
       });
       break;
-    case 'pfc-boost-stm32':
+    case 'boost-pfc':
       Object.assign(exact, {
         '/PFC/ENABLE': '/ENABLE',
         '/PFC/RESET_OC': '/RESET_OC',
@@ -362,6 +364,22 @@ export function scopeNets(
     selector.pattern = update(selector.pattern);
 }
 
+// A single-frame child already has its page number and sheet name in the
+// header. Identify the circuit inside the frame by its parts or signal path.
+const childCaptions: Record<string, string> = {
+  'Cell inputs': 'CELL CONNECTORS + FUSE BANKS',
+  Balancing: '16 PASSIVE BALANCING CHANNELS',
+  'Battery monitor': 'U201 CELL SENSE + TEMPERATURE INPUTS',
+  'Isolated link': 'J501 / J502   /   ISOLATED DIFFERENTIAL PAIRS',
+  'Auxiliary supply': 'U601 + L601   /   8.8 V SUPPLY',
+  'Input and precharge': 'J1 + F1   /   PRECHARGE AND BYPASS',
+  'Resonant stage': 'HALF BRIDGE + RESONANT TANK + OUTPUT FILTER',
+  'Synchronous Rectification': 'T1 SECONDARY   /   Q8 + Q9',
+  'LLC control': 'U12 OSCILLATOR + FEEDBACK',
+  'Bias and protection': 'AUXILIARY RAILS + TEMPERATURE PROTECTION',
+  'Harness and winding': 'CABLE ASSEMBLIES + T1 WINDING DATA',
+};
+
 // All six project generators enter here after pin, model and package changes.
 // Page names, the hierarchy table, board paths and copper net names are a unit.
 export function preparePowerDesign(
@@ -382,7 +400,7 @@ export function preparePowerDesign(
   const pages =
     stem === 'emc-flyback'
       ? flybackSheet(root)
-      : stem === 'pfc-boost-stm32'
+      : stem === 'boost-pfc'
         ? boostPfc(root, sheets)
         : stem === 'battery-balancer'
           ? battery(root, sheets)
@@ -390,7 +408,11 @@ export function preparePowerDesign(
   // Bind after the final placement. A framed circuit has only root paths,
   // and a retained child must use the same path rules as a new one.
   linkDrawing(root, root, board, design);
-  for (const page of pages) linkDrawing(root, page.drawing, board, page.file, page);
+  for (const page of pages) {
+    const file = 'sheets/' + page.file;
+    field(page.block, 'Sheetfile')[2] = quote(file);
+    linkDrawing(root, page.drawing, board, file, page);
+  }
   const settings = JSON.parse(data.get(entry)!);
   settings.text_variables.OPENPE_ASSEMBLY_MASK_COLOR = featuredFinish(stem).mask;
   scopeNets(stem, board, settings);
@@ -398,14 +420,20 @@ export function preparePowerDesign(
   // Keep the hierarchy electrical. Group each child circuit in an editable
   // frame, including its port leads. The USB sheets already have local sections.
   for (const page of pages) {
+    const block = child(page.drawing, 'title_block')!;
+    const name = child(block, 'title');
+    if (name) name[1] = quote(page.title);
+    else block.push(['title', quote(page.title)]);
     if (children(page.drawing, 'rectangle').length) continue;
+    assert.ok(Object.hasOwn(childCaptions, page.title), page.file);
     const [left, top, right, bottom] = bounds(page.drawing);
+    const floor = (value: number) => Math.floor(value / 1.27 + 1e-6) * 1.27;
     page.drawing.push(
       ...section(
         uuid(page.drawing),
-        page.index - 1 + '. ' + page.title.toUpperCase(),
-        left - (page.file === 'precharge.kicad_sch' ? 19.05 : 12.7),
-        top - 10.16,
+        childCaptions[page.title],
+        floor(left) - (page.file === 'precharge.kicad_sch' ? 19.05 : 12.7),
+        floor(top) - 10.16,
         right + 12.7,
         bottom + 6.35,
       ),
@@ -419,14 +447,14 @@ export function preparePowerDesign(
   data.set(entry, JSON.stringify(settings, null, 2) + '\n');
   data.set(design, print(root));
   for (const name of sheets.keys()) {
-    if (pages.some((t) => t.file === name)) continue;
     assert.ok(
-      stem === 'pfc-boost-stm32' ||
+      pages.some((t) => t.file === name) ||
+        stem === 'boost-pfc' ||
         (stem === 'battery-balancer' && name === 'mechanical.kicad_sch'),
       name,
     );
     data.delete(name);
   }
-  for (const page of pages) data.set(page.file, print(page.drawing));
+  for (const page of pages) data.set('sheets/' + page.file, print(page.drawing));
   return sourcing;
 }

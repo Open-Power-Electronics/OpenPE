@@ -26,7 +26,7 @@ export type PowerView = {
   profile: PowerCircuitProfile;
 };
 export function powerGrounds(stem: string) {
-  return stem === 'pfc-boost-stm32' ? ['GND_311V'] : [];
+  return stem === 'boost-pfc' ? ['GND_311V'] : [];
 }
 
 // Build the signature from physical pins, independently of sheet order,

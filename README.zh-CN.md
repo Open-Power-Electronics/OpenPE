@@ -33,7 +33,7 @@ OpenPE 是面向电力电子工程师的开源 AI 原生桌面工作台。原理
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/workspace-dark.webp">
-  <img src="assets/readme/workspace.webp" alt="OpenPE 左侧展开 Agent 对话，右侧在 EMC Flyback 布局中选中变压器 T1">
+  <img src="assets/readme/workspace.webp" alt="OpenPE 中的 EMC Flyback 工程，左侧是 Agent 侧栏，中间是 PCB 布局，右侧显示变压器 T1 的属性">
 </picture>
 
 ## 开始使用
