@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { gzipSync, zstdCompressSync } from 'node:zlib';
-import { compareSourceTars, thermalPackage } from '../scripts/pack-solver-sources.mjs';
+import {
+  compareSourceTars,
+  prepareSolverSourceOutput,
+  thermalPackage,
+} from '../scripts/pack-solver-sources.mjs';
 import {
   assertSolverPlatforms,
   hostSolverPlatform,
@@ -45,6 +49,23 @@ test('solver source verification checks every decompressed byte and rejects dama
   await assert.rejects(compareSourceTars(missing, packed), { code: 'ENOENT', path: missing });
   await assert.rejects(compareSourceTars(original, missing), { code: 'ENOENT', path: missing });
   assert.deepEqual(await compareSourceTars(original, packed), expected);
+});
+
+test('solver packaging creates an absent thermal source directory and preserves existing files', async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), 'openpe-pack-'));
+  const thermal = path.join(root, 'thermal');
+  const runtime = path.join(thermal, '1');
+  const sources = path.join(runtime, 'sources');
+  const file = path.join(sources, 'original.tar.xz');
+  t.after(async () => {
+    await unlink(file);
+    for (const dir of [sources, runtime, thermal, root]) await rmdir(dir);
+  });
+  await mkdir(runtime, { recursive: true });
+  await prepareSolverSourceOutput(root);
+  await writeFile(file, 'original', { flag: 'wx' });
+  await prepareSolverSourceOutput(root);
+  assert.equal(await readFile(file, 'utf8'), 'original');
 });
 
 test('thermal package allowlist retains runtime, notices and uncompressed build files', async () => {

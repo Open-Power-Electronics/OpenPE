@@ -157,9 +157,16 @@ async function encode(source, target, windowLog) {
   }
 }
 
+export async function prepareSolverSourceOutput(resources) {
+  const output = await canonicalDirectory(resources, { message });
+  // On macOS every thermal source is repacked, so electron-builder copies no sources directory.
+  await directory(output, thermalSources);
+  return output;
+}
+
 export async function packSolverSources(resources) {
   const root = await canonicalDirectory(workspace, { message });
-  const output = await canonicalDirectory(resources, { message });
+  const output = await prepareSolverSourceOutput(resources);
   await directory(root, '.openpe');
   const cache = await directory(root, '.openpe/solver-source-cache');
   const records = [];
