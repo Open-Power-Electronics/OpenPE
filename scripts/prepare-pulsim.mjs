@@ -137,8 +137,10 @@ async function headers(dir) {
 async function eigenSource(dir) {
   const file = path.join(cache, eigen);
   if (!existsSync(file)) {
-    const res = await fetch('https://gitlab.com/libeigen/eigen/-/archive/3.4.0/' + eigen);
-    if (!res.ok) throw new Error('Eigen download failed.');
+    const res = await fetch(
+      `https://mirror.spack.io/_source-cache/archive/${eigenHash.slice(0, 2)}/${eigenHash}.tar.gz`,
+    );
+    if (!res.ok) throw new Error(`Eigen download failed (HTTP ${res.status}).`);
     const bytes = new Uint8Array(await res.arrayBuffer());
     if (sha256(bytes) !== eigenHash) throw new Error('Unexpected Eigen download.');
     await writeFile(file, bytes, { flag: 'wx' });

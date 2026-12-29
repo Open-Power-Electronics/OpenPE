@@ -99,10 +99,11 @@ targets Debian 13 with GCC 14. Installed apps need no build tools.
 
 `npm run pulsim:prepare` runs during desktop development and build. It checks
 the host-specific binary, build inputs, notice and Eigen source archive.
-For a fresh build it retrieves only the [Pulsim 3.1.0](https://github.com/lgili/Pulsim/tree/e292ab0cc8460c5c8c651b5f77416ffc38fb8f8a)
-headers and license and the Eigen 3.4.0 archive, verifying the pinned hashes
-before compilation. Subsequent builds reuse `.openpe/pulsim-src/`. The build
-produces `resources/pulsim/3.1.0/` and a host-specific
+For a fresh build it retrieves the [Pulsim 3.1.0](https://github.com/lgili/Pulsim/tree/e292ab0cc8460c5c8c651b5f77416ffc38fb8f8a)
+headers and license from GitHub and the Eigen 3.4.0 archive from the Spack
+source mirror. It verifies the pinned hashes before compilation. Subsequent
+builds reuse `.openpe/pulsim-src/`. The build produces
+`resources/pulsim/3.1.0/` and a host-specific
 `plugins/power-simulation/host/pulsim-build.json` inside the application.
 Keep generated host binaries and this lock out of Git. The installer includes
 Eigen sources in `third-party-source/eigen-3.4.0.tar.gz`.
