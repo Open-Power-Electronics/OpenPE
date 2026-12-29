@@ -6,19 +6,18 @@ import styles from './HomeUpdateNotice.module.css';
 
 const highlightsByVersion: Readonly<Record<string, readonly { title: string; detail: string }[]>> =
   {
-    '0.3.1': [
+    '0.3.2': [
       {
-        title: 'Altium Designer import',
-        detail:
-          'Import supported sheets and boards into a new KiCad project. The originals stay intact.',
+        title: 'Example projects',
+        detail: 'Open a child sheet from the project tree to inspect one circuit at a time.',
       },
       {
-        title: 'Project conversations',
-        detail: 'Hover over a folder to see its conversations. Pin the ones you use most.',
+        title: 'Agent messages',
+        detail: 'One button switches between Send, Queue, Steer and Stop as you type.',
       },
       {
-        title: 'Assembly',
-        detail: 'Repeated parts can share a verified STEP model and keep their own placement.',
+        title: 'Layout',
+        detail: 'Changing a copper fill color can now reuse the existing drawing geometry.',
       },
     ],
   };
