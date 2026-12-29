@@ -456,7 +456,7 @@ try {
   assert.equal(
     results.output.resolvePixels,
     results.workingSize.width * results.workingSize.height,
-    'The WebGPU resolve buffer must match the selected resolution.',
+    'The filtered WebGPU image must match the selected resolution.',
   );
   assert.equal(results.output.devices, loss || editLoss ? 2 : 1);
   for (const phase of ['edit', 'shadow', 'live', 'sample', 'presentation'])

@@ -11,9 +11,12 @@ import { createNextPcbLibrary } from './nextpcb.mjs';
 import { hqPageSize } from './hq-catalog.mjs';
 import { createJlcpcbLibrary, EasyEdaCheckPause } from './jlcpcb.mjs';
 import { LibraryAssetUnavailable } from './asset-error.mjs';
+import { createModelPreviewCache } from './drawing-cache.mjs';
 import { createLibraryDatasheetReader } from './datasheets.mjs';
 import { isLibraryPriceRequest, kiCadDatasheetPart, readLcscPrices } from './prices.mjs';
-import { CatalogHttpError, isCatalogConnectionFailure, shareCatalogRead } from './online-fetch.mjs';
+import {
+  CatalogHttpError, fileProgress, isCatalogConnectionFailure, shareCatalogRead,
+} from './online-fetch.mjs';
 import {
   footprintPadCount,
   isOnlineLibrary,
@@ -31,6 +34,7 @@ import { officialModelRelativePath, validateOfficialModelPath } from './model-re
 
 const LIBRARY_VERSION = '10.0.0';
 const statusBatchSize = 16;
+const missingFootprintStatus = 'Could not verify the footprint. Try again.';
 
 function needsNativeCheck(message) {
   return message.requireFootprint || message.requireModel || message.requireDatasheet;
@@ -40,7 +44,8 @@ function onlinePageSize(message) {
   // Keep a complete NextPCB filter window within the native worker pool.
   // Optional drawing checks can time out, required checks must get a turn.
   if (message.library === 'NextPCB')
-    return needsNativeCheck(message) || message.terminalCount !== undefined ? 4 : statusBatchSize;
+    return needsNativeCheck(message) || message.terminalCount !== undefined || message.matchFootprintPads
+      ? 4 : statusBatchSize;
   // A component-code lookup can include unrelated storefront suggestions.
   // Finish the ranked first row independently of their required CAD checks.
   if (
@@ -65,16 +70,20 @@ function onlinePageSize(message) {
   return statusBatchSize;
 }
 
-async function readOnlineStatusPage(adapter, message, signal, onMatch = undefined) {
+async function readOnlineStatusPage(adapter, message, signal, onMatch, pendingChecks) {
   const started = performance.now();
   const offset = message.offset ?? 0;
   const limit = onlinePageSize(message);
+  const readAhead = pendingChecks && message.library === 'NextPCB' && offset && !message.query &&
+    !libraryRequirements.some((key) => message[key])
+    ? { offset: offset + limit, pendingChecks }
+    : undefined;
   // A required, uncached EasyEDA drawing occupies the serialized CAD
   // queue. Count only those reads against the window, including across pages.
   let drawingSlots = message.library === 'JLCPCB' && message.kind === 'symbols' &&
     (message.requireFootprint || message.requireModel) ? 4 : undefined;
   const read = (offset, scanLimit) =>
-    adapter.request({ ...message, offset, scanLimit, drawingSlots, signal }, onMatch);
+    adapter.request({ ...message, offset, scanLimit, drawingSlots, signal }, { onMatch, readAhead });
   const first = await read(offset, limit);
   if (drawingSlots !== undefined)
     drawingSlots -= first.entries.filter((entry) => !entry.footprintPreview).length;
@@ -86,6 +95,9 @@ async function readOnlineStatusPage(adapter, message, signal, onMatch = undefine
     drawingSlots !== 0 &&
     (message.library !== 'NextPCB' || (cursor % hqPageSize === 0 && performance.now() - started < 2_000))
   ) {
+    // NextPCB already streams its matches during the join. Release the
+    // validated JLCPCB tail too, before waiting for another storefront page.
+    if (message.library === 'JLCPCB' && onMatch) first.entries.forEach(onMatch);
     const second = await read(cursor, limit - (cursor - offset));
     const seen = new Set(first.entries.map((entry) => entry.id));
     page = {
@@ -185,9 +197,12 @@ async function withAssetStatus(
       const httpStatus = error instanceof CatalogHttpError ? error.status : undefined;
       const retryable = [403, 408, 500, 502, 503, 504].includes(httpStatus);
       if (error instanceof LibraryAssetUnavailable) status = 'unavailable';
-      else if (allowCadPause && (error instanceof EasyEdaCheckPause || interrupted)) {
-        // CAD access is paused for the provider. Keep validated storefront
-        // facts and leave unverified drawings unknown, including queued rows.
+      else if (interrupted && (allowCadPause || optionalChecks)) {
+        // Stop this page's optional reads without cancelling an independent
+        // preview. Already verified storefront rows and their cursor survive.
+        control.abort();
+        return;
+      } else if (allowCadPause && error instanceof EasyEdaCheckPause) {
         paused = true;
         return;
       } else if (allowCadPause && retryable) {
@@ -203,7 +218,7 @@ async function withAssetStatus(
     // A NextPCB symbol may be valid while its package transfer failed.
     // Never advance a required drawing filter past this unresolved row.
     if (requireDrawing && !status?.footprintPreview)
-      throw new Error(`${entry.id} — Could not verify the footprint. Try again.`);
+      throw new Error(`${entry.id} — ${missingFootprintStatus}`);
     if (status?.footprintPreview) {
       const updated = { ...entry, ...status };
       entries.set(entry.id, updated);
@@ -235,14 +250,18 @@ async function withAssetStatus(
   }
   try {
     signal.throwIfAborted();
-    const result = await readPage(enqueue);
+    // Index lookups can get a head start only while a streamed page still
+    // has outstanding drawings. They share its cancellation and deadline.
+    const pendingChecks = () => !work.aborted && completed < entries.size ? work : undefined;
+    const result = await readPage(enqueue, onCatalog ? pendingChecks : undefined);
     total = result.entries.length;
     report();
     for (const entry of result.entries) enqueue(entry);
     // Membership and ordering are now final for catalog-only filters. A
     // chooser near the end can start the next page while drawings resolve.
-    if (result.nextOffset != null && completed < total)
-      onCatalog?.({ ids: result.entries.map((entry) => entry.id), nextOffset: result.nextOffset });
+    if (onCatalog && result.nextOffset != null && completed < total) {
+      onCatalog({ ids: result.entries.map((entry) => entry.id), nextOffset: result.nextOffset });
+    }
     await Promise.all(tasks);
     signal.throwIfAborted();
     if (failure) throw failure;
@@ -256,9 +275,10 @@ async function withAssetStatus(
 // Keep the parser warm between serialized board requests without retaining an
 // unbounded WASM heap or occupying the chooser's second conversion slot.
 export function createStepParserPool({
-  createWorker = () =>
+  createWorker = (preload = false) =>
     new Worker(new URL('../step-worker.mjs', import.meta.url), {
       execArgv: [],
+      workerData: preload ? { preload: true } : undefined,
       resourceLimits: { maxOldGenerationSizeMb: 256 },
     }),
   timeoutMs = 45000,
@@ -276,12 +296,12 @@ export function createStepParserPool({
     parsers.delete(parser);
     void parser.worker.terminate();
   }
-  function acquire() {
+  function acquire(preload = false) {
     const available = [...parsers].find((parser) => !parser.pending);
     if (available) return available;
     if (parsers.size >= 2) throw new Error('Two 3D previews are loading. Try again shortly.');
     const parser = {
-      worker: createWorker(),
+      worker: createWorker(preload),
       pending: null,
       idleTimer: undefined,
       jobs: 0,
@@ -308,7 +328,21 @@ export function createStepParserPool({
     });
     return parser;
   }
+  function idle(parser) {
+    parser.idleTimer = setTimeout(() => retire(parser), idleMs);
+    parser.idleTimer.unref?.();
+  }
   return {
+    // Overlap an explicit EasyEDA transfer with cold OCCT setup. An idle
+    // worker remains available to other requests throughout the transfer.
+    prepare() {
+      if (closed || parsers.size) return;
+      const parser = acquire(true);
+      idle(parser);
+      return () => {
+        if (!parser.pending && !parser.jobs) retire(parser);
+      };
+    },
     /**
      * @param {Uint8Array} bytes
      * @param {AbortSignal} [signal]
@@ -333,10 +367,7 @@ export function createStepParserPool({
           parser.pending = null;
           parser.jobs++;
           if (error || parser.jobs >= maxJobs || result.heapBytes > maxHeapBytes) retire(parser);
-          else {
-            parser.idleTimer = setTimeout(() => retire(parser), idleMs);
-            parser.idleTimer.unref?.();
-          }
+          else idle(parser);
           if (error) reject(error);
           else if (responseModel === undefined) resolve({ meshes: result.meshes });
           else if (result.body instanceof Uint8Array)
@@ -367,6 +398,7 @@ export function createStepParserPool({
 
 /** @param {{root?: string, packed?: boolean, dataDir?: string, allowModelDownloads?: boolean,
  * stepParserPool?: ReturnType<typeof createStepParserPool>, nextpcbFetcher?: typeof fetch,
+ * catalogConnections?: { NextPCB?: () => void, JLCPCB?: () => void },
  * modelFetcher?: typeof fetch, jlcpcbFetcher?: typeof fetch, priceFetcher?: typeof fetch,
  * datasheetFetcher?: typeof fetch}} options */
 export function createLibraryService({
@@ -381,6 +413,7 @@ export function createLibraryService({
   stepParserPool,
   nextpcbFetcher,
   jlcpcbFetcher,
+  catalogConnections = {},
   modelFetcher = fetch,
   priceFetcher = fetch,
   datasheetFetcher = fetch,
@@ -395,9 +428,17 @@ export function createLibraryService({
   const bundledParts = new Map();
   const readingParts = new Map();
   const stepParsers = stepParserPool ?? createStepParserPool();
+  const modelPreviews = createModelPreviewCache();
   const shutdown = new AbortController();
-  const nextpcb = createNextPcbLibrary({ fetcher: nextpcbFetcher });
-  const jlcpcb = createJlcpcbLibrary({ fetcher: jlcpcbFetcher, allowModelDownloads });
+  const nextpcb = createNextPcbLibrary({
+    fetcher: nextpcbFetcher,
+    prepareSearch: catalogConnections.NextPCB,
+  });
+  const jlcpcb = createJlcpcbLibrary({
+    fetcher: jlcpcbFetcher,
+    allowModelDownloads,
+    prepareSearch: catalogConnections.JLCPCB,
+  });
   const online = { NextPCB: nextpcb, JLCPCB: jlcpcb };
   const datasheet = createLibraryDatasheetReader({
     shutdown: shutdown.signal,
@@ -487,20 +528,22 @@ export function createLibraryService({
     } else {
       const adapter = online[provider];
       const isJlcpcb = provider === 'JLCPCB';
+      const allowCadPause = isJlcpcb && !message.requireFootprint && !message.requireModel;
+      const optionalChecks = !isJlcpcb && !needsNativeCheck(message);
       const publish = onEntry && ((entry) => {
         if (matchesSymbolRequirements(entry, message)) onEntry(entry);
       });
       page = await withAssetStatus(
-        (enqueue) => readOnlineStatusPage(adapter, message, work, isJlcpcb ? undefined : enqueue),
-        ({ id }, signal) => adapter.assetStatus(id, signal),
+        (enqueue, pendingChecks) => readOnlineStatusPage(adapter, message, work, enqueue, pendingChecks),
+        ({ id }, signal) => adapter.assetStatus(id, signal, allowCadPause || optionalChecks),
         work,
         onProgress,
         {
           requireComplete: isJlcpcb,
           requireDrawing: message.requireFootprint || message.requireModel,
-          allowCadPause: isJlcpcb && !message.requireFootprint && !message.requireModel,
+          allowCadPause,
           parallelism: isJlcpcb ? 2 : 4,
-          optionalChecks: !isJlcpcb && !needsNativeCheck(message),
+          optionalChecks,
           onEntry: publish,
           onCatalog: publish && !message.requireFootprint && !message.requireModel &&
             (!message.requireDatasheet || isJlcpcb) ? onCatalog : undefined,
@@ -541,8 +584,9 @@ export function createLibraryService({
       isJlcpcb && checkCatalog ? { ...message, includeAssetStatus: true } : message,
       requestSignal,
     );
-    const readDetail = (kind, id, signal) => request({ action: 'detail', kind, id, signal });
-    const symbols = new Map();
+    // Filtering inspects many drawings without selecting any of them.
+    const readDetail = (kind, id, signal) =>
+      adapter.request({ action: 'detail', kind, id, signal }, { checking: true });
     const footprints = new Map();
     const readFootprint = (id, signal) => {
       if (!footprints.has(id)) footprints.set(id, readDetail('footprints', id, signal));
@@ -565,26 +609,33 @@ export function createLibraryService({
         if (detail.error) return false;
         const count = symbolPinCount(detail.symbol);
         if (terminalCount !== undefined && terminalCount !== count) return false;
+        // The validated NextPCB symbol already carries both checks. A failed
+        // package transfer cannot establish that a required footprint is absent.
+        if (includeAssetStatus && !isJlcpcb) {
+          if ((message.requireFootprint || requireModel) && !detail.footprintPreview)
+            throw new Error(missingFootprintStatus);
+          entry.hasDatasheet = detail.hasDatasheet;
+          entry.footprintPreview = detail.footprintPreview;
+        }
         if (matchFootprintPads) {
           const linked = propertyValue(detail.symbol, 'Footprint').trim();
           if (!linked) return false;
           const { footprint } = await readFootprint(linked, signal);
           if (footprintPadCount(footprint) !== count) return false;
         }
-        if (includeAssetStatus && !isJlcpcb) symbols.set(id, detail.footprintPreview);
         return true;
       },
       checkSignal,
       isJlcpcb ? 1 : 4,
       onProgress,
     );
-    if (!includeAssetStatus) return filtered;
+    if (!includeAssetStatus || !isJlcpcb) return filtered;
     return withAssetStatus(
       () => filtered,
-      ({ id }, signal) => (isJlcpcb ? jlcpcb.assetStatus(id, signal) : symbols.get(id)),
+      ({ id }, signal) => jlcpcb.assetStatus(id, signal),
       checkSignal,
       undefined,
-      { requireComplete: isJlcpcb, parallelism: isJlcpcb ? 2 : 4 },
+      { requireComplete: true, parallelism: 2 },
     );
   }
   async function readLocalFootprint(message, signal) {
@@ -703,7 +754,7 @@ export function createLibraryService({
       }
     });
   }
-  async function modelBytes(relative) {
+  async function modelBytes(relative, onProgress) {
     // Only validated official resource references, never renderer paths or URLs.
     validateOfficialModelPath(relative);
     const cache = dataDir ? path.join(dataDir, 'library-models', LIBRARY_VERSION) : undefined;
@@ -722,59 +773,66 @@ export function createLibraryService({
     }
     if (!allowModelDownloads || !cache)
       throw new Error('Prepare the bundled KiCad 3D models before previewing this package.');
-    if (!downloads.has(relative))
-      downloads.set(
-        relative,
-        (async () => {
-          const url = `https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/${LIBRARY_VERSION}/${relative.split('/').map(encodeURIComponent).join('/')}`;
-          const signal = AbortSignal.any([shutdown.signal, AbortSignal.timeout(60000)]);
-          let response;
-          for (let attempt = 0; attempt < 2; attempt++) {
-            try {
-              response = await modelFetcher(url, {
-                signal,
-                redirect: 'error',
-                credentials: 'omit',
-              });
-              break;
-            } catch {
-              if (shutdown.signal.aborted) throw new Error('Preview cancelled.');
-              if (signal.aborted)
-                throw new Error(
-                  '3D model download timed out. Check your internet connection and retry. The 2D footprint can still be used.',
-                );
-              if (attempt === 1)
-                throw new Error(
-                  '3D model download failed. Check your internet connection and retry. The 2D footprint can still be used.',
-                );
-            }
-          }
-          if (!response.ok) {
-            await response.body?.cancel();
-            if (response.status === 404)
-              throw new LibraryAssetUnavailable(
-                `The linked 3D model ${relative} is not available in the official KiCad ${LIBRARY_VERSION} library. The 2D footprint can still be used.`,
+    // The host owns the official library cache write even after a preview closes.
+    return shareCatalogRead(
+      downloads, relative, shutdown.signal,
+      async (shared, notify) => {
+        const url = `https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/${LIBRARY_VERSION}/${relative.split('/').map(encodeURIComponent).join('/')}`;
+        const signal = AbortSignal.any([shared, AbortSignal.timeout(60000)]);
+        let response;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            response = await modelFetcher(url, {
+              signal,
+              redirect: 'error',
+              credentials: 'omit',
+            });
+            break;
+          } catch {
+            if (shutdown.signal.aborted) throw new Error('Preview cancelled.');
+            if (signal.aborted)
+              throw new Error(
+                '3D model download timed out. Check your internet connection and retry. The 2D footprint can still be used.',
               );
-            throw new Error(`3D model download failed (${response.status}). Retry when online.`);
+            if (attempt === 1)
+              throw new Error(
+                '3D model download failed. Check your internet connection and retry. The 2D footprint can still be used.',
+              );
           }
-          const chunks = [];
-          let length = 0;
-          for await (const chunk of response.body) {
-            length += chunk.length;
-            if (length > 30_000_000) throw new LibraryAssetUnavailable('Model exceeds 30 MB.');
-            chunks.push(chunk);
-          }
-          const bytes = Buffer.concat(chunks);
-          if (!bytes.subarray(0, 100).toString().includes('ISO-10303-21'))
-            throw new LibraryAssetUnavailable('The download is not a STEP model.');
-          const dest = path.join(cache, relative);
-          await mkdir(path.dirname(dest), { recursive: true });
-          await writeFile(dest + '.tmp', bytes);
-          await rename(dest + '.tmp', dest);
-          return bytes;
-        })().finally(() => downloads.delete(relative)),
-      );
-    return downloads.get(relative);
+        }
+        if (!response.ok) {
+          await response.body?.cancel();
+          if (response.status === 404)
+            throw new LibraryAssetUnavailable(
+              `The linked 3D model ${relative} is not available in the official KiCad ${LIBRARY_VERSION} library. The 2D footprint can still be used.`,
+            );
+          throw new Error(`3D model download failed (${response.status}). Retry when online.`);
+        }
+        const report = fileProgress(response, 30_000_000, notify);
+        const chunks = [];
+        let length = 0;
+        for await (const chunk of response.body) {
+          length += chunk.length;
+          if (length > 30_000_000) throw new LibraryAssetUnavailable('Model exceeds 30 MB.');
+          chunks.push(chunk);
+          report?.(length);
+        }
+        if (report) {
+          notify(undefined);
+          if (length !== Number(response.headers.get('content-length')))
+            throw new Error('The model download was incomplete. Retry when online.');
+        }
+        const bytes = Buffer.concat(chunks);
+        if (!bytes.subarray(0, 100).toString().includes('ISO-10303-21'))
+          throw new LibraryAssetUnavailable('The download is not a STEP model.');
+        const dest = path.join(cache, relative);
+        await mkdir(path.dirname(dest), { recursive: true });
+        await writeFile(dest + '.tmp', bytes);
+        await rename(dest + '.tmp', dest);
+        return bytes;
+      },
+      onProgress,
+    );
   }
   async function componentModelBytes(id, index, signal) {
     signal?.throwIfAborted();
@@ -783,22 +841,23 @@ export function createLibraryService({
     if (!model) throw new Error('No model is assigned to this footprint.');
     return resolveModelBytes(id, index, model, signal);
   }
-  async function resolveModelBytes(id, index, model, signal) {
+  async function resolveModelBytes(id, index, model, signal, onProgress) {
     signal?.throwIfAborted();
-    if (id.startsWith('JLCPCB:')) return jlcpcb.modelBytes(model.path, signal);
+    if (id.startsWith('JLCPCB:')) return jlcpcb.modelBytes(model.path, signal, onProgress);
     if (id.startsWith('NextPCB:') && allowModelDownloads) {
-      const vendor = await nextpcb.modelBytes(id, index, signal);
+      const vendor = await nextpcb.modelBytes(id, index, signal, onProgress);
       if (vendor) return vendor;
     }
     const relative = model.path
       .replace(/^\$\{KICAD\d+_3DMODEL_DIR\}\//, '')
       .replace(/^\$\{KIPRJMOD\}\/(?:(?:footprints\/)?models|footprints)\//, '')
       .replace(/\.wrl$/i, '.step');
-    const bytes = (await exampleModelBytes(id, relative, packed)) ?? (await modelBytes(relative));
+    const bytes = (await exampleModelBytes(id, relative, packed)) ??
+      (await modelBytes(relative, onProgress));
     signal?.throwIfAborted();
     return bytes;
   }
-  async function loadModel(id, index, signal, encode) {
+  async function loadModel(id, index, signal, encode, onProgress) {
     if (closed || signal?.aborted) throw new Error('Preview cancelled.');
     if (modelJobs >= 2) throw new Error('Two 3D previews are loading. Try again shortly.');
     modelJobs++;
@@ -806,12 +865,31 @@ export function createLibraryService({
       const detail = await request({ action: 'detail', kind: 'footprints', id, signal });
       const model = detail.models[index];
       if (!model) throw new LibraryAssetUnavailable('No model is assigned to this footprint.');
-      const bytes = await resolveModelBytes(id, index, model, signal);
-      if (signal?.aborted || closed) throw new Error('Preview cancelled.');
-      const result = await stepParsers.run(bytes, signal, {
-        usePrepared: true,
-        responseModel: encode ? model : undefined,
-      });
+      const render = async (work, notify) => {
+        const release = encode && allowModelDownloads && id.startsWith('JLCPCB:')
+          ? stepParsers.prepare()
+          : undefined;
+        try {
+          const bytes = await resolveModelBytes(id, index, model, work, notify);
+          if (work?.aborted || closed) throw new Error('Preview cancelled.');
+          const result = await stepParsers.run(bytes, work, {
+            usePrepared: true,
+            responseModel: encode ? model : undefined,
+          });
+          if (work?.aborted || closed) throw new Error('Preview cancelled.');
+          return result;
+        } finally {
+          release?.();
+        }
+      };
+      const adapter = encode && allowModelDownloads && online[onlineFootprintLibrary(id)];
+      if (adapter) {
+        const work = signal ? AbortSignal.any([signal, shutdown.signal]) : shutdown.signal;
+        return await modelPreviews.read(
+          () => adapter.modelPreviewKey(id, index, model), work, render, onProgress,
+        );
+      }
+      const result = await render(signal, onProgress);
       return encode ? result : { ...result, model };
     } catch (error) {
       if (error instanceof CatalogHttpError && error.status === 404)
@@ -832,11 +910,12 @@ export function createLibraryService({
       return stepParsers.run(await modelBytes(relative), signal);
     },
     model: (id, index, signal) => loadModel(id, index, signal, false),
-    modelResponse: (id, index, signal) => loadModel(id, index, signal, true),
+    modelResponse: (id, index, signal, onProgress) => loadModel(id, index, signal, true, onProgress),
     close() {
       closed = true;
       shutdown.abort();
       bundledParts.clear();
+      modelPreviews.clear();
       for (const library of Object.values(online)) library.close();
       void worker?.terminate();
       for (const p of pending.values()) p.reject(new Error('Library service closed.'));

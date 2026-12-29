@@ -1,11 +1,13 @@
+import type { LoadingProgress } from '@/lib/loading-progress';
 import HomeBackdrop from './home/HomeBackdrop';
 import LoadingSignal from './LoadingSignal';
 
-export type LoadingStatus = { label: string; detail?: string };
+export type LoadingStatus = { label: string; detail?: string; progress?: LoadingProgress };
 
 export default function WorkspaceLoading({
   label,
   detail,
+  progress,
   panel = false,
 }: LoadingStatus & { panel?: boolean }) {
   return (
@@ -17,7 +19,7 @@ export default function WorkspaceLoading({
     >
       <HomeBackdrop />
       <span className="loading-content">
-        <LoadingSignal size={80} />
+        <LoadingSignal size={80} label={label} progress={progress} />
         <span className="loading-message">
           <span className="loading-caption loading-status" title={label}>
             {label}

@@ -708,7 +708,11 @@ checks: try {
       `${name} remains identifiable on hover.`,
     );
   }
-  assert.ok(await inspector.getByText('Select an object to view its properties.').isVisible());
+  assert.ok(
+    await inspector
+      .getByRole('img', { name: 'Select an object to view its properties.' })
+      .isVisible(),
+  );
   assert.equal(await placement.count(), 0, 'Placement is not a prerequisite for drawing.');
   assert.equal(await drawing.getByLabel('Placement X', { exact: true }).isVisible(), false);
   const initialNative = await page.evaluate(() => window.componentDrawing.native());
@@ -950,7 +954,11 @@ checks: try {
   await canvas.press('Control+z');
   assert.equal(await objects('graphic').count(), 0);
   assert.equal(await typeTab('Footprint').isEnabled(), true, 'Undo to the baseline unlocks tabs.');
-  assert.ok(await inspector.getByText('Select an object to view its properties.').isVisible());
+  assert.ok(
+    await inspector
+      .getByRole('img', { name: 'Select an object to view its properties.' })
+      .isVisible(),
+  );
   assert.equal(await placement.count(), 0, 'Undo to empty hides optional placement.');
   assert.equal(await setupButton().isEnabled(), true);
   await canvas.press('Control+y');

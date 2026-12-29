@@ -6,7 +6,7 @@
 
 The [Home catalog](../../resources/example-catalog/home-manifest.json) includes eighteen
 SPICE profiles. This separate collection covers the main controller
-(`U1`) in EMC Flyback and the nine [controller references](../examples/README.md#reference-circuits) under **Home → Examples → Load more**.
+(`U1`) in EMC Flyback and the nine [controller references](../examples/README.md#reference-circuits) under **Home → Examples**.
 Reviewed parameters are bundled in the internal
 [reference catalog](../../resources/example-catalog/ic-datasheets.json). OpenPE does
 not generate a separate datasheet JSON in project directories. An original vendor

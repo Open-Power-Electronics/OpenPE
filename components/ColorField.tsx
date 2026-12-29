@@ -17,7 +17,6 @@ export default function ColorField({
   composing,
   openOnMount = false,
   green,
-  resetLabel = 'Reset to default',
   resetDisabled,
   onReset,
   onEdit,
@@ -33,7 +32,6 @@ export default function ColorField({
   composing: RefObject<boolean>;
   openOnMount?: boolean;
   green?: string;
-  resetLabel?: string;
   resetDisabled: boolean;
   onReset: () => void;
   onEdit: (text: string) => void;
@@ -177,7 +175,6 @@ export default function ColorField({
             anchor={trigger.current}
             value={value.toLowerCase()}
             green={green}
-            resetLabel={resetLabel}
             resetDisabled={resetDisabled && text === undefined}
             onReset={() => {
               paletteEdited.current = true;

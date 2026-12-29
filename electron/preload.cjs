@@ -1,6 +1,21 @@
 const { contextBridge, ipcRenderer } = require('electron');
 const maxRecoveryCharacters = 96 * 1024 * 1024;
 let nextOpenProgressRequest = 0;
+function invokeOpening(channel, args, onProgress, format) {
+  if (onProgress === undefined)
+    return format
+      ? ipcRenderer.invoke(channel, ...args, undefined, format)
+      : ipcRenderer.invoke(channel, ...args);
+  if (typeof onProgress !== 'function') throw new TypeError('Invalid opening progress callback.');
+  const requestId = ++nextOpenProgressRequest;
+  const listener = (_event, reportedId, progress) => {
+    if (reportedId === requestId) onProgress(progress);
+  };
+  ipcRenderer.on('openpe:open-progress', listener);
+  return ipcRenderer
+    .invoke(channel, ...args, requestId, ...(format ? [format] : []))
+    .finally(() => ipcRenderer.removeListener('openpe:open-progress', listener));
+}
 function desktopChrome() {
   if (process.platform === 'win32' || process.platform === 'linux')
     return { titleBarOverlay: true, titleBarInset: false };
@@ -43,25 +58,13 @@ contextBridge.exposeInMainWorld('openpe', {
   },
   open: (onProgress, format) => {
     if (format !== undefined && format !== 'altium') throw new TypeError('Invalid import format.');
-    const options = format === 'altium' ? ['altium'] : [];
-    if (onProgress === undefined)
-      return format
-        ? ipcRenderer.invoke('openpe:open', undefined, format)
-        : ipcRenderer.invoke('openpe:open');
-    if (typeof onProgress !== 'function') throw new TypeError('Invalid opening progress callback.');
-    const requestId = ++nextOpenProgressRequest;
-    const listener = (_event, reportedId, progress) => {
-      if (reportedId === requestId) onProgress(progress);
-    };
-    ipcRenderer.on('openpe:open-progress', listener);
-    return ipcRenderer
-      .invoke('openpe:open', requestId, ...options)
-      .finally(() => ipcRenderer.removeListener('openpe:open-progress', listener));
+    return invokeOpening('openpe:open', [], onProgress, format);
   },
-  openRecent: (id) => ipcRenderer.invoke('openpe:open-recent', id),
+  openRecent: (id, onProgress) => invokeOpening('openpe:open-recent', [id], onProgress),
   listRecent: () => ipcRenderer.invoke('openpe:list-recent'),
   removeRecent: (id) => ipcRenderer.invoke('openpe:remove-recent', id),
   pinRecent: (id, pinned) => ipcRenderer.invoke('openpe:pin-recent', id, pinned),
+  starProject: (id, starred) => ipcRenderer.invoke('openpe:star-project', id, starred),
   previewRecent: (id) => ipcRenderer.invoke('openpe:preview-recent', id),
   onRecentChanged: (callback) => {
     const listener = () => callback();
@@ -70,19 +73,25 @@ contextBridge.exposeInMainWorld('openpe', {
   },
   acceptOpen: (openId) => ipcRenderer.invoke('openpe:accept-open', openId),
   newFile: () => ipcRenderer.invoke('openpe:new'),
-  openDefaultExample: (key) => ipcRenderer.invoke('openpe:open-default-example', key),
+  openDefaultExample: (key, onProgress) =>
+    invokeOpening('openpe:open-default-example', [key], onProgress),
   listExamples: () => ipcRenderer.invoke('openpe:list-examples'),
   previewExample: (id) => ipcRenderer.invoke('openpe:preview-example', id),
   releaseFile: (fileId) => ipcRenderer.invoke('openpe:release-file', fileId),
   revealFile: (fileId) => ipcRenderer.invoke('openpe:reveal-file', fileId),
   projectDirectory: (fileId) => ipcRenderer.invoke('openpe:project-directory', fileId),
   chooseComponentModel: (fileId) => ipcRenderer.invoke('openpe:choose-component-model', fileId),
+  listSpiceModels: (fileId) => ipcRenderer.invoke('openpe:list-spice-models', fileId),
+  openSpiceModelPage: (fileId, options) =>
+    ipcRenderer.invoke('openpe:open-spice-model-page', fileId, options),
+  importSpiceModel: (fileId) => ipcRenderer.invoke('openpe:import-spice-model', fileId),
   chooseSpiceModel: (fileId, currentLibrary) =>
     ipcRenderer.invoke('openpe:choose-spice-model', fileId, currentLibrary),
   inspectSpiceModel: (fileId, library) =>
     ipcRenderer.invoke('openpe:inspect-spice-model', fileId, library),
   projectFilePreview: (options) => ipcRenderer.invoke('openpe:project-file-preview', options),
-  projectFilePdf: (options) => ipcRenderer.invoke('openpe:project-file-pdf', options),
+  projectFilePdf: (options, onProgress) =>
+    invokeOpening('openpe:project-file-pdf', [options], onProgress),
   projectFileWrite: (options) => ipcRenderer.invoke('openpe:project-file-write', options),
   setDirty: (value) => ipcRenderer.invoke('openpe:dirty', value),
   onCloseRequested: (callback) => {
@@ -119,8 +128,8 @@ contextBridge.exposeInMainWorld('openpe', {
     ipcRenderer.invoke('openpe:query-project-folder', fileId, requestId, query),
   cancelProjectFolderQuery: (requestId) =>
     ipcRenderer.invoke('openpe:cancel-project-folder-query', requestId),
-  openProjectFolderFile: (fileId, file) =>
-    ipcRenderer.invoke('openpe:open-project-folder-file', fileId, file),
+  openProjectFolderFile: (fileId, file, onProgress) =>
+    invokeOpening('openpe:open-project-folder-file', [fileId, file], onProgress),
   showProjectFolderFile: (fileId, file) =>
     ipcRenderer.invoke('openpe:show-project-folder-file', fileId, file),
   onProjectFolderChanged: (callback) => {

@@ -159,6 +159,11 @@ export default function useSketchRuler(sketch: ModelCadSketch | null, focus?: ()
             <button
               type="button"
               aria-label={name}
+              aria-description={
+                id === 'profile'
+                  ? 'Pick a profile edge to inspect its dimensions.'
+                  : 'Pick two points to measure the distance.'
+              }
               title={name}
               className="editor-dock-tab"
               key={id}
@@ -169,48 +174,36 @@ export default function useSketchRuler(sketch: ModelCadSketch | null, focus?: ()
             </button>
           ))}
         </div>
-        {mode === 'profile' ? (
-          <>
-            {!dimension && <p>Pick a profile edge to inspect its dimensions.</p>}
-            {dimension && (
-              <div className="layout-property-section">
-                <PropertyRow label={'Center ' + u} value={mm(dimension.position.x)} />
-                <PropertyRow
-                  label={(dimension.root ? 'Root ' : 'Center ') + v}
-                  value={mm(
-                    dimension.position.y -
-                      (dimension.root ? dimension.size.y / 2 - dimension.root : 0),
-                  )}
-                />
-                <PropertyRow
-                  label={dimension.horizontalLabel ?? (dimension.diameter ? 'Diameter' : 'Width')}
-                  value={mm(dimension.size.x)}
-                />
-                {!dimension.diameter && (
-                  <PropertyRow
-                    label={dimension.verticalLabel ?? 'Height'}
-                    value={mm(dimension.size.y - (dimension.root ?? 0))}
-                  />
-                )}
-                {dimension.root && <PropertyRow label="Radius" value={mm(dimension.root)} />}
-                {dimension.corner && (
-                  <PropertyRow
-                    label={dimension.corner.kind === 'fillet' ? 'Radius' : 'Chamfer'}
-                    value={mm(dimension.corner.distance)}
-                  />
-                )}
-              </div>
+        {mode === 'profile' && dimension && (
+          <div className="layout-property-section">
+            <PropertyRow label={'Center ' + u} value={mm(dimension.position.x)} />
+            <PropertyRow
+              label={(dimension.root ? 'Root ' : 'Center ') + v}
+              value={mm(
+                dimension.position.y - (dimension.root ? dimension.size.y / 2 - dimension.root : 0),
+              )}
+            />
+            <PropertyRow
+              label={dimension.horizontalLabel ?? (dimension.diameter ? 'Diameter' : 'Width')}
+              value={mm(dimension.size.x)}
+            />
+            {!dimension.diameter && (
+              <PropertyRow
+                label={dimension.verticalLabel ?? 'Height'}
+                value={mm(dimension.size.y - (dimension.root ?? 0))}
+              />
             )}
-          </>
-        ) : (
+            {dimension.root && <PropertyRow label="Radius" value={mm(dimension.root)} />}
+            {dimension.corner && (
+              <PropertyRow
+                label={dimension.corner.kind === 'fillet' ? 'Radius' : 'Chamfer'}
+                value={mm(dimension.corner.distance)}
+              />
+            )}
+          </div>
+        )}
+        {mode === 'distance' && (
           <>
-            <p>
-              {!start
-                ? 'Pick the first point.'
-                : !reading?.end
-                  ? 'Pick the second point.'
-                  : 'Pick a new starting point to measure again.'}
-            </p>
             {start && end && (
               <div className="layout-property-section">
                 <PropertyRow

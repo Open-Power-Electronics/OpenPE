@@ -183,7 +183,7 @@ Reply links, Edit, Wrap code and transcript disclosures use their existing neutr
 
 ## Agent notifications
 
-**Settings → Workspace → Agent workflow → Agent notifications** is a desktop
+**Settings → Agents → Agent workflow → Agent notifications** is a desktop
 switch, off by default and shared across Workbench conversations. An enabled
 turn can send one system notification while the window is in the background
 or its conversation is hidden, including Home, another project or session,
@@ -201,8 +201,9 @@ draft and focus intact until the user closes the last modal. Then reveal
 the conversation from the most recent valid click. Turning off notifications
 cancels the pending switch.
 
-Settings shows reported denial, unsupported notifications or delivery failure and
-directs users to system settings when permission is unknown. Never request
+Settings shows reported denial, unsupported notifications or delivery failure.
+When permission is unknown, the switch’s accessible description directs users
+to system settings. Never request
 permission repeatedly. [Electron bridge](../api/electron.md) owns
 title freshness and delivery limits.
 

@@ -5,9 +5,8 @@ import {
   minKernelTriangles,
 } from '../../../lib/kernel/assembly';
 
-// Build the exact flat layout consumed by the WebGPU ray loop. Keeping this
-// private to the geometry job avoids allocating a second tree of JS objects,
-// serializing it and then translating a dependency's internal node format.
+// Build the same flat preorder as the Rust kernel. The geometry job adds
+// the GPU traversal links in place once both child ranges are known.
 const largeBins = 16;
 const smallBins = 6;
 const boxStride = 6;

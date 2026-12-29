@@ -133,11 +133,6 @@
 .geometryHeader > h3 {
   overflow-wrap: anywhere;
 }
-.labelHint {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--font-small);
-}
 .legend {
   display: grid;
   gap: var(--properties-column-gap);

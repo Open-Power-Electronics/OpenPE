@@ -62,6 +62,8 @@ entry, and a pending retry cannot confirm an unverified match.
   is one example. Selection reads a fresh catalog page for the code, requires
   a unique match and checks the name and manufacturer against unexpired
   entries. Only availability and check time update in the catalog cache.
+  An older search that finishes after a refresh uses the newer observation
+  for the same code, name and manufacturer before applying the supply filters.
 - An explicit `library.price` request for the LCSC distributor can use the
   JLCPCB code separately. The LCSC storefront must match the exact shared
   part code, full part number and available manufacturer metadata.
@@ -76,6 +78,8 @@ entry, and a pending retry cannot confirm an unverified match.
   product binding uses the full MPN and manufacturer from NextPCB. The host
   keeps only identity and availability from search pages. A refresh reads
   current tiers from the storefront and never requests a product HTML page.
+  Price and stock filters on an older page can include a restocked item
+  when the verified SKU and HQ part number match the refresh.
 
 Results contain up to four distinct SKUs with valid USD unit prices by order
 quantity, the manufacturer's label and stock where available. No matching
@@ -90,8 +94,16 @@ resolved bundled symbol's native `Datasheet` property on approved manufacturer
 literature paths. NextPCB uses **HQ Online** and JLCPCB uses **JLCPCB**.
 Catalog browsing, selection and CAD previews do not download PDFs.
 
-HQ Online uses the NextPCB component detail record. JLCPCB reads a fresh
-catalog page and keeps the signed PDF locator in the host. For their own catalog
+HQ Online uses the NextPCB component detail record. The host can reuse the
+validated PDF link once while that exact record remains cached. A retry or
+an expired record requires a new lookup. JLCPCB can share a pending exact
+lookup with a price request. The latest verified selection's quote can
+supply one signed locator to the same component if its catalog record
+advertises a datasheet. The host checks the component code, the unique OSS
+date and lifetime, and requires at least one minute of validity remaining.
+The locator expires locally within 30 seconds. A new search or quote replaces
+it. Otherwise the host requests a fresh locator. Signed queries stay in the
+host. For their own catalog
 entries the host uses the exact provider identity. For explicit Agent queries
 of a supplier PDF for other entries it requires a unique full part-number and
 available manufacturer match on the first provider page. KiCad uses the
@@ -112,10 +124,15 @@ redirects. A missing or unsupported reference disables the Datasheet tab for tha
 component while the chooser is open and returns to the drawing preview.
 Download and parse failures allow retry.
 
-Each PDF is limited to 32 MiB. A cancellable worker rasterizes only the
+Each PDF is limited to 32 MiB. Concurrent requests for the same catalog kind,
+ID and source share pending lookups and transfers. Each caller can leave
+independently. The last cancellation stops the read. A cancellable worker
+loads PDF.js during the download and rasterizes only the
 requested page, up to 2,400 pixels on the longest side and 8 MiB per PNG.
 The service allows two concurrent previews with a 45-second deadline and
 briefly retains up to two successfully parsed PDFs in memory for paging.
+Each preview keeps its slot and remains cancellable during PDF.js cleanup.
+The host returns the result only after the worker exits successfully.
 Leaving the Datasheet tab, changing the component or closing the chooser cancels
 pending work. Pages scroll continuously from top to bottom in both the inline
 preview and the expanded window. The reader loads nearby pages on demand, one

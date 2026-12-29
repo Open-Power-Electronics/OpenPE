@@ -31,7 +31,11 @@ window.probeSource=()=>{
   setProbe({kind:'current',id:supply.id});
 };
 window.chooseExample=async id=>{const next=await openBrowserExample(id);setProbe(null);setProject(next);return next.id;};
-window.prepareModelReferenceRun=async()=>{const p=await openBrowserExample('reference-lm2596-to220-5-buck');delete p.simulationModels;setProject(p);setProbe({kind:'voltage',id:p.schematic.labels.find(label=>label.text==='VOUT').id});};
+window.prepareModelReferenceRun=async()=>{
+  const {simulationModels,...project}=await openBrowserExample('reference-lm2596-to220-5-buck');
+  setProject(project);
+  setProbe({kind:'voltage',id:project.schematic.labels.find(label=>label.text==='VOUT').id});
+};
 return <><div ref={host} className="simulation-settings-host" style={{width:280,height:720}}/><div ref={wave}/>
 <SimulationDialog project={project} fileId="00000000-0000-4000-8000-000000000001" visible sourcePending={false} probe={probe} settingsHost={host} waveformHost={wave} onWaveformVisibilityChange={()=>{}} onStoreModels={(models,expectedSource)=>{if(expectedSource!==serializeProject(project))return false;window.storedModelReferences=models;setProject({...project,simulationModels:models});return true;}}/>
 <div id="source-specimens" style={{position:'absolute',left:320,top:40,width:760,background:'white',padding:20}}><h2>Voltage source symbols</h2>
@@ -196,7 +200,7 @@ try {
     await headings.filter({ hasText: /^I\(V1\)$/ }).waitFor();
     assert.equal(simulationRequests, previousRequests + 1, file);
     assert.equal(lastDeck.traces[0].label, signal, file);
-    assert.equal(lastDeck.modelIds.length, file === 'emc-flyback' ? 5 : 1, file);
+    assert.equal(lastDeck.modelIds.length, 1, file);
     const add = page.getByRole('combobox', { name: 'Add waveform', exact: true });
     await add.click();
     await page.getByRole('option', { name: signal, exact: true }).click();
@@ -255,14 +259,12 @@ try {
   );
   await page.getByRole('button', { name: 'Run', exact: true }).click();
   await page.getByRole('alert').filter({ hasText: 'could not converge at 1.76724 ms' }).waitFor();
-  await page
-    .getByRole('button', { name: 'Use default timing (10 ms, 0.2 µs)', exact: true })
-    .waitFor();
+  const resetTiming = page.getByRole('button', { name: 'Reset', exact: true });
+  await resetTiming.waitFor();
+  assert.equal(await resetTiming.getAttribute('title'), 'Duration 10 ms, max. time step 0.2 µs');
   await page.screenshot({ path: `${uiOutput}/lm2735-convergence-recovery.png` });
   const requests = simulationRequests;
-  await page
-    .getByRole('button', { name: 'Use default timing (10 ms, 0.2 µs)', exact: true })
-    .click();
+  await resetTiming.click();
   assert.equal(await duration.inputValue(), '10');
   assert.equal(await step.inputValue(), '0.2');
   assert.equal(await page.getByRole('alert').count(), 0);

@@ -1,5 +1,6 @@
 import { lm2596SourceModel, referenceModels } from '../reference-models';
 import powerModels from '../../resources/power-models-lock.json';
+import reviewedLibraries from '../../plugins/spice-simulation/resources/reviewed-libraries.json';
 
 /** Portable references to separate immutable pinned model files. */
 export type SimulationModelReference = { id: string; sha256: string; file: string };
@@ -15,6 +16,7 @@ export const simulationModelDefinitions = [
     file: `models/${model.id.replace(/^reference-/, '').toUpperCase()}.lib`,
   })),
   ...Object.values(powerModels.projects),
+  ...reviewedLibraries.map(({ id, sha256, file }) => ({ id, sha256, file })),
 ];
 const definitionsByFile = new Map<string, SimulationModelReference>();
 const caseInsensitiveFiles = new Set<string>();

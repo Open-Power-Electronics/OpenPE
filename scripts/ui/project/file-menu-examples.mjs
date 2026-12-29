@@ -225,7 +225,7 @@ try {
       await page.getByRole('heading', { name: 'Reference circuits', exact: true }).count(),
       0,
     );
-    assert.equal(await page.getByRole('button', { name: 'Load more', exact: true }).count(), 1);
+    assert.equal(await page.getByRole('button', { name: 'Next Examples page', exact: true }).count(), 1);
 
     const recentMenu = await showBranch(page, 'Recent');
     const fileMenu = menu(page, 'File');

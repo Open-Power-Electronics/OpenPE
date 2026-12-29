@@ -17,6 +17,7 @@ const mountRenderer = await buildRendererFixture({
     import RuleSettings from './components/rules/RuleSettings';
     import Settings from './components/SettingsDialog';
     import SpiceChooser from './plugins/spice-simulation/renderer/SpiceModelChooser';
+    import SpiceDownloads from './plugins/spice-simulation/renderer/SpiceModelDownloads';
     import{appearanceVariables,defaultAppearance}from'./lib/appearance';
     import{workbenchPCBDesignRules}from'./lib/design-rule-checks';
     const footprint={id:'fixture',models:[]};
@@ -30,10 +31,11 @@ const mountRenderer = await buildRendererFixture({
         onCancel={()=>{window.closeChoice='cancel';setMode('generic');}}
         onConfirm={async(saveFirst)=>{window.confirmSaveFirst=saveFirst;window.closeChoice=saveFirst?'save':'discard';setPendingAction(window.closeChoice);}}/>;
       if(mode==='multi-action')return <Dialog title="Multiple actions" onClose={()=>setMode('generic')}
-        footer={<><FooterAction label="Reset to default" variant="secondary" onClick={()=>{}}/>
+        footer={<><FooterAction label="Reset" variant="secondary" onClick={()=>{}}/>
           <FooterAction label="Cancel" variant="secondary" onClick={()=>setMode('generic')}/>
           <FooterAction label="Apply" onClick={()=>{}}/></>}>Content</Dialog>;
-      if(mode==='spice') return <SpiceChooser component="U1 · LM25017" initialSearch="LM25017" onClose={()=>{}} onBrowse={()=>{}} onChoose={()=>{}} modelIssue={()=>''}/>;
+      if(mode==='spice') return <SpiceDownloads initialSearch="LM25017" onClose={()=>{}}/>;
+      if(mode==='local') return <SpiceChooser component="U1 · LM25017" fileId="fixture" onClose={()=>{}} onBrowse={()=>{}} onChoose={()=>{}} modelIssue={()=>''}/>;
       if(mode==='rules') return <RuleSettings erc={{}} drc={workbenchPCBDesignRules} arc={{}} componentBounds={{}}
         retainedDraft={{current:null}} blockedReason="" onApply={()=>true} onClose={()=>setMode('generic')}/>;
       if(mode==='settings') return <Settings appearance={appearance} agents={[]} detecting={false} error="" onClose={()=>{}} onDetect={async()=>{}}/>;
@@ -72,7 +74,10 @@ try {
   await page.goto('http://localhost');
   await page.evaluate(
     () =>
-      (window.openpe = { connection: async () => ({ base: 'http://localhost', token: 'test' }) }),
+      (window.openpe = {
+        listSpiceModels: async () => [],
+        connection: async () => ({ base: 'http://localhost', token: 'test' }),
+      }),
   );
   await mountRenderer(page);
   for (const theme of ['light', 'dark']) {
@@ -80,13 +85,14 @@ try {
       const styles = [];
       const viewportHeight = width === 1480 ? 1000 : 800;
       await page.setViewportSize({ width, height: viewportHeight });
-      for (const [mode, name, action] of [
-        ['spice', 'Choose SPICE model', 'Download'],
-        ['chooser', 'Components', 'Place'],
+      for (const [mode, name, action, secondary = []] of [
+        ['spice', 'Download SPICE models', 'Download', ['Import', 'Refresh']],
+        ['local', 'Choose local SPICE model', 'Apply', ['Browse']],
+        ['chooser', 'Components', 'Place', ['Refresh']],
         ['footprint', 'Footprints', 'Assign'],
-        ['placement', 'Footprint placement', 'Place'],
+        ['placement', 'Footprint placement', 'Place', ['Refresh']],
         ['assignment', 'Choose component model', 'Update'],
-        ['settings', 'Settings', 'Done'],
+        ['settings', 'Settings', 'Done', ['Reset', 'Apply']],
         ['models', 'Component models', 'Done'],
       ]) {
         await page.evaluate((mode) => window.show(mode), mode);
@@ -95,10 +101,7 @@ try {
         const dialog = page.getByRole('dialog', { name, exact: true });
         await dialog.waitFor();
         await page.evaluate((theme) => window.theme(theme), theme);
-        await assertFooterActions(
-          dialog.locator('.dialog-footer'),
-          mode === 'settings' ? ['Reset', 'Apply', action] : [action],
-        );
+        await assertFooterActions(dialog.locator('.dialog-footer'), [...secondary, action]);
         const style = await dialog.evaluate((element) => {
           const footer = element.querySelector('.dialog-footer'),
             rect = footer.getBoundingClientRect();
@@ -290,10 +293,10 @@ try {
   await page.evaluate(() => window.show('multi-action'));
   const multiAction = page.getByRole('dialog', { name: 'Multiple actions', exact: true });
   await multiAction.waitFor();
-  await assertFooterActions(multiAction.locator('.dialog-footer'), ['Reset to default', 'Cancel', 'Apply']);
+  await assertFooterActions(multiAction.locator('.dialog-footer'), ['Reset', 'Cancel', 'Apply']);
   await page.setViewportSize({ width: 360, height: 760 });
   const multiActionFooter = multiAction.locator('.dialog-footer');
-  for (const label of ['Reset to default', 'Cancel', 'Apply'])
+  for (const label of ['Reset', 'Cancel', 'Apply'])
     await assertTextAction(multiActionFooter.getByRole('button', { name: label, exact: true }), label);
   assert.equal(
     await multiActionFooter.evaluate((element) => element.scrollWidth <= element.clientWidth),
@@ -303,8 +306,8 @@ try {
   await page.evaluate(() => window.show('rules'));
   const rules = page.getByRole('dialog', { name: 'Rules', exact: true });
   await rules.waitFor();
-  await assertFooterActions(rules.locator('.dialog-footer'), ['Reset to default', 'Done']);
-  await rules.getByRole('button', { name: 'Reset to default', exact: true }).press('Enter');
+  await assertFooterActions(rules.locator('.dialog-footer'), ['Reset', 'Done']);
+  await rules.getByRole('button', { name: 'Reset', exact: true }).press('Enter');
   const reset = page.getByRole('dialog', { name: 'Reset rule settings?', exact: true });
   await assertFooterActions(reset.locator('.dialog-footer'), ['Cancel', 'Reset']);
   await reset.getByRole('button', { name: 'Cancel', exact: true }).press('Enter');

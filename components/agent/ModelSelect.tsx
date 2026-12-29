@@ -440,7 +440,7 @@ export default function ModelSelect({
           <span className="agent-settings-effort" title={effortLabel}>
             {effortLabel}
           </span>
-          <ChevronDown aria-hidden="true" />
+          <ChevronDown className="select-chevron" aria-hidden="true" />
         </button>
       ) : (
         <Select
@@ -506,7 +506,7 @@ export default function ModelSelect({
               selectedLabel={modelLabel}
               compact
               showChevron={false}
-              suffix={<ChevronRight size={14} aria-hidden="true" />}
+              suffix={<ChevronRight className="select-chevron" size={14} aria-hidden="true" />}
               triggerClassName="agent-settings-model-row"
               popupClassName="agent-settings-menu composer-choice-menu"
               popupMatchWidth="content"

@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { temporaryDirectory } from '../fixtures/temporary-directory';
 import { annotationFixture } from '../fixtures/annotation';
+import { readAgentFiles } from '../../components/agent/read-agent-files';
 import {
   validateAnnotations,
   annotationContext,
@@ -362,6 +363,27 @@ test('bounded annotation snapshots survive session recovery and reject paths, UR
       }),
     /Invalid annotation/,
   );
+});
+
+test('Home transfers a validated file selection to an independent unsent draft', async () => {
+  const signal = new AbortController().signal;
+  const files = await readAgentFiles([], [new File(['5 V, 2 A'], 'load.txt')], signal);
+  const session = createSession('', files);
+  assert.deepEqual(session.files, files);
+  assert.notEqual(session.files, files);
+  assert.equal(session.draft, '');
+  assert.deepEqual(session.messages, []);
+  const state = { sessions: [session], activeSessionId: session.id };
+  assert.deepEqual(restoreSessions(structuredClone(state)), state);
+  await assert.rejects(
+    readAgentFiles(files, [new File(['ok'], 'a.txt'), new File(['bad'], 'b.exe')], signal),
+    /File 2 of 2/,
+  );
+  assert.equal(files.length, 1);
+  assert.throws(() => createSession('Check', [...files, ...files, ...files, ...files, ...files]));
+  files.length = 0;
+  assert.equal(session.files?.length, 1);
+  assert.equal(createSession().files, undefined);
 });
 
 test('file attachments validate at both boundaries, recover and replay only metadata', () => {

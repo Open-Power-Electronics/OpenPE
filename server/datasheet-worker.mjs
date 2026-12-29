@@ -1,7 +1,9 @@
 import { parentPort, workerData } from 'node:worker_threads';
+import { once } from 'node:events';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import 'pdfjs-dist/legacy/build/pdf.worker.mjs';
 import { libraryPdfOutline, searchLibraryPdf } from './library/pdf-content.mjs';
 import {
   attachmentPage,
@@ -14,8 +16,9 @@ const root = path
   .replaceAll('\\', '/');
 let loading;
 try {
+  const [data] = await once(parentPort, 'message');
   loading = getDocument({
-    data: workerData.bytes,
+    data,
     isEvalSupported: false,
     useSystemFonts: false,
     ...(workerData.includeText ? {} : { canvasMaxAreaInBytes: 128 * 1024 * 1024 }),

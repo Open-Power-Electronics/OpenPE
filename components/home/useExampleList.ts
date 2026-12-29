@@ -1,15 +1,75 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { DiscoveredExample, RecentProject } from '@/lib/bridge';
-import { homeExamples, homeReferences } from '@/lib/home-examples';
+import type { DiscoveredExample, RecentProject, StarredProjects } from '@/lib/bridge';
+import { homeExampleCatalog, homeExamples, homeReferences } from '@/lib/home-examples';
 import { projectDisplayName } from '../project/project-display-name';
+
+const browserKey = 'openpe.starredExamples';
+const noStars: StarredProjects = { examples: [], entries: [] };
+
+function browserStars(): StarredProjects {
+  const saved = localStorage.getItem(browserKey);
+  if (saved === null) return noStars;
+  const examples = JSON.parse(saved);
+  if (
+    !Array.isArray(examples) ||
+    new Set(examples).size !== examples.length ||
+    !examples.every((id) => homeExampleCatalog.some((item) => item.id === id))
+  )
+    throw new Error('Invalid starred examples.');
+  return { examples, entries: [] };
+}
+
+function displayProject(entry: RecentProject) {
+  return entry.id.startsWith('recent:')
+    ? { ...entry, title: projectDisplayName(entry.title) }
+    : entry;
+}
+
+// A pinned example uses its catalog ID. Ordinary history uses the opaque native ID.
+export function projectStars(
+  stars: StarredProjects,
+  catalog: readonly RecentProject[],
+  discovered: readonly DiscoveredExample[] | null,
+) {
+  const aliases = new Map(discovered?.map((entry) => [entry.recentId, entry.id]));
+  const byId = new Map(catalog.map((entry) => [entry.id, entry]));
+  const selected = new Set(stars.examples);
+  const starred: RecentProject[] = [];
+  for (const entry of stars.entries) {
+    const exampleId = aliases.get(entry.id);
+    if (exampleId && selected.has(exampleId)) continue;
+    if (exampleId) {
+      aliases.delete(entry.id);
+      aliases.set(exampleId, entry.id);
+    }
+    selected.add(entry.id);
+    starred.push(displayProject(entry));
+  }
+  for (const id of stars.examples) {
+    const example = byId.get(id);
+    if (example) starred.push(example);
+  }
+  const starId = (id: string) => aliases.get(id) ?? id;
+  return { starred, starId, isStarred: (id: string) => selected.has(starId(id)) };
+}
 
 export function useExampleList(active: boolean, screen: string) {
   const [discovered, setDiscovered] = useState<DiscoveredExample[] | null>(null);
   const [recent, setRecent] = useState<RecentProject[]>([]);
+  const [stars, setStars] = useState<StarredProjects>(noStars);
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
   useEffect(() => {
-    if (!active || !window.openpe) return;
+    if (!active) return;
+    if (!window.openpe) {
+      try {
+        setStars(browserStars());
+        setError('');
+      } catch {
+        setError('Could not read starred examples.');
+      }
+      return;
+    }
     let current = true,
       request = 0;
     const reload = async () => {
@@ -21,8 +81,10 @@ export function useExampleList(active: boolean, screen: string) {
       if (!current || token !== request) return;
       const [examplesResult, recentResult] = results;
       if (examplesResult.status === 'fulfilled') setDiscovered(examplesResult.value.entries);
-      if (recentResult.status === 'fulfilled') setRecent(recentResult.value.entries);
-      else setRecent([]);
+      if (recentResult.status === 'fulfilled') {
+        setRecent(recentResult.value.entries);
+        setStars(recentResult.value.starred ?? noStars);
+      } else setRecent([]);
       setRevision((value) => value + 1);
       setError(
         results
@@ -52,11 +114,7 @@ export function useExampleList(active: boolean, screen: string) {
       {
         id: 'recent-heading',
         title: 'Recent',
-        examples: recent.map((entry) =>
-          entry.id.startsWith('recent:')
-            ? { ...entry, title: projectDisplayName(entry.title) }
-            : entry,
-        ),
+        examples: recent.map(displayProject),
       },
       {
         id: 'example-heading',
@@ -84,5 +142,24 @@ export function useExampleList(active: boolean, screen: string) {
     ],
     [discovered, recent],
   );
-  return { sections, error, revision };
+  const { starred, isStarred, starId } = useMemo(
+    () =>
+      projectStars(
+        stars,
+        sections.slice(1).flatMap<RecentProject>((s) => s.examples),
+        discovered,
+      ),
+    [stars, sections, discovered],
+  );
+  async function toggleStar(id: string) {
+    const key = starId(id);
+    if (window.openpe) return window.openpe.starProject(key, !isStarred(id));
+    const { examples } = browserStars();
+    const next = examples.includes(key)
+      ? examples.filter((item) => item !== key)
+      : [key, ...examples];
+    localStorage.setItem(browserKey, JSON.stringify(next));
+    setStars({ examples: next, entries: [] });
+  }
+  return { sections, starred, isStarred, toggleStar, error, revision };
 }

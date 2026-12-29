@@ -27,10 +27,14 @@ impl Bounds {
             if !x.is_finite() || !y.is_finite() || !z.is_finite() {
                 return Err(Failure::Bounds);
             }
-            let low = f64::from(x.min(y).min(z));
-            let high = f64::from(x.max(y).max(z));
+            // All three values are finite. Use ordered comparisons so the
+            // Wasm loop does not need NaN handling for every min and max.
+            let (low, high) = if x < y { (x, y) } else { (y, x) };
+            let low = f64::from(if z < low { z } else { low });
+            let high = f64::from(if z > high { z } else { high });
             // Include points reconstructed from the rounded base and edges.
-            let margin = (low.abs().max(high.abs()) + 1.0) / 4_194_304.0;
+            let magnitude = if -low > high { -low } else { high };
+            let margin = (magnitude + 1.0) / 4_194_304.0;
             bounds.low[axis] = (low - margin) as f32;
             bounds.high[axis] = (high + margin) as f32;
             if !bounds.low[axis].is_finite() || !bounds.high[axis].is_finite() {
@@ -101,36 +105,62 @@ struct Split {
 
 fn split<const N: usize>(
     triangles: &[Triangle],
-    bounds: Bounds,
     min: [f64; 3],
     max: [f64; 3],
-) -> Option<Split> {
-    // Match the JS cost of 0.8 triangle tests per branch.
-    let mut best = bounds.area() * (triangles.len() as f64 - 0.8);
-    let mut chosen = None;
+) -> Option<(Bounds, Split)> {
+    let mut scales = [0.0; 3];
     for axis in 0..3 {
         let span = max[axis] - min[axis];
-        if span == 0.0 {
-            continue;
+        if span > 0.0 {
+            scales[axis] = N as f64 / span;
         }
-        let scale = N as f64 / span;
-        let mut bins = [Bin::EMPTY; N];
-        for triangle in triangles {
+    }
+
+    // Load each triangle once for all three axes. Explicit calls let Wasm
+    // use fixed offsets for each pair of centre coordinates.
+    let mut axes = [[Bin::EMPTY; N]; 3];
+    for triangle in triangles {
+        let mut place = |axis: usize| {
+            let scale = scales[axis];
+            if scale == 0.0 {
+                return;
+            }
             let position = (triangle.bounds.center_twice(axis) - min[axis]) * scale;
-            let bin = &mut bins[(position as usize).min(N - 1)];
+            let bin = &mut axes[axis][(position as usize).min(N - 1)];
             bin.bounds.include(triangle.bounds);
             bin.count += 1;
+        };
+        place(0);
+        place(1);
+        place(2);
+    }
+
+    let mut bounds = Bounds::EMPTY;
+    let mut best = None;
+    let mut chosen = None;
+    for axis in 0..3 {
+        let scale = scales[axis];
+        if scale == 0.0 {
+            continue;
         }
+        let bins = &axes[axis];
         let mut suffix = [0.0; N];
         let mut right = Bin::EMPTY;
         for i in (1..N).rev() {
             suffix[i] = right.merge(bins[i]);
         }
+        // The suffix and bin zero on any active axis cover every triangle.
+        // Recover the parent bounds once and keep the JS branch cost.
+        let cost_limit = best.get_or_insert_with(|| {
+            bounds = right.bounds;
+            bounds.include(bins[0].bounds);
+            bounds.area() * (triangles.len() as f64 - 0.8)
+        });
         let mut left = Bin::EMPTY;
         for i in 1..N {
             let cost = left.merge(bins[i - 1]) + suffix[i];
-            if cost < best {
-                best = cost;
+            if cost < *cost_limit {
+                *cost_limit = cost;
                 chosen = Some(Split {
                     axis,
                     cut: min[axis] + i as f64 / scale,
@@ -138,7 +168,7 @@ fn split<const N: usize>(
             }
         }
     }
-    chosen
+    chosen.map(|split| (bounds, split))
 }
 
 fn partition(triangles: &mut [Triangle], split: Split) -> usize {
@@ -155,32 +185,10 @@ fn partition(triangles: &mut [Triangle], split: Split) -> usize {
     left
 }
 
-fn branch(
-    nodes: &mut Vec<[u32; 8]>,
-    triangles: &mut [Triangle],
-    start: usize,
-    depth: u8,
-) -> Result<(), Failure> {
-    let node = nodes.len();
-    if node >= MAX_NODES {
-        return Err(Failure::Nodes);
-    }
-    let mut bounds = Bounds::EMPTY;
-    let count = triangles.len();
-    if count <= 3 {
-        for triangle in triangles.iter() {
-            bounds.include(triangle.bounds);
-        }
-        let mut leaf = bounds.node();
-        leaf[3] = start as u32;
-        leaf[7] = count as u32;
-        nodes.push(leaf);
-        return Ok(());
-    }
+fn choose_split(triangles: &[Triangle]) -> Option<(Bounds, Split)> {
     let mut min = [f64::INFINITY; 3];
     let mut max = [f64::NEG_INFINITY; 3];
     for triangle in triangles.iter() {
-        bounds.include(triangle.bounds);
         for axis in 0..3 {
             let value = triangle.bounds.center_twice(axis);
             if min[axis] > value {
@@ -191,16 +199,33 @@ fn branch(
             }
         }
     }
-    nodes.push(bounds.node());
-    if depth < 48
-        && let Some(split) = if count > 64 {
-            split::<16>(triangles, bounds, min, max)
-        } else {
-            split::<6>(triangles, bounds, min, max)
-        }
+    if min == max {
+        None
+    } else if triangles.len() > 64 {
+        split::<16>(triangles, min, max)
+    } else {
+        split::<6>(triangles, min, max)
+    }
+}
+
+fn branch(
+    nodes: &mut Vec<[u32; 8]>,
+    triangles: &mut [Triangle],
+    start: usize,
+    depth: u8,
+) -> Result<(), Failure> {
+    let node = nodes.len();
+    if node >= MAX_NODES {
+        return Err(Failure::Nodes);
+    }
+    let count = triangles.len();
+    if count > 3
+        && depth < 48
+        && let Some((bounds, split)) = choose_split(triangles)
     {
         let middle = partition(triangles, split);
         if middle > 0 && middle < count {
+            nodes.push(bounds.node());
             let (left, right) = triangles.split_at_mut(middle);
             branch(nodes, left, start, depth + 1)?;
             branch(nodes, right, start + middle, depth + 1)?;
@@ -211,8 +236,14 @@ fn branch(
     if count > 0xffff {
         return Err(Failure::Coincident);
     }
-    nodes[node][3] = start as u32;
-    nodes[node][7] = count as u32;
+    let mut bounds = Bounds::EMPTY;
+    for triangle in triangles.iter() {
+        bounds.include(triangle.bounds);
+    }
+    let mut leaf = bounds.node();
+    leaf[3] = start as u32;
+    leaf[7] = count as u32;
+    nodes.push(leaf);
     Ok(())
 }
 
@@ -242,6 +273,37 @@ pub(super) fn build(positions: &[Vertex], faces: &[Face]) -> Result<Tree, Failur
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sparse_bins_recover_parent_bounds_and_keep_the_first_tied_axis() {
+        // Cross the 6-bin / 16-bin threshold with zero, one or two flat axes.
+        for count in [64, 65] {
+            for first in 0..3 {
+                let mut expected = Bounds::EMPTY;
+                let mut triangles = Vec::new();
+                for source in 0..count {
+                    let offset = if source % 2 == 0 { -16. } else { 8. };
+                    let mut bounds = Bounds {
+                        low: [-1.; 3],
+                        high: [1.; 3],
+                    };
+                    for axis in first..3 {
+                        bounds.low[axis] += offset;
+                        bounds.high[axis] += offset;
+                    }
+                    expected.include(bounds);
+                    triangles.push(Triangle { bounds, source });
+                }
+                let (bounds, split) = choose_split(&triangles).unwrap();
+                assert_eq!(bounds.node(), expected.node());
+                assert_eq!(split.axis, first);
+                assert_eq!(
+                    partition(&mut triangles, split),
+                    (count as usize).div_ceil(2)
+                );
+            }
+        }
+    }
 
     #[test]
     fn branch_skips_both_leaves_and_preserves_coincident_faces() {

@@ -69,7 +69,7 @@ export class ExampleProjects {
     return { entries, warnings };
   }
 
-  openDefault(key, { generation, checkOrigin } = {}) {
+  openDefault(key, { generation, checkOrigin, onProgress } = {}) {
     if (
       typeof key !== 'string' ||
       (!this.fixedCatalog.has(key) && !/^example:local-[a-f0-9]{64}$/.test(key))
@@ -79,7 +79,7 @@ export class ExampleProjects {
     if (pending && pending.generation === generation) return pending.opening;
     // A replacement renderer must wait for the old grant and Git operation
     // to settle, then read the current files under its own authority.
-    const start = () => this.#open(key, checkOrigin);
+    const start = () => this.#open(key, checkOrigin, onProgress);
     const request = pending ? pending.opening.then(start, start) : start();
     const opening = request.finally(() => {
       if (this.busy.get(key)?.opening === opening) this.busy.delete(key);
@@ -106,7 +106,7 @@ export class ExampleProjects {
     });
   }
 
-  async #open(key, checkOrigin) {
+  async #open(key, checkOrigin, onProgress) {
     // Only opaque local keys need discovery. A fixed project can open even
     // when an unrelated folder is missing or the discovery limit is exceeded.
     if (!this.fixedCatalog.has(key)) {
@@ -123,7 +123,7 @@ export class ExampleProjects {
       checkOrigin?.();
       const file = await this.#file(entry);
       checkOrigin?.();
-      return await this.#openProject(entry, file, checkOrigin);
+      return await this.#openProject(entry, file, checkOrigin, onProgress);
     } finally {
       const resume = this.#waiting.shift();
       if (resume) resume();
@@ -131,12 +131,12 @@ export class ExampleProjects {
     }
   }
 
-  async #openProject(entry, file, checkOrigin) {
+  async #openProject(entry, file, checkOrigin, onProgress) {
     const existingGrant = this.grants.find(file);
     // A recovered project can already show this example. Opening it again leads back there,
     // unless the example has changed since.
     if (!existingGrant && this.grants.findOpen(file)) {
-      const bundle = await readNativeProject(file, this.resourceRoot);
+      const bundle = await readNativeProject(file, this.resourceRoot, undefined, { onProgress });
       await checkRecovered(this.grants, bundle, checkOrigin);
       checkOrigin?.();
       const recovered = this.grants.findOpen(file);
@@ -151,7 +151,9 @@ export class ExampleProjects {
     let fileId;
     try {
       fileId = this.grants.create(file);
-      const bundle = await readNativeProject(file, this.resourceRoot, this.grants.locks(fileId));
+      const bundle = await readNativeProject(
+        file, this.resourceRoot, this.grants.locks(fileId), { onProgress },
+      );
       checkOrigin?.();
       const snapshot = prepareExampleSnapshot(bundle);
       if (this.grants.get(fileId) !== file)

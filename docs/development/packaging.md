@@ -32,7 +32,7 @@ To try either Linux package, follow [Install the app](../DEVELOPMENT.md#install-
 
 `package.json` supplies the version and supported package targets.
 
-macOS arm64 beta builds use a local ad hoc signature to seal the finished app
+macOS arm64 builds use a local ad hoc signature to seal the finished app
 bundle. The embedded ngspice, Pulsim and thermal files retain their pinned bytes inside
 that seal. This build uses no Apple signing credentials and is not notarized.
 
@@ -41,6 +41,11 @@ that seal. This build uses no Apple signing credentials and is not notarized.
 The [Release build workflow](../../.github/workflows/release-build.yml) runs
 manually with read-only repository access. It builds candidates for review.
 Tagging and publication are separate maintainer actions.
+
+Starting with v0.3.0, use `OpenPE <version>` for GitHub release titles and
+`OpenPE v<version>` for release note headings. Publish desktop releases
+without a prerelease label or the GitHub **Pre-release** flag unless the
+maintainer explicitly requests a prerelease.
 
 1. Review the [release notes](../releases/v0.3.2.md), the Home update highlights
    and the version in `package.json`, `package-lock.json` and the workflow

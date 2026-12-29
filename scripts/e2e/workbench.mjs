@@ -222,8 +222,10 @@ async function checkHome(page) {
   assert.equal(await canvas.count(), 0);
   // Idle Home must not fabricate an active document or write a recovery file.
   await page.waitForFunction(
-    (count) => document.querySelectorAll('.home-example-preview > svg > defs').length === count,
-    homeManifest.examples.length,
+    () =>
+      document.querySelectorAll(
+        '.home-examples:has([aria-label="Next Examples page"]) .home-example-list:not([inert]) .home-example-preview > svg > defs',
+      ).length === 6,
   );
   await capture('home.png');
   await page.setViewportSize({ width: 1120, height: 760 });
@@ -282,7 +284,7 @@ async function checkHome(page) {
   );
   assert.match(
     await page.getByLabel('Describe your circuit', { exact: true }).getAttribute('placeholder'),
-    /^Let’s build your circuit\. Try “.+”$/,
+    /^(?:Power|Charge|Drive|Build|Convert|Run) [^“”"]+\.$/,
   );
   await page.getByLabel('Describe your circuit', { exact: true }).fill('');
   await page.getByRole('button', { name: 'New project', exact: true }).click();

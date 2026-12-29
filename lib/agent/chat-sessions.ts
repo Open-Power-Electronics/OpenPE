@@ -130,8 +130,14 @@ export function updateSession(
   return { sessions, activeSessionId: selected.id };
 }
 
-export function createSession(draft = ''): ChatSession {
-  return { id: crypto.randomUUID(), messages: [], draft };
+export function createSession(draft = '', files?: AgentFile[]): ChatSession {
+  validateAgentFiles(files);
+  return {
+    id: crypto.randomUUID(),
+    messages: [],
+    draft,
+    ...(files?.length && { files: structuredClone(files) }),
+  };
 }
 
 /** An untouched conversation is only a place to start. Everything else is worth keeping. */

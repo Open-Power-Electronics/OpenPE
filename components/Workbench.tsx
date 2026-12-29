@@ -80,6 +80,7 @@ import {
   NetLabelIcon,
   NoConnectIcon,
   SheetIcon,
+  SpiceModelIcon,
   SymbolIcon,
   WireIcon,
 } from './EditorIcons';
@@ -125,7 +126,7 @@ import {
   type SheetDetails,
   type SheetPropertiesDraft,
 } from './schematic/SchematicSheets';
-import { api } from '@/lib/bridge';
+import { api, type NativeProjectOpenProgress } from '@/lib/bridge';
 import { downloadBytes, downloadText, prepareProjectDownloads } from '@/lib/download';
 import { projectExportFormats, type ProjectExportFormat } from '@/lib/export/formats';
 import {
@@ -152,6 +153,7 @@ import type {
 } from './parts/component-rule-target';
 import { pcbFillRuleContext } from '@/lib/pcb/clearance-sources';
 import WorkspaceLoading, { type LoadingStatus } from './WorkspaceLoading';
+import { measuredBody, trackBytes } from '@/lib/loading-progress';
 import { useProjectOpening, type ProjectOpening } from './project/useProjectOpening';
 import LoadingSignal from './LoadingSignal';
 import {
@@ -255,7 +257,7 @@ import {
 } from '@/lib/schematic/selection-filters';
 import GridDensityControl, { editorGridSettings, type GridView } from './GridDensityControl';
 import AgentPicker from './agent/AgentPicker';
-import Home from './home/Home';
+import Home, { type HomeBrief } from './home/Home';
 import { useExampleList } from './home/useExampleList';
 import { projectDisplayName } from './project/project-display-name';
 import { homeExampleCatalog, type HomeExampleId as ExampleId } from '@/lib/home-examples';
@@ -299,6 +301,7 @@ import { captureAgentPresentation } from '@/context/agent-presentation';
 import { agentSource, type AgentWorkspaceContext } from '@/context/agent-workspace-context';
 import { resolveDesignTargets } from '@/context/agent-reference-context';
 import type { DesignReference } from '@/lib/agent/references';
+import { prepareSpiceModelRequest } from '../plugins/spice-simulation/renderer/model-request';
 import { captureAgentPadPlacementRules } from '@/context/agent-pad-placement-context';
 import {
   agentProject,
@@ -334,6 +337,7 @@ import type {
 import { schematicPolylines, schematicTextBoxes, schematicTexts } from '@/lib/schematic/text';
 import {
   createLibraryPart,
+  displayPartReference,
   displayPartValue,
   onlineFootprintLibrary,
   partFields,
@@ -378,6 +382,9 @@ declare global {
 
 const SourceEditor = lazy(() => import('./project/SourceEditor'));
 const ProjectFolderFile = lazy(() => import('./project/ProjectFolderFile'));
+const SpiceModelDownloads = lazy(
+  () => import('../plugins/spice-simulation/renderer/SpiceModelDownloads'),
+);
 const SimulationDialog = lazy(
   () => import('../plugins/spice-simulation/renderer/SimulationDialog'),
 );
@@ -459,6 +466,7 @@ const RetainedSchematicToolbar = memo(
 type Modal =
   | 'power'
   | 'library'
+  | 'spice-models'
   | 'settings'
   | 'agent-settings'
   | 'rules'
@@ -590,12 +598,12 @@ export default function Workbench({
     project: Project | (() => Promise<Project>),
     name: string,
     dirty: boolean,
-    brief?: string,
+    brief?: HomeBrief,
     fileId?: string,
     openKey?: string,
     browserAssembly?: BrowserAssembly,
     saved?: SavedProject,
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   onProjectSaved?: (id: string, saved: SavedProject) => void;
   losesConversations?: (id: string) => boolean;
   onCloseProject: (id: string, deletesConversations?: boolean) => Promise<boolean>;
@@ -716,7 +724,7 @@ export default function Workbench({
   );
   const exampleList = useExampleList(active, screen);
   const beforePlugins = useRef<'home' | 'workspace'>(initialState ? 'workspace' : 'home');
-  const [homeBrief, setHomeBrief] = useState('');
+  const [homeBrief, setHomeBrief] = useState<HomeBrief>({ text: '', files: [] });
   function openPlugins() {
     cancelProjectOpen();
     cancelPendingNavigation();
@@ -975,6 +983,24 @@ export default function Workbench({
   const browserAssembly = useRef<BrowserAssembly | null>(initialBrowserAssembly ?? null);
   const confirmBusyRef = useRef(false);
   const [view, setView] = useState<EditorView>(sourceDraft !== null ? 'source' : 'canvas');
+  const canDownloadModels = Boolean(
+    active &&
+      screen === 'workspace' &&
+      view === 'canvas' &&
+      spiceAvailable &&
+      doc &&
+      fileId &&
+      typeof window !== 'undefined' &&
+      window.openpe &&
+      !sourcePending &&
+      !coreSnapshot.editingBlocked &&
+      !projectClosing &&
+      !rawMode &&
+      !confirmation,
+  );
+  useEffect(() => {
+    if (modal === 'spice-models' && !canDownloadModels) setModal(null);
+  }, [modal, canDownloadModels]);
   const [preparingView, setPreparingView] = useState<EditorView | null>(null);
   const preparingLayout = (preparingView ?? view) === 'layout';
   useEffect(() => {
@@ -2954,9 +2980,12 @@ export default function Workbench({
     void openDocument();
   }
   function openingProjectName(id: string) {
-    return exampleList.sections
-      .flatMap<{ id: string; title: string }>(({ examples }) => examples)
-      .find((entry) => entry.id === id)?.title;
+    return (
+      exampleList.sections
+        .flatMap<{ id: string; title: string }>(({ examples }) => examples)
+        .find((entry) => entry.id === id)?.title ??
+      exampleList.starred.find((entry) => entry.id === id)?.title
+    );
   }
   async function openDocument({
     recentId,
@@ -2975,17 +3004,15 @@ export default function Workbench({
           : null,
         async (opening) => {
           const { report } = opening;
+          const reading = ({ stage, name, progress }: NativeProjectOpenProgress) =>
+            report({
+              label: stage === 'reading' ? 'Reading project files' : 'Validating project files',
+              detail: recentName ?? projectDisplayName(name),
+              progress,
+            });
           const result = recentId
-            ? await bridge.openRecent(recentId)
-            : await bridge.open(
-                ({ stage, name }) =>
-                  report({
-                    label:
-                      stage === 'reading' ? 'Reading project files' : 'Validating project files',
-                    detail: projectDisplayName(name),
-                  }),
-                format,
-              );
+            ? await bridge.openRecent(recentId, reading)
+            : await bridge.open(reading, format);
           if (!result || opening.signal.aborted) return;
           if ('fileId' in result) {
             await opening.ready();
@@ -3009,7 +3036,7 @@ export default function Workbench({
             loaded,
             result.name,
             false,
-            '',
+            undefined,
             grant,
             undefined,
             undefined,
@@ -3022,7 +3049,7 @@ export default function Workbench({
       fileInput.current?.click();
     }
   }
-  function newFile(example?: ExampleId, brief = '', rename = false) {
+  function newFile(example?: ExampleId, brief?: HomeBrief, rename = false) {
     if (example?.startsWith('recent:')) {
       void openDocument({ recentId: example, rename });
       return;
@@ -3039,10 +3066,17 @@ export default function Workbench({
         const createNext = async () => {
           if (!example) return createBlankProject();
           if (!globalThis.OPENPE_DESKTOP_PACKAGE)
-            return (await import('@/lib/browser-home-example')).openBrowserExample(example);
+            return (await import('@/lib/browser-home-example')).openBrowserExample(
+              example,
+              undefined,
+              (progress) => opening.report({
+                label: progress ? 'Unpacking project files' : 'Validating project',
+                progress,
+              }),
+            );
           throw new Error('Opening a bundled project requires the desktop bridge.');
         };
-        await onAddProject(
+        const created = await onAddProject(
           { ...opening, rename },
           createNext,
           name,
@@ -3051,6 +3085,8 @@ export default function Workbench({
           undefined,
           example ? `example:${example}` : undefined,
         );
+        if (created && brief)
+          setHomeBrief((current) => (current === brief ? { text: '', files: [] } : current));
       },
     );
   }
@@ -4939,16 +4975,17 @@ export default function Workbench({
   );
   const applyChatProposal = useEditorAction(onApply);
   const openChatSettings = useCallback(() => setModal('agent-settings'), []);
-  const newSessionOpener = useRef<Element | null>(null);
+  const composerFocus = useRef<{ opener: Element | null; atEnd: boolean } | null>(null);
   const requestNewSession = useEditorAction(() => {
     const opener = document.activeElement;
     if (!onNewProjectSession(documentId)) return false;
-    newSessionOpener.current = opener;
+    composerFocus.current = { opener, atEnd: false };
     return true;
   });
   useLayoutEffect(() => {
-    const opener = newSessionOpener.current;
-    newSessionOpener.current = null;
+    const focus = composerFocus.current;
+    composerFocus.current = null;
+    const opener = focus?.opener;
     if (
       !opener ||
       !active ||
@@ -4961,7 +4998,10 @@ export default function Workbench({
       workspaceElement.current?.querySelector<HTMLTextAreaElement>(
         '.chat-panel:not([hidden]) .composer textarea',
       ) ?? null;
-    if (visibleEditTarget(field)) field.focus({ preventScroll: true });
+    if (visibleEditTarget(field)) {
+      field.focus({ preventScroll: true });
+      if (focus.atEnd) field.setSelectionRange(field.value.length, field.value.length);
+    }
   }, [sessionState, active, screen, sidebarVisible]);
   const newChatSession = useEditorAction(() => {
     const candidate = createSession();
@@ -5924,6 +5964,11 @@ export default function Workbench({
   const openSchematicPower = useEditorAction(async () => {
     if (await changeView('canvas')) setModal('power');
   });
+  const openSpiceModelDownloads = useEditorAction(() => {
+    if (canDownloadModels && canUseEditCommands() && !schematicComposing.current)
+      setModal('spice-models');
+  });
+  const modelDownloadsOpen = modal === 'spice-models';
   const powerChooserOpen = modal === 'power';
   const schematicCanvasView = view === 'canvas';
   const sheetPlacementDisabled =
@@ -5951,6 +5996,24 @@ export default function Workbench({
         <ToolButton label="Add component" onClick={openSchematicLibrary}>
           <SymbolIcon size={17} aria-hidden="true" />
         </ToolButton>
+        {spiceAvailable && (
+          <ToolButton
+            label="Download SPICE models"
+            hint={
+              canDownloadModels
+                ? 'Download SPICE models'
+                : 'Open an editable desktop project to download SPICE models'
+            }
+            active={modelDownloadsOpen}
+            opensDialog
+            disabled={!canDownloadModels}
+            onKeyDown={guardButtonActivation}
+            onKeyUp={guardButtonActivation}
+            onClick={openSpiceModelDownloads}
+          >
+            <SpiceModelIcon size={17} aria-hidden />
+          </ToolButton>
+        )}
         <ToolButton
           label="Wire"
           active={schematicCanvasView && tool === 'wire'}
@@ -5996,6 +6059,10 @@ export default function Workbench({
       powerChooserOpen,
       activeMarker,
       openSchematicLibrary,
+      spiceAvailable,
+      canDownloadModels,
+      modelDownloadsOpen,
+      openSpiceModelDownloads,
       openSchematicPower,
       activateSchematicWire,
       activateSchematicTool,
@@ -6231,6 +6298,45 @@ export default function Workbench({
     // The property commit has already advanced Core beyond this render's doc.
     // Save reads that live Core through applySource(), preserving its guards.
     void save(saveAs);
+  });
+  const buildSpiceModel = useEditorAction(() => {
+    if (
+      !canEditProperties() ||
+      !part ||
+      !doc ||
+      !spiceAvailable ||
+      rawMode ||
+      projectClosing ||
+      stoppingReplies ||
+      schematicComposing.current ||
+      !canUseEditCommands() ||
+      core.getSnapshot().sourceDraft !== null
+    )
+      return;
+    const session = sessions.find((item) => item.id === activeSessionId);
+    if (!session) return;
+    try {
+      const prepared = prepareSpiceModelRequest(session, {
+        kind: 'component',
+        sheetId: doc.id,
+        id: part.id,
+        label: displayPartReference(part, doc.libraries[part.libId]),
+      });
+      composerFocus.current = { opener: document.activeElement, atEnd: true };
+      setSidebarVisible(true);
+      // A streaming reply may have appended messages since the click.
+      setSessions((current) =>
+        current.map((item) =>
+          item.id === session.id &&
+          item.draft === session.draft &&
+          item.references === session.references
+            ? { ...item, draft: prepared.draft, references: prepared.references }
+            : item,
+        ),
+      );
+    } catch (error) {
+      reportError((error as Error).message);
+    }
   });
   const saveCurrentPartProperties = useEditorAction(
     (
@@ -6502,6 +6608,7 @@ export default function Workbench({
         {screen === 'home' && (
           <Home
             exampleList={exampleList}
+            homeColumns={appearanceSettings.appearance.homeColumns}
             active={active}
             inert={projectOpening}
             brief={homeBrief}
@@ -6513,7 +6620,7 @@ export default function Workbench({
             onNew={(brief) => newFile(undefined, brief)}
             onOpen={() => void open()}
             onExample={(id) => newFile(id)}
-            onRenameRecent={(id) => newFile(id, '', true)}
+            onRenameRecent={(id) => newFile(id, undefined, true)}
             onResume={onSelectProject}
             onNewSession={onNewProjectSession}
             onSessionAction={onProjectSessionAction}
@@ -6953,6 +7060,7 @@ export default function Workbench({
                                         canPickRuleTarget ? startRuleTargetPick : undefined
                                       }
                                       spiceAvailable={spiceAvailable}
+                                      onBuildModel={rawMode ? undefined : buildSpiceModel}
                                       powerTarget={powerMember ? setPowerTarget : undefined}
                                       fileId={fileId}
                                       projectSource={source}
@@ -7689,8 +7797,13 @@ export default function Workbench({
               async (opening) => {
                 const companions = selected.filter((file) => /\.fcstd$/i.test(file.name));
                 if (companions.length > 1) throw new Error('Choose just one matching .FCStd file.');
+                const advance = trackBytes(
+                  selected.reduce((total, file) => total + file.size, 0),
+                  (progress) => opening.report({ label: 'Reading selected files', progress }),
+                );
+                const read = (file: File) => measuredBody(file.stream(), opening.signal, advance);
                 const browserFile = companions.length
-                  ? await readBrowserAssembly(companions[0])
+                  ? await readBrowserAssembly(companions[0], read, opening.signal)
                   : undefined;
                 const files = await Promise.all(
                   selected.map(async (file) => {
@@ -7700,7 +7813,7 @@ export default function Workbench({
                         source: browserFile.source,
                         encoding: 'fcstd' as const,
                       };
-                    return { name: file.name, source: await file.text() };
+                    return { name: file.name, source: await read(file).text() };
                   }),
                 );
                 opening.report({ label: 'Validating selected files' });
@@ -7712,7 +7825,7 @@ export default function Workbench({
                   d,
                   f.name,
                   false,
-                  '',
+                  undefined,
                   undefined,
                   `browser:${f.name}:${d.id}`,
                   browserFile,
@@ -7783,6 +7896,16 @@ export default function Workbench({
           <div className="project-opening-screen" data-project-opening>
             <WorkspaceLoading {...projectOpeningStatus} />
           </div>
+        )}
+        {modal === 'spice-models' && canDownloadModels && (
+          <DeferredDialog title="Download SPICE models" onClose={() => setModal(null)}>
+            <SpiceModelDownloads
+              key={fileId}
+              fileId={fileId}
+              initialSearch={part ? partFields(part).MPN || displayPartValue(part) : ''}
+              onClose={() => setModal(null)}
+            />
+          </DeferredDialog>
         )}
         {(modal === 'library' || modal === 'power') && doc && (
           <DeferredDialog title="Choose symbol" onClose={() => setModal(null)}>

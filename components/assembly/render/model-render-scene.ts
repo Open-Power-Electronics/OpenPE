@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   defaultRenderSettings,
   studioColors,
+  studioLamps,
   type ModelRenderSettings,
 } from './model-render-settings';
 import { createModelCopperRelief } from '../model-copper-relief';
@@ -352,7 +353,6 @@ export function createModelRenderScene(
         targets: THREE.MeshPhysicalMaterial[];
       }
     | undefined;
-  scene.environmentIntensity = settings.environment / 100;
   const floorMaterial = new THREE.MeshPhysicalMaterial({
     color: 0xc9ced3,
     roughness: 0.62,
@@ -363,11 +363,7 @@ export function createModelRenderScene(
   floor.name = modelRenderFloorName;
   floor.userData.modelMeasurementExcluded = true;
   floor.raycast = () => {};
-  const lights = [
-    new THREE.RectAreaLight(settings.keyColor, 13 * (settings.key / 100), 1, 1),
-    new THREE.RectAreaLight(settings.fillColor, 1.75 * (settings.fill / 100), 1, 1),
-    new THREE.RectAreaLight(settings.rimColor, 4.8 * (settings.rim / 100), 1, 1),
-  ];
+  const lights = studioLamps.map(() => new THREE.RectAreaLight());
   for (const light of lights) light.up.set(0, 0, 1);
   scene.add(assembly, floor, ...lights);
   let signature = '';
@@ -522,6 +518,14 @@ export function createModelRenderScene(
     textures = [...nextTextures.values()];
     pending = images;
     prepareImages();
+    updateLighting(settings, bounds, dark);
+    scene.updateMatrixWorld(true);
+    signature = nextSignature;
+    return true;
+  }
+  function updateLighting(next: ModelRenderSettings, bounds: THREE.Box3, dark: boolean) {
+    settings = next;
+    scene.environmentIntensity = settings.environment / 100;
     const { center, span, minZ } = framing(bounds);
     floor.position.set(center.x, center.y, minZ - Math.max(0.01, span * 0.001));
     floor.scale.set(span * modelRenderFloorScale, span * modelRenderFloorScale, 1);
@@ -538,8 +542,12 @@ export function createModelRenderScene(
       [1.25, 1.45],
       [0.45, 1.45],
     ];
+    const power = [13, 1.75, 4.8];
     const rotation = new THREE.Matrix4().makeRotationZ(THREE.MathUtils.degToRad(settings.rotation));
     lights.forEach((light, index) => {
+      const lamp = studioLamps[index];
+      light.color.set(settings[`${lamp}Color`]);
+      light.intensity = power[index] * (settings[lamp] / 100);
       light.position
         .fromArray(positions[index])
         .applyMatrix4(rotation)
@@ -548,10 +556,8 @@ export function createModelRenderScene(
       light.width = sizes[index][0] * span;
       light.height = sizes[index][1] * span;
       light.lookAt(center);
+      light.updateMatrixWorld(true);
     });
-    scene.updateMatrixWorld(true);
-    signature = nextSignature;
-    return true;
   }
   let building:
     | {
@@ -567,6 +573,7 @@ export function createModelRenderScene(
   }
   return {
     scene,
+    updateLighting,
     prepareImages,
     cancelSync,
     sync(bounds: THREE.Box3, dark: boolean, until = Infinity) {

@@ -216,7 +216,7 @@ try {
     };
     await checkPlacement();
     await page.waitForFunction(
-      () => document.querySelectorAll('.home-example-preview > svg > defs').length === 9,
+      () => document.querySelectorAll('.home-example-preview > svg > defs').length === 6,
     );
     await page.screenshot({ path: `${evidence}/home-update-notice.png`, animations: 'disabled' });
     await page.setViewportSize({ width: 650, height: 610 });
@@ -243,22 +243,26 @@ try {
     const examples = home.getByRole('region', { name: 'Examples', exact: true });
     assert.deepEqual(await recent.locator('.home-example h3').allTextContents(), []);
     assert.deepEqual(
-      await examples.locator('.home-example h3').allTextContents(),
-      manifest.examples.map((entry) => entry.title),
+      await examples.locator('.home-example-list:not([inert]) h3').allTextContents(),
+      manifest.examples.slice(0, 6).map((entry) => entry.title),
     );
     await page.waitForFunction(
-      () => document.querySelectorAll('.home-example-preview > svg > defs').length === 9,
+      () => document.querySelectorAll('.home-example-preview > svg > defs').length === 6,
     );
     assert.equal(await page.getByTestId('schematic-canvas').count(), 0);
-    assert.equal(await home.locator('.home-example').count(), manifest.examples.length);
+    assert.equal(
+      await examples.locator('.home-example-list:not([inert]) .home-example').count(),
+      6,
+    );
     assert.equal(await home.getByRole('heading', { name: 'Reference circuits' }).count(), 0);
-    const titles = examples.locator('.home-example h3');
+    const titles = examples.locator('.home-example-list:not([inert]) h3');
     assert.equal(await home.locator('.home-brand').innerText(), 'OpenPE');
     await checkHomeBrief(page);
     await page.waitForFunction(() =>
       [...document.images].every((img) => img.complete && img.naturalWidth > 0),
     );
     assert.equal(await backdrop.getAttribute('aria-hidden'), 'true');
+    await page.setViewportSize({ width: 1440, height: 720 });
     const homeViewport = await homeScroll.boundingBox();
     assert.deepEqual(await backdrop.boundingBox(), homeViewport);
     const scrollTop = await homeScroll.evaluate((el) => {
@@ -268,6 +272,7 @@ try {
     assert.ok(scrollTop > 0);
     assert.deepEqual(await backdrop.boundingBox(), homeViewport);
     await homeScroll.evaluate((el) => (el.scrollTop = 0));
+    await page.setViewportSize({ width: 1440, height: 1040 });
     await page.emulateMedia({ forcedColors: 'active' });
     await backdrop.waitFor({ state: 'hidden' });
 
@@ -325,7 +330,7 @@ try {
     assert.ok(await homeScroll.evaluate((el) => el.scrollWidth <= el.clientWidth));
     assert.equal(
       await examples
-        .locator('.home-example-list')
+        .locator('.home-example-list:not([inert])')
         .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length),
       2,
     );
@@ -351,6 +356,23 @@ try {
     await page.keyboard.press('Escape');
     console.log('Reference Home direct Settings pointer, keyboard and focus checks passed.');
 
+    const attach = home.getByRole('button', { name: 'Attach files', exact: true });
+    const picker = home.locator('.home-composer input[type=file]');
+    const sample = { name: 'brief.txt', mimeType: 'text/plain', buffer: Buffer.from('5 V, 2 A') };
+    await attach.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
+    const chooser = page.waitForEvent('filechooser');
+    await attach.click();
+    await (await chooser).setFiles(sample);
+    const preview = home.getByRole('button', { name: 'Preview brief.txt', exact: true });
+    await preview.waitFor();
+    assert.equal(await button('Start project').isEnabled(), true);
+    await preview.click();
+    assert.equal(await page.getByRole('region', { name: 'File contents' }).innerText(), '5 V, 2 A');
+    await page.keyboard.press('Escape');
+    await home.getByRole('button', { name: 'Remove brief.txt' }).click();
+    assert.equal(await button('Start project').isDisabled(), true);
+    await picker.setInputFiles(sample);
+    await preview.waitFor();
     const brief = 'Create a low-pass filter';
     await home.getByRole('textbox', { name: 'Describe your circuit', exact: true }).fill(brief);
     await button('Start project').click();
@@ -364,14 +386,16 @@ try {
       0,
       'Starting from Home must transfer the brief without sending it.',
     );
-    console.log('Reference Home brief handoff check passed.');
+    await page.getByRole('button', { name: 'Preview brief.txt', exact: true }).waitFor();
+    console.log('Home transferred the brief and pending file to the unsent draft.');
     let emcSource;
     const projects = page.locator('.project-navigation:visible > [data-project-id]');
     for (const [index, entry] of catalog.entries()) {
       console.log(`Checking ${entry.title} schematic and Layout.`);
       await button('Home').click();
       await examples.waitFor();
-      assert.equal(await titles.count(), manifest.examples.length);
+      assert.equal(await preview.count(), 0);
+      assert.equal(await titles.count(), 6);
       await openHomeExample(page, entry.title);
       await page.getByTestId('schematic-canvas').waitFor();
       console.log(`${entry.title}: schematic opened.`);
@@ -473,6 +497,7 @@ async function checkHomeBrief(page) {
       fade.currentTime += fade.effect.getTiming().duration;
       return el.placeholder;
     });
+    assert.doesNotMatch(previous, /["“”]|^Try /);
     examples.add(previous);
     await page.waitForFunction(
       (old) => document.querySelector('.home-composer textarea').placeholder !== old,

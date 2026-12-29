@@ -299,8 +299,11 @@ try {
   assert.equal(await page.locator('[data-saved-result-loading]').count(), 0);
   assert.ok((await page.evaluate(() => window.savedResultStages)).includes('preparing'));
   const full = page.getByRole('checkbox', { name: 'Keep full waveforms' });
+  const storage = page.locator('.simulation-storage');
   assert.equal(await full.isChecked(), false);
+  assert.equal(await storage.innerText(), 'Keep full waveforms');
   await full.check();
+  assert.equal(await storage.innerText(), 'Keep full waveforms');
   assert.ok(
     (await page.evaluate(() => window.fixture.context().settings)).some(
       (row) => row.label === 'Keep full waveforms' && row.value === 'On',
@@ -390,6 +393,13 @@ try {
   await assertPlot();
   await assertTiming(storedConfig.stop, storedConfig.step);
   assert.equal(await full.isChecked(), true);
+  await full.uncheck();
+  await storage
+    .getByRole('status')
+    .filter({ hasText: /replace the full waveforms/ })
+    .waitFor();
+  await full.check();
+  assert.equal(await storage.innerText(), 'Keep full waveforms');
   storedFull = false;
   assert.deepEqual(await page.evaluate(() => window.fixture.context().resultConfig), storedConfig);
   assert.deepEqual(await page.evaluate(() => window.fixture.context().result.timeRange), [

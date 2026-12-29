@@ -5,15 +5,26 @@ export async function homeExampleCard(page, title) {
   const section = page.getByRole('region', { name: 'Examples', exact: true });
   const heading = section.getByRole('button', { name: 'Examples', exact: true });
   if ((await heading.getAttribute('aria-expanded')) === 'false') await heading.click();
-  const card = section.getByRole('button', { name: `Open ${title} example`, exact: true });
-  const more = section.getByRole('button', { name: 'Load more', exact: true });
-  const cards = section.locator('.home-example');
-  while (!(await card.count()) && (await more.count())) {
-    const before = await cards.count();
-    await more.click();
-    assert.ok((await cards.count()) > before, 'Load more must append example cards.');
+  const track = section.locator('.home-project-pages');
+  const card = section
+    .locator('.home-example-list:not([inert])')
+    .getByRole('button', { name: `Open ${title} example`, exact: true });
+  if (await card.count()) return card;
+  const previous = section.getByRole('button', { name: 'Previous Examples page' });
+  const next = section.getByRole('button', { name: 'Next Examples page' });
+  for (const direction of [previous, next]) {
+    while ((await direction.count()) && (await direction.isEnabled())) {
+      const current = track.locator('.home-example-list:not([inert])');
+      const index = await current.evaluate((node) =>
+        Array.from(node.parentElement.children).indexOf(node),
+      );
+      await direction.click();
+      const target = direction === previous ? index - 1 : index + 1;
+      await track.locator(`.home-example-list:nth-child(${target + 1}):not([inert])`).waitFor();
+      if (await card.count()) return card;
+    }
   }
-  return card;
+  assert.fail(`Missing Home example: ${title}`);
 }
 
 export async function openHomeExample(page, title) {

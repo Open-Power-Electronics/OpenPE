@@ -1,7 +1,16 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactElement } from 'react';
-import { ArrowRight, Ellipsis, FolderOpen, ListMinus, Pencil, Pin, PinOff } from 'lucide-react';
+import {
+  ArrowRight,
+  Ellipsis,
+  FolderOpen,
+  ListMinus,
+  Pencil,
+  Pin,
+  PinOff,
+  Star,
+} from 'lucide-react';
 import type { RecentProject } from '@/lib/bridge';
 import CanvasContextMenu from '../CanvasContextMenu';
 import SchematicThumbnail from '../schematic/SchematicThumbnail';
@@ -14,6 +23,8 @@ export default function HomeProjectCard({
   revision,
   loadPreview,
   onOpen,
+  isStarred,
+  onToggleStar,
   onRename,
   onError,
 }: {
@@ -23,6 +34,8 @@ export default function HomeProjectCard({
   revision: number;
   loadPreview?: (id: string) => Promise<ReactElement>;
   onOpen: (id: string) => void;
+  isStarred: (id: string) => boolean;
+  onToggleStar: (id: string) => Promise<void>;
   onRename: (id: string) => void;
   onError: (message: string) => void;
 }) {
@@ -33,6 +46,7 @@ export default function HomeProjectCard({
   const native = entry.id.startsWith('recent:');
   const discovered = entry.id.startsWith('local-');
   const hostPreview = native || discovered;
+  const starred = isStarred(entry.id);
   useEffect(() => {
     if (!active || hostPreview || !loadPreview || preview) return;
     let activeRequest = true;
@@ -112,6 +126,25 @@ export default function HomeProjectCard({
           </div>
           <small style={{ overflowWrap: 'anywhere' }}>{entry.description}</small>
         </div>
+      </button>
+      <button
+        type="button"
+        className="icon-button home-project-star"
+        aria-label={`Star ${entry.title}`}
+        aria-pressed={starred}
+        title={starred ? 'Unstar project' : 'Star project'}
+        onKeyDown={guardButtonActivation}
+        onKeyUp={guardButtonActivation}
+        onClick={async () => {
+          try {
+            await onToggleStar(entry.id);
+            onError('');
+          } catch (error) {
+            onError(error instanceof Error ? error.message : 'Could not update starred projects.');
+          }
+        }}
+      >
+        <Star size={16} aria-hidden="true" fill={starred ? 'currentColor' : 'none'} />
       </button>
       <CanvasContextMenu
         target={target}

@@ -57,7 +57,7 @@ export function useProjectOpening(
     setStatus(initial);
     const report = (stage: LoadingStatus) => {
       if (!signal.aborted && pending.current === controller)
-        setStatus((current) => ({ ...current, ...stage }));
+        setStatus((current) => ({ detail: current?.detail, ...stage }));
     };
     const ready = async () => {
       // Paint the filename before CPU-bound validation. A Settings dialog

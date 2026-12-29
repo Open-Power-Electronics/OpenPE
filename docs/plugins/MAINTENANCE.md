@@ -95,7 +95,7 @@ records, verified caches and bundled runtimes.
 
 Simulation attributes remain editable through Source. Simulation tags stay available independently of installation. When enabled, SPICE and Pulsim expose their respective Schematic controls and Properties for tagged components. The service checks each route independently. A late reply cannot re-enable closed tools.
 
-[SPICE](spice-simulation.md), [Pulsim](power-simulation.md) and [Layout Thermal](layout-thermal.md) manage cancellation, restoration and result retention independently. Closing an analysis through Disable or Uninstall cancels active plugin work, including [tag measurements](layout-parasitics.md#measuring-tagged-routes), [EMC reviews](emc-analysis.md) and the [Power Integrity worker and SPICE import](power-integrity.md#import-from-spice). Disabling SPICE also cancels that import. [PE Layout Skill](pe-layout-skill.md) revokes guidance reads and cancels turns using the skill.
+[SPICE](spice-simulation.md), [Pulsim](power-simulation.md) and [Layout Thermal](layout-thermal.md) manage cancellation, restoration and result retention independently. Closing an analysis through Disable or Uninstall cancels active plugin work, including [tag measurements](layout-parasitics.md#measuring-tagged-routes), [EMC reviews](emc-analysis.md) and the [Power Integrity worker and SPICE import](power-integrity.md#import-from-spice). Disabling SPICE also cancels that import and [model downloads](SERVICE.md#spice-model-downloads-and-inspection). The local model library stays on disk. [PE Layout Skill](pe-layout-skill.md) revokes guidance reads and cancels turns using the skill.
 
 ## Project data directories
 

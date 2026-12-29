@@ -198,7 +198,21 @@ test('Home thumbnails and deferred browser copies match the original projects wi
       renderToStaticMarkup(createElement(SchematicThumbnail, { circuit: project.schematic })),
       id,
     );
-    const copy = await openBrowserExample(id, (nativeId) => nativeId);
+    let completed = 0;
+    let total = 0;
+    let finished = false;
+    const copy = await openBrowserExample(id, (nativeId) => nativeId, (progress) => {
+      assert.equal(finished, false);
+      if (!progress) {
+        finished = true;
+        return;
+      }
+      total ||= progress.total;
+      assert.equal(progress.total, total);
+      assert.ok(progress.completed > completed && progress.completed <= total);
+      completed = progress.completed;
+    });
+    assert.ok(finished && total > 0 && completed === total, id);
     assert.ok(isOwnedProject(copy) && isOwnedProjectNode(copy.nativeFiles!), id);
     assert.equal(isOwnedProject(project), false, id);
     assert.equal(serializeProject(copy), serializeProject(project), id);

@@ -10,7 +10,7 @@ For project-specific editing fields, see [component Properties](../components/pr
 
 These sections always appear in that order, with headers above independently scrolling content. They start open in the ordinary dock. Opening a plugin panel reveals the sidebar and moves the sections to the bottom, where they start collapsed and can expand independently. The panel fills the space above them. Closing the panel restores the ordinary section layout and expansion.
 
-Unselected Properties in Schematic, Layout and Assembly use the shared icon/text empty state, centred horizontally and vertically in the available Properties body. Name relevant selection targets for each view. A selected wire awaiting inspection explains how to display its length. Annotation mode directs users to exit it before inspecting properties. Properties, Visualization and Selection headers match the status bar height with control-size semibold text, subtle panel surfaces, 12 px horizontal insets and soft top/bottom rules.
+Empty Properties panels use a centred icon. Its accessible name describes the available selection targets, wire inspection or how to leave annotation mode. Properties, Visualization and Selection headers match the status bar height with control-size semibold text, subtle panel surfaces, 12 px horizontal insets and soft top/bottom rules.
 
 Hover uses the shared neutral surface-hover fill without darkening the separator.
 

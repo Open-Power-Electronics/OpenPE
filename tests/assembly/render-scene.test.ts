@@ -39,8 +39,13 @@ test('custom paint and rotated light powers agree in the live and traced studio'
     background: '#123456',
     floor: '#778899',
   };
-  const render = createModelRenderScene(new THREE.Group(), undefined, settings);
+  const render = createModelRenderScene(new THREE.Group());
   const { scene } = render;
+  render.sync(bounds, false);
+  const environment = scene.environment;
+  render.updateLighting(settings, bounds, false);
+  assert.equal(render.sync(bounds, false), false);
+  assert.equal(scene.environment, environment);
   for (const dark of [false, true]) {
     render.sync(bounds, dark);
     const lights = scene.children.filter(

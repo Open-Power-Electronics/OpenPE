@@ -8,13 +8,13 @@ Choose references, attachments and a model before sending. For the submitted dat
 
 ## Composer and context usage
 
-Composer is one rounded surface with permissions on the left and model, effort and message actions on the right, even at minimum width. Settings → Workspace owns Messages sent while running. Queue (default) sends follow-ups in order after successful completion. Steer injects text into the active Codex turn without interrupting it. Other Agents, connecting turns and attachments use Queue. No mode picker appears in the composer.
+Composer is one rounded surface with permissions on the left and model, effort and message actions on the right, even at minimum width. Settings → Agents owns Messages sent while running. Queue (default) sends follow-ups in order after successful completion. Steer injects text into the active Codex turn without interrupting it. Other Agents, connecting turns and attachments use Queue. No mode picker appears in the composer.
 
 The composer shows one primary action. During a run, an empty draft shows Stop, text shows Queue or Steer, and any file or annotation shows Queue even without text. Stop returns when the draft has no non-whitespace text or attachments. In Raw KiCad chat, a text draft shows disabled Send until the current run ends. [Escape](conversations.md) can still stop a run while preserving the draft.
 
 Send, Queue, Steer and Stop use the same 32 px circular button, profile accent and focus treatment at every width. Their icons are an up arrow, a list with a plus sign, a turning arrow and a solid square, respectively. Each button has a tooltip matching its accessible name.
 
-A paused queue with a new draft shows Queue without Stop. Show remaining text capacity in the last 500 characters of a Workbench draft and indicate the limit when full. The compact permission menu fits its content and uses 4 px popup insets and 6 px vertical row padding. Its options are Review changes / Confirm file and design changes and Auto-approve / Run supported commands automatically. The permission trigger uses a checked shield in the profile accent for Review and a yellow exclamation shield for Auto. Keep its 34 px target transparent and borderless.
+A paused queue with a new draft shows Queue without Stop. Show remaining text capacity in the last 500 characters of a Workbench draft and indicate the limit when full. The compact permission menu fits its content and uses 4 px popup insets and 6 px vertical row padding. The menu shows **Review changes** and **Auto-approve**. Each option’s accessible description explains its effect. The permission trigger uses a checked shield in the profile accent for Review and a yellow exclamation shield for Auto. Keep its 30 px target transparent and borderless.
 
 Hover and the open menu emphasize the shield stroke.
 
@@ -52,6 +52,8 @@ design and undo.
 
 ## References and slash commands
 
+The [SPICE file request](../components/properties.md#choose-a-spice-model-file) in Schematic Properties adds a normal component reference to the active draft. The same Send checks apply.
+
 In the Workbench composer, `@` opens a list of accepted schematic components, nets and sheets. Use the reference shown on the canvas, including the unit suffix for multi-unit symbols such as `U1A` and `U1B`. Show the object type and owning sheet for components and nets. Distinguish sheets with the same name by their hierarchy and, when needed, their filenames. If connectivity cannot be indexed, explain why nets are unavailable and keep components and sheets selectable.
 
 Filter by typing, with prefix matches first. Keep the first 64 matches and indicate when more are available. Preserve the highlighted object when a project edit reorders the list. If the match disappears, clear the highlight and require another choice. Click or use Up, Down and Enter to insert a literal `@label` at the caret. Only a chosen match carries an identity.
@@ -68,7 +70,7 @@ At the start of a line, `/` lists conversation commands. `/new` uses New session
 
 ## Attachments and model selection
 
-Workbench shows Attach files beside Agent permissions. Accept a multiple selection, a file drop on the composer or pasted images in the message field. Preserve ordinary text paste. A selection succeeds together or leaves the draft unchanged. Block submission while reading files. Escape still stops the current run. Place files in the attachment tray with a thumbnail or document icon, filename, image dimensions or text length, Preview and Remove. Label extracted PDF text explicitly. File previews use the shared wide compact Dialog to display the actual outgoing image or literal text. Sending files without a typed prompt is allowed. Files use Queue during a run and survive Edit, history recall and session changes. The queue count includes both files and annotations. See [Chat attachments](chat.md#chat-attachments).
+In the Home and Workbench composers, the 30 px **Attach files** button shows a plus sign to the left of **Agent permissions**. Accept a multiple selection, a file drop on the composer or pasted images in the message field. Preserve ordinary text paste. A selection succeeds together or leaves the draft unchanged. Block submission while reading files. Escape still stops the current run. Place files in the attachment tray with a thumbnail or document icon, filename, image dimensions or text length, Preview and Remove. Label extracted PDF text explicitly. File previews use the shared wide compact Dialog to display the actual outgoing image or literal text. Sending files without a typed prompt is allowed. Files use Queue during a run and survive Edit, history recall and session changes. The queue count includes both files and annotations. See [Chat attachments](chat.md#chat-attachments).
 
 Pending annotations stack as compact rows in a subtle rounded tray above the composer input, with the input surface in front below. Each row shows a 28 px screenshot, a single-line comment and a right-aligned Remove action. Stale rows show Earlier capture with a detailed accessible description. Open a row for its full comment and capture details; sent-message attachments retain readable thumbnail-and-text rows.
 
@@ -112,7 +114,7 @@ With a draft present, the model field shows Choose model. These prompts share th
 
 The desktop checks installed Agents once at startup and shares the result across projects and conversations. Successful redetection in Settings invalidates the catalogs and reloads the selected available Agent. A confirmed unavailable Agent offers Agent settings, which opens the Agents section.
 
-Agent settings respects composition and returns focus to the draft before opening. Composition also blocks opening the model and reasoning effort menu. Home Start project remains available independently of Agent discovery because it only creates a local project with a retained brief.
+Agent settings respects composition and returns focus to the draft before opening. Composition also blocks opening the model and reasoning effort menu. Home Start project remains available independently of Agent discovery because it only creates a local project with an [unsent draft](../projects/home.md#home-layout).
 
 ## Project folder
 

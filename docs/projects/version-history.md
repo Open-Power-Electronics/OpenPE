@@ -42,7 +42,7 @@ The right pane has four editor icons at bottom right. Place **Restore version** 
 
 In Schematic, apply gray to unchanged geometry, text and symbol labels, green to additions, red to removals and ochre to changes. Put the nonzero counts at top right, with a neutral legend if empty. In Source, highlight removed lines in red and added lines in green. Leave the opposite side neutral for pure insertions or deletions. Show up to 12,000 characters and 160 lines per side with explicit truncation notices. Scroll the two panes independently, keeping line numbers and plus or minus markers visible during horizontal scrolling and excerpt ranges outside the scrolling region.
 
-Changes lists every changed native path with A/M/D status. Compare complete exported bytes and encodings. Electrical names and connections, copper order and geometry, and supporting files matter. File-list order and private PCB net UUIDs alone do not change native bytes. Omit private snapshot fields. With no file differences, center the empty-state icon, title and description.
+Changes lists every changed native path with A/M/D status. Compare complete exported bytes and encodings. Electrical names and connections, copper order and geometry, and supporting files matter. File-list order and private PCB net UUIDs alone do not change native bytes. Omit private snapshot fields. With no file differences, center the icon and **No file changes** heading.
 
 For the [Assembly file](assembly.md), history compares canonical `Document.xml`. Restoring it reopens its editable solids. Restoring a KiCad settings file leaves those solids unchanged.
 

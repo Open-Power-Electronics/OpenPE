@@ -189,8 +189,8 @@ try {
   const input = page.getByRole('textbox', { name: 'Message your agent' });
   const settings = async () => {
     await button('Settings').click();
-    await dialog.getByRole('tab', { name: 'Workspace' }).click();
-    assert.equal(await toggle.count(), 1, 'Workspace must expose the Agent notifications switch.');
+    await dialog.getByRole('tab', { name: 'Agents' }).click();
+    assert.equal(await toggle.count(), 1, 'Agents must expose the notification switch.');
     await waitForAsync(
       page,
       () => !document.querySelector('[aria-label="Agent notifications"]').disabled,
@@ -300,7 +300,9 @@ try {
       await settings();
     }
     assert.equal(await toggle.isChecked(), true);
-    await dialog.getByText(/confirm notification access/).waitFor();
+    await dialog
+      .locator('[role="switch"][aria-description*="confirm notification access"]')
+      .waitFor();
     await toggle.focus();
     await dialog.screenshot({ path: `${shots}/agent-notifications-enabled-${theme}.png` });
   }
@@ -650,7 +652,9 @@ try {
   );
   await settings();
   await toggle.click();
-  await dialog.getByText(/confirm notification access/).waitFor();
+  await dialog
+    .locator('[role="switch"][aria-description*="confirm notification access"]')
+    .waitFor();
   await page.keyboard.press('Escape');
   await expectNotices(notices);
   assert.deepEqual(errors, []);

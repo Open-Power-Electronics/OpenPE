@@ -6,6 +6,7 @@ const { isUtf8 } = require('node:buffer');
 const { spawn, spawnSync } = require('node:child_process');
 const { parentPort, workerData } = require('node:worker_threads');
 const { privateEntry } = require('./project-directory.cjs');
+const { readChunk } = require('./file-read.cjs');
 const {
   isAgentRestrictedFile,
   isNativeDesignFile,
@@ -333,12 +334,16 @@ function withFile(file, info, use) {
     fs.closeSync(descriptor);
   }
 }
-function fill(descriptor, target) {
+function fill(descriptor, target, progress = false) {
   let length = 0;
   while (length < target.length) {
-    const count = fs.readSync(descriptor, target, length, target.length - length, null);
+    if (progress && stopped()) break;
+    const remaining = target.length - length;
+    const count = fs.readSync(descriptor, target, length, progress ? Math.min(readChunk, remaining) : remaining, null);
     if (!count) break;
     length += count;
+    if (progress && length < target.length)
+      parentPort.postMessage({ progress: { completed: length, total: target.length } });
   }
   return target.subarray(0, length);
 }
@@ -714,7 +719,7 @@ async function open() {
     if (info.size > limits.pdfBytes)
       refuse(`"${name}" is larger than 32 MiB, the limit for showing a PDF.`);
     const bytes = withFile(file, info, (descriptor) =>
-      fill(descriptor, Buffer.allocUnsafeSlow(info.size)),
+      fill(descriptor, Buffer.allocUnsafeSlow(info.size), workerData.reportRead),
     );
     if (bytes?.length !== info.size)
       refuse(`"${name}" changed while it was being read. Try again.`);

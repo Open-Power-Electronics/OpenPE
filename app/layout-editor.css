@@ -1072,13 +1072,17 @@
   grid-template-columns: minmax(0, 1fr) auto;
 }
 .layout-inspector .layout-field > input,
+.layout-inspector .layout-field textarea {
+  padding-inline: var(--space-2);
+}
+.layout-inspector .layout-field > input,
 .layout-inspector .layout-field textarea,
 .layout-inspector .select-trigger {
   min-width: 0;
   width: 100%;
   min-height: var(--control-height);
   height: auto;
-  padding: 4px 8px;
+  padding-block: 4px;
   border: 1px solid var(--field-border);
   border-radius: var(--radius);
   background: var(--field-surface);
@@ -1238,7 +1242,7 @@
 .layout-tool-settings .select-trigger {
   width: 100%;
   min-height: 30px;
-  padding: 4px 8px;
+  padding-block: 4px;
   border: 1px solid var(--field-border);
   border-radius: var(--radius);
   background: var(--field-surface);
@@ -1358,12 +1362,9 @@
 }
 .component-model-preview-empty {
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
   color: var(--muted);
-  font-size: var(--font-small);
 }
 .layout-region-fillet-form {
   display: grid;

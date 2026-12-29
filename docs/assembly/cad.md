@@ -150,7 +150,7 @@ Extrusion follows local Z; the selected workplane maps that axis into world spac
 [Project files and Source](../projects/records.md) defines native variables and aggregate
 bounds. Properties edits XYZ pose/intrinsic rotations, dimensions, material,
 RGB color and opacity. Properties Color previews an optional
-per-body `#RRGGBB` override; Use material color returns to the material palette.
+per-body `#RRGGBB` override. **Reset** restores the material color.
 Each accepted color change is one undo edit, independent of opacity and physical material.
 Native reopening, duplication and OpenSCAD retain custom color; STEP remains geometry-only.
 

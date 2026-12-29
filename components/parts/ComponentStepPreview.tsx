@@ -20,7 +20,7 @@ import {
   type ComponentCadSettings,
 } from './component-cad-view';
 import { modelCadRequiresPreparation } from '@/lib/assembly/cad/geometry';
-import { createModelPreviewSurface } from '../assembly/model-preview-surface';
+import { createModelPreviewSurface, prepareModelPreviewSurface } from '../assembly/model-preview-surface';
 import type { ComponentStepBody } from '@/lib/assembly/component-step';
 import type { Footprint, FootprintModel } from '@/lib/pcb/board';
 import {
@@ -155,7 +155,8 @@ function createPreview(
   const highlight = new THREE.LineBasicMaterial({ color: 0x154c91 });
   let fixed: StepAxis = 'z';
   let planeSize = 4;
-  const renderer = createModelPreviewSurface(canvas, scene, camera, {
+  const surface = prepareModelPreviewSurface(canvas);
+  const renderer = createModelPreviewSurface(surface, scene, camera, {
     ready: () => latest.current.onReadyChange(true),
     failed: (message) => {
       events.abort();

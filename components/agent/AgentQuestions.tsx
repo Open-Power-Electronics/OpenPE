@@ -1,5 +1,5 @@
 'use client';
-import { useId, useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronRight, CircleCheck, Locate, MessageCircleQuestion } from 'lucide-react';
 import type { AgentQuestion } from '@/lib/agent/chat-stream';
@@ -50,7 +50,6 @@ export default function AgentQuestions({
   const [custom, setCustom] = useState<Record<string, string>>(() =>
     Object.fromEntries(questions.map((q) => [q.id, ''])),
   );
-  const hintId = useId();
   const [delivery, setDelivery] = useState<'idle' | 'sending' | 'sent' | 'failed'>('idle');
   const busy = delivery === 'sending';
   const sent = delivery === 'sent';
@@ -162,7 +161,13 @@ export default function AgentQuestions({
         <fieldset
           key={q.id}
           aria-label={disabled ? q.question : undefined}
-          aria-describedby={!disabled && q.options.length ? `${hintId}-${index}` : undefined}
+          aria-description={
+            disabled || !q.options.length
+              ? undefined
+              : q.multiSelect
+                ? 'Select any and add your own answer if needed.'
+                : 'Choose one or write your own answer.'
+          }
           data-unanswered={(!disabled && !answers[q.id].length) || undefined}
           tabIndex={!disabled && questions.length > 1 ? -1 : undefined}
           disabled={!disabled && (busy || sent)}
@@ -181,13 +186,6 @@ export default function AgentQuestions({
             <p className="agent-question-prompt">{q.question}</p>
           )}
           {q.detail && <p className="agent-question-detail">{q.detail}</p>}
-          {!disabled && q.options.length > 0 && (
-            <p className="agent-question-hint" id={`${hintId}-${index}`}>
-              {q.multiSelect
-                ? 'Select any and add your own answer if needed.'
-                : 'Choose one or write your own answer.'}
-            </p>
-          )}
           {q.options.length > 0 && (
             <div className="agent-question-options">
               {q.options.map((option) => (
@@ -212,7 +210,7 @@ export default function AgentQuestions({
                   />
                   <span>
                     <span className="agent-question-option-label">{option.label}</span>
-                    {option.description && <small>{option.description}</small>}
+                    {option.description && ` · ${option.description}`}
                   </span>
                 </label>
               ))}

@@ -1,6 +1,7 @@
 import { exampleChildren } from '../fixtures/power-examples';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { utimesSync } from 'node:fs';
 import {
   copyFile,
   lstat,
@@ -66,6 +67,33 @@ async function fixture(t: TestContext) {
   };
   return { dir, grants, blank };
 }
+
+test('opening a large native file reports its own bytes and rejects a mid-read change', async (t) => {
+  const { blank } = await fixture(t);
+  const file = await blank('large');
+  const bytes = Buffer.concat([await readFile(file), Buffer.alloc(1024 * 1024, 32)]);
+  await writeFile(file, bytes);
+  const original = await readNativeProject(file);
+  const updates: unknown[] = [];
+  const opened = await readNativeProject(file, undefined, undefined, {
+    onProgress: (value: unknown) => updates.push(value),
+  });
+  assert.deepEqual(opened, original);
+  assert.deepEqual(updates, [
+    { completed: 0, total: bytes.length },
+    { completed: 512 * 1024, total: bytes.length },
+    { completed: 1024 * 1024, total: bytes.length },
+    undefined,
+  ]);
+  await assert.rejects(
+    readNativeProject(file, undefined, undefined, {
+      onProgress(value?: { completed: number }) {
+        if (value?.completed) utimesSync(file, 1000000000, 1000000000);
+      },
+    }),
+    /changed during open/,
+  );
+});
 
 async function checkLocked(file: string) {
   if (!file.endsWith('.FCStd')) {

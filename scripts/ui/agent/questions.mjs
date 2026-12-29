@@ -76,10 +76,14 @@ try {
     await form.getByRole('button', { name: 'Continue', exact: true }).isDisabled(),
     true,
   );
-  assert.deepEqual(await form.locator('.agent-question-hint').allTextContents(), [
+  const hints = await form
+    .locator('fieldset')
+    .evaluateAll((groups) => groups.map((group) => group.getAttribute('aria-description')));
+  assert.deepEqual(hints, [
     'Choose one or write your own answer.',
     'Select any and add your own answer if needed.',
   ]);
+  for (const hint of hints) assert.equal(await form.getByText(hint).count(), 0);
   const unanswered = form.getByRole('textbox', { name: 'Your answer: Voltage', exact: true });
   const locateQuestion = form.getByRole('button', {
     name: 'Go to first unanswered question',

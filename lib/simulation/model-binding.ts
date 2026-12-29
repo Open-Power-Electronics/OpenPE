@@ -1,6 +1,7 @@
 import type { Circuit, Part } from '../circuit';
 import { partFields, unitPins } from '../library/catalog';
 import { child, children, val } from '../kicad/sexpr';
+import reviewedLibraries from '../../plugins/spice-simulation/resources/reviewed-libraries.json';
 import { reviewedSimulationDevice, reviewedSimulationPins } from './model-source';
 
 export type ExternalModelDeclaration = {
@@ -164,6 +165,7 @@ export function externalModelBinding(
   circuit: Circuit,
   part: Part,
   declaration: ExternalModelDeclaration,
+  library = partFields(part)['Sim.Library'],
 ): ExternalModelBinding {
   if (
     !modelName.test(declaration.name) ||
@@ -201,6 +203,18 @@ export function externalModelBinding(
       reason = error instanceof Error ? error.message : 'The model device type is unsupported.';
     }
   }
+  // Numeric SPICE terminals can differ from package pins, even on a diode.
+  // Never apply a manufacturer's ordering to an unrelated same-named model.
+  const reviewed = reviewedLibraries.find(
+    (entry) =>
+      entry.file === library &&
+      entry.name === declaration.name &&
+      entry.symbol === part.libId &&
+      entry.device === (declaration.kind === 'subcircuit' ? 'SUBCKT' : declaration.device) &&
+      entry.terminals.length === terminals.length &&
+      entry.terminals.every((terminal, index) => terminal === terminals[index]) &&
+      entry.pins.every((number) => pins.some((pin) => pin.number === number)),
+  );
   const suggested: Record<string, string> = Object.create(null);
   const native = Object.assign(
     Object.create(null),
@@ -233,6 +247,7 @@ export function externalModelBinding(
         ? native[String(index + 1)]
         : undefined;
     const number =
+      reviewed?.pins[index] ??
       storedTerminal ??
       (declaration.kind === 'subcircuit' && /^\d+$/.test(terminal)
         ? exact?.number

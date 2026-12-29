@@ -20,7 +20,9 @@ Open the selected actual native text in local CodeMirror JSON/S-expression/plain
 
 Source lists the current project directory with its actual filenames, including empty folders and `footprints`, `models`, `datasheets`, `spice` and `thermal`. Native files keep validated editing. Ordinary text files, including `.scad` with OpenSCAD highlighting, are editable with Save file; project Save also saves pending text files. Each file retains its draft across selection, refresh and view changes. Binary files show metadata; large text shows a bounded read-only prefix with a truncation status. File offers Refresh project files in Source. Source reveal and window focus also reload the directory. Browsing preserves pending drafts. Ordinary file edits stay outside design undo, recovery and automatic Agent presentation; pending changes participate in project close review.
 
-Opening a local PDF displays it in the code area. Native drafts survive file browsing.
+Opening a local PDF displays it in the code area. The [opening bridge](desktop.md#recent-projects-and-progress)
+reports measured reads before the viewer receives the complete file. Native
+drafts survive file browsing.
 
 ### Code presentation
 

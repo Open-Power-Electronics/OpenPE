@@ -687,7 +687,7 @@ export default function EmcAnalysisPanel({
           (!result ? (
             <div className="emc-empty">
               <ScanLine size={22} />
-              <p>{pending ? 'Reviewing the current layout…' : 'Run a check to see findings.'}</p>
+              <p>{pending ? 'Reviewing the current layout…' : 'No check results yet.'}</p>
             </div>
           ) : (
             <div className="emc-results" aria-label="Layout review results">
@@ -853,7 +853,7 @@ export default function EmcAnalysisPanel({
         {tab === 'checklist' &&
           (!result ? (
             <div className="emc-empty">
-              <p>Run a check to start the review.</p>
+              <p>Review not started.</p>
             </div>
           ) : (
             <div className="emc-checklist" aria-label="Manual layout review">

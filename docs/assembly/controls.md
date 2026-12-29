@@ -72,7 +72,7 @@ The Objects tab has independent eye controls for CAD solids, Components, Board b
 
 Copper jointly controls tracks, pads, vias and filled copper zones across all copper layers. Each control covers both board sides and defaults on. Shared 14 px swatches use the rendered board material palette: laminate beige, copper gold, the current mask tint and silk off-white.
 
-Selecting the PCB shows a Solder mask row below Board thickness in Properties. The color field aligns with Board thickness and matches its width and height. **Green** selects the standard green. **Reset to default** restores the [project tint](../projects/records.md#project-metadata). Enter or leaving the input previews a valid tint. Escape restores the current tint in the input.
+Selecting the PCB shows a Solder mask row below Board thickness in Properties. The color field aligns with Board thickness and matches its width and height. **Green** selects the standard green. **Reset** restores the [project tint](../projects/records.md#project-metadata). Enter or leaving the input previews a valid tint. Escape restores the current tint in the input.
 
 The Components swatch uses the neutral estimate colour without changing loaded package materials. The CAD solids swatch uses current solid colours, or the material palette when empty. Toggling visibility retains camera and geometry, updates Fit/picking/annotation visibility, and stays outside native data, undo and recovery. These actions keep Visualization expanded.
 
@@ -108,7 +108,7 @@ Filter changes exit Pan, clear only ineligible selections and cancel conflicting
 
 Sketch starts with XY/XZ/YZ and an Offset in millimetres along the plane normal from the model origin. Each plane defaults to 0 mm in a new sketch. Valid typing updates a translucent plane surface, boundary/axes and the status bar plane/coordinate readout immediately. Invalid input hides the preview and disables Start. Choose a plane in the Assembly tool sheet or the Model toolbar. Assembly plane setup keeps Close and omits the collapse button.
 
-Keep Offset, Profile and Close in the upper-left tool sheet. Its heading shows the active tool and workplane during drawing. Preserve the visibility of the right sidebar and the inspected object. Show its Properties above the profile list. When there is no inspected object, guide the user through drawing and finishing a profile in the empty state. Pause conflicting edits while a CAD tool is active.
+Keep Offset, Profile and Close in the upper-left tool sheet. Its heading shows the active tool and workplane during drawing. Preserve the visibility of the right sidebar and the inspected object. Show its Properties above the profile list. When there is no inspected object, the empty panel icon’s accessible name describes the next sketch step. Pause conflicting edits while a CAD tool is active.
 
 Mark the Properties heading with a small lock and keep saved field values readable in the muted text color. Remove the lock when the tool ends. Keep the Visualization and Selection headings in 2D and replace their contents with sketch controls. Keep the underlying view and its drafts mounted. Draw on plane uses Start. Hexagon and Hexagon with bore accept millimetre dimensions and Use.
 
@@ -179,7 +179,7 @@ M picks up; R/Shift+R rotates local Z while retaining dimensions. Immediate Ente
 
 Box and Cylinder placement show only dimensions (Length/Width/Height or Diameter/Height) and Close, with no title prefix or name field. All dimensions fit without horizontal scrolling; narrow canvases wrap fields. Name, position, rotation, material and opacity are edited in Properties after placement. Move identifies the solid and shows live position, rotation and Apply. Enter from a valid pose field also confirms the move. Position and Rotation stay visible in solid Properties.
 
-Custom CAD solids expose the shared Color field in Properties alongside material and opacity. Color is an independent per-body RGB override; Use material color clears it. Preview follows the retained local draft. Completing a color edit commits one validated undo edit. IME cannot apply or reset the draft. Primitive placement retains dimensions only.
+Custom CAD solids expose the shared Color field in Properties alongside material and opacity. **Reset** clears the per-body RGB override and restores the material color. Preview follows the retained local draft. Completing a color edit commits one validated undo edit. IME cannot apply or reset the draft. Primitive placement retains dimensions only.
 
 Enter, leaving a field, or Save commits a valid solid draft once. Choices commit on selection. Sketch opens the local profile on the main Assembly canvas. In Geometry, Sketch addresses the chosen operand. Duplicate offsets 5 mm in XY with fresh IDs. Move/rotate/delete share whole-project undo. Sketch Difference creates cutouts before extrusion. Unapplied Properties drafts block conflicting actions and export. Unsupported edges/overlaps fail unchanged. Exports omit previews/selection.
 

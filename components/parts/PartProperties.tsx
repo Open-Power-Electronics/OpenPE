@@ -16,10 +16,12 @@ import {
 import {
   Activity,
   Check,
+  ChevronDown,
   Tags,
   FolderSearch,
   Plus,
   SlidersHorizontal,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
 import type { Circuit, Part } from '@/lib/circuit';
@@ -173,6 +175,7 @@ function PartProperties({
   locked = false,
   powerTarget,
   spiceAvailable: spiceEnabled = false,
+  onBuildModel,
   fileId,
   projectSource,
   getRevision,
@@ -190,6 +193,7 @@ function PartProperties({
   /** The Pulsim plugin supplies the fields and owns its analysis draft. */
   powerTarget?: (element: HTMLDivElement | null) => void;
   spiceAvailable?: boolean;
+  onBuildModel?: () => void;
   fileId?: string;
   projectSource?: string;
   getRevision?: () => number;
@@ -454,7 +458,7 @@ function PartProperties({
     }
   }
 
-  function tiLibraryFields(result: SpiceModelCatalog, declaration: SpiceModelDeclaration) {
+  function selectedLibraryFields(result: SpiceModelCatalog, declaration: SpiceModelDeclaration) {
     const current = { ...rowFields };
     if (simulationLibraryPath(current['Sim.Library'] || '') === result.path) {
       // Selecting the official model must not retain a derivative of the same file.
@@ -465,7 +469,7 @@ function PartProperties({
     return prepareSimulationLibrarySelection(part, current, result.path, result.models);
   }
 
-  function chooseTiModel(
+  function chooseLibraryModel(
     result: SpiceModelCatalog,
     declaration: SpiceModelDeclaration,
     revision: number | undefined,
@@ -473,9 +477,9 @@ function PartProperties({
     if (!active || locked || !spiceAvailable || basis !== snapshot || composing.current || !circuit)
       throw new Error('The component is unavailable. Reopen the model chooser.');
     if (getRevision?.() !== revision)
-      throw new Error('The project changed. Download the TI package again.');
-    const current = tiLibraryFields(result, declaration);
-    const binding = externalModelBinding(circuit, part, declaration);
+      throw new Error('The project changed. Choose the local model again.');
+    const current = selectedLibraryFields(result, declaration);
+    const binding = externalModelBinding(circuit, part, declaration, result.path);
     if (!binding.compatible) throw new Error(binding.reason || 'Incompatible with this component.');
     if (!binding.mapping && current['Sim.Name'] !== declaration.name) {
       setMapping({
@@ -651,7 +655,7 @@ function PartProperties({
         prepareSimulationModelSelection(
           circuit,
           part,
-          mapping.catalog ? tiLibraryFields(mapping.catalog, mapping.declaration) : rowFields,
+          mapping.catalog ? selectedLibraryFields(mapping.catalog, mapping.declaration) : rowFields,
           {
             source: 'external',
             name: mapping.declaration.name,
@@ -674,10 +678,10 @@ function PartProperties({
     return name.replace(/^OPENPE_(?:DERIVED_)?/i, '');
   }
 
-  function modelOptionIssue(declaration: SpiceModelDeclaration) {
+  function modelOptionIssue(declaration: SpiceModelDeclaration, library = libraryPath) {
     if (!circuit) return 'Component terminals are unavailable.';
     try {
-      const binding = externalModelBinding(circuit, part, declaration);
+      const binding = externalModelBinding(circuit, part, declaration, library);
       return binding.compatible ? '' : binding.reason || 'Incompatible with this component.';
     } catch (reason) {
       return reason instanceof Error ? reason.message : 'Invalid model declaration.';
@@ -769,14 +773,30 @@ function PartProperties({
     return (
       <>
         <div className="property-file-models">
-          <span>File</span>
+          <span>
+            File
+            {onBuildModel && (
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Create SPICE model file with Agent"
+                title="Create SPICE model file with Agent"
+                disabled={
+                  !active || locked || !spiceAvailable || modelBrowsing || basis !== snapshot
+                }
+                onClick={onBuildModel}
+              >
+                <Sparkles size={16} aria-hidden />
+              </button>
+            )}
+          </span>
           <div className="property-model-choice">
             <input
               className="property-model-path"
               aria-label="Model library"
               value={libraryFilename}
               title={libraryPath}
-              placeholder="Choose model file"
+              placeholder="Choose file"
               readOnly
             />
             <button
@@ -784,7 +804,7 @@ function PartProperties({
               type="button"
               className="icon-button"
               aria-label="Browse SPICE models"
-              title="Choose SPICE model"
+              title="Choose local SPICE model"
               disabled={!active || locked || !spiceAvailable || modelBrowsing}
               aria-busy={modelBrowsing}
               aria-haspopup="dialog"
@@ -856,6 +876,7 @@ function PartProperties({
                     </option>
                   ))}
                 </select>
+                <ChevronDown className="select-chevron" size={14} aria-hidden />
               </label>
             ))}
             <div className="property-model-mapping-actions">
@@ -1175,10 +1196,9 @@ function PartProperties({
         )}
       </div>
       {modelPicker && active && !locked && spiceAvailable && (
-        <DeferredDialog title="Choose SPICE model" onClose={() => setModelPicker(false)}>
+        <DeferredDialog title="Choose local SPICE model" onClose={() => setModelPicker(false)}>
           <SpiceModelChooser
             component={`${part.ref} · ${displayPartValue(part)}`}
-            initialSearch={value}
             fileId={fileId}
             getRevision={getRevision}
             modelIssue={modelOptionIssue}
@@ -1187,7 +1207,7 @@ function PartProperties({
               setModelPicker(false);
               void browseModel();
             }}
-            onChoose={chooseTiModel}
+            onChoose={chooseLibraryModel}
           />
         </DeferredDialog>
       )}
@@ -1235,6 +1255,7 @@ export default memo(
     previous.locked === next.locked &&
     previous.powerTarget === next.powerTarget &&
     previous.spiceAvailable === next.spiceAvailable &&
+    previous.onBuildModel === next.onBuildModel &&
     previous.fileId === next.fileId &&
     previous.projectSource === next.projectSource &&
     previous.getRevision === next.getRevision &&

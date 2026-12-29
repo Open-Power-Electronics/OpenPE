@@ -1124,11 +1124,7 @@ export default function SimulationWaveforms({
             style={{ '--simulation-rows': Math.max(1, rows.length) } as CSSProperties}
           >
             {traces.length === 0 && (
-              <p className="simulation-probe-status">
-                {owner.id === 'simulation.presentation'
-                  ? 'Click a wire for voltage or a component for current.'
-                  : 'Use Add waveform to select an output.'}
-              </p>
+              <p className="simulation-probe-status">No waveforms selected.</p>
             )}
             {rows.map((columns, row) => {
               const items = traces.slice(offset, offset + columns);

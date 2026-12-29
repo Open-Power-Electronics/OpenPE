@@ -102,7 +102,7 @@ comparing embedded numbers numerically. The Tags plus opens an inline name and
 color editor. Apply creates a tag and assigns
 it to the selected component. Check or uncheck a tag to change membership.
 A pencil edits an assigned custom tag’s shared name and color. For a shared tag,
-explain that the change applies to all members. Right-click a custom row to delete
+use the accessible description of Apply tag to indicate that edits affect all members. Right-click a custom row to delete
 the entire tag, as in Visualization. Cancel or Escape dismisses the
 edit. Invalid drafts stay available across tab switches. A stale revision
 blocks applying the draft. [Component tags](../schematic/nets.md#component-tags)
@@ -162,17 +162,13 @@ Euclidean distance with a pad endpoint keeps the direction as a placement prefer
 
 ### Choose a SPICE model file
 
-The component SPICE tab uses the same inline label/value rows, 64% value column (112 px minimum) and 4 px row gaps as ordinary Properties. File contains one compact shared-outline control with a read-only library filename and a folder action divided by a soft vertical rule, without Basic/External switches. Show only the last filename for both slash and backslash paths; retain the complete saved path in its hover title. The folder action opens the full centered **Choose SPICE model** dialog.
+The component SPICE tab uses the same inline label/value rows, 64% value column (112 px minimum) and 4 px row gaps as ordinary Properties. File contains one compact shared-outline control with a read-only library filename and a folder action divided by a soft vertical rule, without Basic/External switches. Show only the last filename for both slash and backslash paths; retain the complete saved path in its hover title. The folder action opens **Choose local SPICE model**. Properties only reads local files. The [Schematic download button](../plugins/spice-simulation.md#download-spice-models) manages online requests separately.
 
-It identifies the component and offers **Browse local file** alongside online product-number search. The compact content-sized **Model source** dropdown uses the shared compact Select style and sits next to **Search**. Texas Instruments is the available source. Focus starts in search, prefilled with the current component Value.
+- **Browse** selects a standalone local library. Save copies the selected library under the project’s `models/` directory and retains a relative reference. Choose a declaration in **Model** to use it.
+- **Local model library** lists files previously added to OpenPE. Choose a file to inspect it again. Filter by model name across the entire library. **More** displays another 100 matches. A selected model hidden by filtering or paging stays selected, with **Apply** disabled until the row is shown again. Incompatible entries remain disabled with the reason on hover. Only a single compatible declaration is preselected. Filtering a longer list never selects a model. **Apply** validates the declaration and file together. If pin mapping needs confirmation, both fields wait for that confirmation. A changed project requires a new selection.
+- The sparkle button beside **File** is labeled **Create SPICE model file with Agent**. It opens the current conversation and appends an editable request with the exact sheet and component reference. It keeps existing text, references and attachments. A repeated click on the same pending request focuses it. If the draft cannot fit, it stays intact. Only **Send** submits the request. The Agent is asked for a filename and the complete contents of a standalone `.lib` file in one code block. It should include a named `.MODEL` or `.SUBCKT` and SPICE comments documenting the pin mapping, assumptions and limits. The action grants no file, download or execution access.
 
-Search or Enter queries the selected source. The initially empty list shows each package title and ZIP filename. Show **Encrypted** on known encrypted packages and disable their selection and download.
-
-Preselect the first reviewed unencrypted package in TI result order. If none is reviewed, leave the selection empty. An encrypted package discovered during inspection becomes disabled and restores the reviewed selection if available.
-
-**Download** inspects the selected archive and displays its model declarations and library filenames in the same dialog. Incompatible declarations stay disabled. A single compatible declaration is preselected and multiple compatible declarations require an explicit choice. **Apply** binds the chosen declaration through the existing Properties validation.
-
-The right-aligned footer contains the current primary action. Header Close or Escape returns to the file control and cancels pending search or download. Errors stay in the dialog for retry.
+Closing the dialog returns focus to the file control. Local inspection and preparing a chat draft leave the design and undo history unchanged.
 
 ### Model dropdown and keyboard selection
 
@@ -180,7 +176,7 @@ One Model dropdown sits below the File control. With no file, supported two-term
 
 Its popup matches the lower dropdown width, follows sidebar resizing and remains viewport-bounded. Model names use small UI typography; model and numerical fields share the standard control height. Parameter rows use the ordinary 4 px row spacing and 64% value column with a 112 px minimum for numeric/unit controls. Long dropdown labels retain their full hover text.
 
-The File control shares the resource-field browse area, one outer outline and no nested input border. The dropdown shows a concrete intrinsic model or the selected library declaration; unsupported intrinsic choices are omitted. Picking a file lists its available models without selecting the first declaration or changing the active model. Selecting a supported intrinsic or remembered external model preserves the inactive binding and commits once through Properties.
+File, Model and pin mapping follow the [shared field alignment](../design/foundation.md#dropdowns-and-menu-sizing). The folder and arrows line up, and the filename and model share the same text area. File has one outer outline and no nested input border. The dropdown shows a concrete intrinsic model or the selected library declaration; unsupported intrinsic choices are omitted. Picking a file lists its available models without selecting the first declaration or changing the active model. Selecting a supported intrinsic or remembered external model preserves the inactive binding and commits once through Properties.
 
 Intrinsic voltage sources and the EMC current-source symbol offer DC, PULSE and SIN within the same electrical family; current-source amplitude fields use A and voltage-source amplitude fields use V; switching updates their typed parameter rows as one undoable edit while preserving symbol identity, pin mappings, position, wires and PCB. Common electrical levels and timing are translated; newly needed fields use explicit defaults. Keyboard navigation, Enter/Space selection and Escape dismissal use the shared Select behavior.
 

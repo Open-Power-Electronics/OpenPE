@@ -864,7 +864,7 @@ try {
 
   // Other settings keep the pin, and a restart remembers it.
   await page.keyboard.press('ControlOrMeta+,');
-  await settings.getByRole('tab', { name: 'Workspace', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Agents', exact: true }).click();
   const notifications = settings.getByRole('switch', { name: 'Agent notifications', exact: true });
   for (const enabled of [true, false]) {
     await notifications.click();

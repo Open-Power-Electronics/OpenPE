@@ -1,4 +1,5 @@
 import type { HistoryPage } from './project/history';
+import type { LoadingProgress } from './loading-progress';
 import type { agentProviderIds } from './agent/providers';
 import type { ProjectExportFormat } from './export/formats';
 import type { Circuit } from './circuit';
@@ -13,12 +14,19 @@ import type {
 export type AgentNotificationStatus = 'unknown' | 'unsupported' | 'denied' | 'failed';
 export type DiscoveredExample = {
   id: string;
+  recentId: string;
   title: string;
   description: string;
   section: 'examples';
 };
 export type RecentProject = { id: string; title: string; description: string; pinned?: boolean };
-export type NativeProjectOpenProgress = { stage: 'reading' | 'validating'; name: string };
+export type StarredProjects = { examples: string[]; entries: RecentProject[] };
+export type NativeProjectOpenProgress = {
+  stage: 'reading' | 'validating';
+  name: string;
+  progress?: LoadingProgress;
+};
+type FileReadProgress = (progress?: LoadingProgress) => void;
 type StagedProject = Required<SavedProject> & {
   source: string;
   name: string;
@@ -76,8 +84,17 @@ declare global {
         onProgress?: (progress: NativeProjectOpenProgress) => void,
         format?: 'altium',
       ): Promise<StagedProject | { fileId: string } | null>;
-      openRecent(id: string): Promise<StagedProject | { fileId: string }>;
-      listRecent(): Promise<{ initialized: boolean; entries: RecentProject[]; warnings: string[] }>;
+      openRecent(
+        id: string,
+        onProgress?: (progress: NativeProjectOpenProgress) => void,
+      ): Promise<StagedProject | { fileId: string }>;
+      listRecent(): Promise<{
+        initialized: boolean;
+        entries: RecentProject[];
+        starred?: StarredProjects;
+        warnings: string[];
+      }>;
+      starProject(id: string, starred: boolean): Promise<void>;
       removeRecent(id: string): Promise<void>;
       pinRecent(id: string, pinned: boolean): Promise<void>;
       previewRecent(id: string): Promise<Circuit>;
@@ -86,7 +103,7 @@ declare global {
       newFile(): Promise<string>;
       listExamples(): Promise<{ entries: DiscoveredExample[]; warnings: string[] }>;
       previewExample(id: string): Promise<Circuit>;
-      openDefaultExample(key: string): Promise<{
+      openDefaultExample(key: string, onProgress?: FileReadProgress): Promise<{
         id: string;
         source: string;
         fileId: string;
@@ -98,6 +115,12 @@ declare global {
       revealFile(fileId: string): Promise<{ status: 'revealed' | 'needs-save' }>;
       projectDirectory(fileId: string): Promise<ProjectDirectoryListing>;
       chooseComponentModel(fileId: string): Promise<{ path: string } | null>;
+      listSpiceModels(fileId: string): Promise<string[]>;
+      openSpiceModelPage(
+        fileId: string,
+        options: { source: string; partNumber: string; archive?: string },
+      ): Promise<void>;
+      importSpiceModel(fileId: string): Promise<{ libraries: SpiceModelCatalog[] } | null>;
       chooseSpiceModel(
         fileId: string,
         currentLibrary?: string,
@@ -107,7 +130,10 @@ declare global {
         library: string,
       ): Promise<SpiceModelCatalog | null>;
       projectFilePreview(options: { fileId: string; id: string }): Promise<ProjectFilePreview>;
-      projectFilePdf(options: { fileId: string; id: string }): Promise<ProjectFilePdf>;
+      projectFilePdf(
+        options: { fileId: string; id: string },
+        onProgress?: FileReadProgress,
+      ): Promise<ProjectFilePdf>;
       projectFileWrite(options: ProjectFileWrite): Promise<ProjectFilePreview>;
       setDirty(value: boolean): Promise<void>;
       onCloseRequested(callback: (reason?: 'update') => void): () => void;
@@ -174,6 +200,7 @@ declare global {
       openProjectFolderFile(
         fileId: string,
         file: { folderId: string; name: string; sheet?: string },
+        onProgress?: FileReadProgress,
       ): Promise<ProjectFolderDocument>;
       showProjectFolderFile(
         fileId: string,

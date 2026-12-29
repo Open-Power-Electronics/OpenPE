@@ -145,6 +145,26 @@ try {
     assert.ok(Math.abs(field.height - sharedFields.file.height) <= 1);
   }
   assert.equal(sharedFields.inputBorder, '0px', 'SPICE library selection has one outer outline.');
+  const checkAlignment = async () => {
+    const offsets = await disclosure.evaluate((section) => {
+      const center = (selector) => {
+        const element = section.querySelector(selector);
+        const bounds = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        const left = bounds.left + parseFloat(style.paddingLeft);
+        const right = bounds.right - parseFloat(style.paddingRight);
+        return (left + right) / 2;
+      };
+      return {
+        icons:
+          center('.property-model-choice svg') - center('.property-file-models .select-chevron'),
+        values: center('.property-model-path') - center('.property-file-models .select-value'),
+      };
+    });
+    assert.ok(Math.abs(offsets.icons) <= 0.5, 'Browse and the Model arrow share a centerline.');
+    assert.ok(Math.abs(offsets.values) <= 0.5, 'Filename and model share a text centerline.');
+  };
+  await checkAlignment();
   assert.equal(await field('Series resistance (Ω)').count(), 0);
   assert.equal(await field('Coupling (unitless)').count(), 0);
   assert.equal(
@@ -274,6 +294,7 @@ try {
   await page.evaluate(() => {
     document.documentElement.dataset.textSize = 'extra-large';
   });
+  await checkAlignment();
   const labelsFit = await disclosure
     .locator('.property-simulation-parameter > .property-parameter-name')
     .evaluateAll((elements) =>

@@ -22,10 +22,9 @@ import { waitForAsync } from '../async-browser-test-helpers.mjs';
 import { observeWorkspaceRecovery } from './support/workspace-recovery.mjs';
 import { createHash } from 'node:crypto';
 
-const homeManifest = JSON.parse(
-  await readFile('resources/example-catalog/home-manifest.json', 'utf8'),
-);
-const homeCircuitPreviews = '.home-example-preview svg:has(> defs)';
+const activeExamples =
+  '.home-examples:has([aria-label="Next Examples page"]) .home-example-list:not([inert])';
+const homeCircuitPreviews = activeExamples + ' .home-example-preview svg:has(> defs)';
 const dir = await desktopTestDirectory(import.meta.url);
 const files = {};
 const nativeFiles = {};
@@ -156,7 +155,7 @@ try {
   );
   await page.evaluate(() => window.releaseWorkspaceRecovery());
   await page.getByRole('region', { name: 'Welcome to OpenPE', exact: true }).waitFor();
-  assert.equal(await page.locator('.home-example').count(), homeManifest.examples.length);
+  assert.equal(await page.locator(activeExamples + ' .home-example').count(), 6);
   assert.equal(await page.locator(homeCircuitPreviews).count(), 0);
   const brief = page.locator('.home-layout textarea');
   await brief.fill('Startup remains interactive');
@@ -164,7 +163,7 @@ try {
   await page.evaluate(() => window.releaseStartupPreviews());
   await page.waitForFunction(
     ({ selector, count }) => document.querySelectorAll(selector).length === count,
-    { selector: homeCircuitPreviews, count: homeManifest.examples.length },
+    { selector: homeCircuitPreviews, count: 6 },
   );
   assert.equal(await brief.inputValue(), 'Startup remains interactive');
   await brief.fill('');

@@ -126,7 +126,7 @@ All three drawing docks default to 300 px and resize up to 480 px, retaining at 
 
 ## Independent windows and status
 
-List, Git and Rules share window sizing, headers, footers and resize behaviour. Each window repeats its project-action icon in the header. Rules uses the clipboard check icon and groups Reset to default and Done at the right of the shared footer. [Dialogs and native actions](controls.md#dialogs-and-native-actions)
+List, Git and Rules share window sizing, headers, footers and resize behaviour. Each window repeats its project-action icon in the header. Rules uses the clipboard check icon and groups Reset and Done at the right of the shared footer. [Dialogs and native actions](controls.md#dialogs-and-native-actions)
 
 List uses the shared centered dialog dimensions with a scrolling body below its fixed header.
 
@@ -151,13 +151,13 @@ The [Settings dialog](../../components/SettingsDialog.tsx) keeps all four catego
 | Category | Controls |
 | --- | --- |
 | [Appearance](#appearance) | Mode, theme, palette, typography and advanced editor preferences |
-| [Workspace](#workspace) | Agent workflow, Layout suggestions and Assembly preview limits |
+| [Workspace](#workspace) | Layout suggestions, Assembly preview limits and highlight transparency |
 | [Render](#render) | Image quality, studio colours and lighting |
-| [Agents](#agents) | Detection, trusted CLI selection and diagnostics |
+| [Agents](#agents) | Agent workflow, notifications, harness mode and provider connections |
 
-Settings uses the [shared centered dialog frame](controls.md#dialogs-and-native-actions), a category sidebar that takes 24% of the body within 100–176 px, a 640 px content maximum and a fixed footer. Below 680 px, Appearance, Workspace and Render controls stack below their labels. Render light colours stay beside their labels with intensity below. Below 440 px the category tabs keep their text and omit their icons. The right-aligned footer shows a secondary Apply button followed by the primary Done button.
+Settings uses the [shared centered dialog frame](controls.md#dialogs-and-native-actions), a category sidebar that takes 24% of the body within 100–176 px, a 640 px content maximum and a fixed footer. Below 680 px, Appearance, Workspace, Render and Agent workflow controls stack below their labels. Render light colours stay beside their labels with intensity below. Below 440 px the category tabs keep their text and omit their icons. The right-aligned footer shows a secondary Apply button followed by the primary Done button.
 
-Distinguish hover from selection in the sidebar. Appearance, Workspace and Render share aligned label and field rows in quiet cards with standard control corners. Dropdown triggers, number fields and colour controls use the same height and a 128 px default width. They grow with larger text and remain within the available space. Font menus match their triggers and display family names. The Source indentation menu sizes to its options.
+Distinguish hover from selection in the sidebar. Appearance, Workspace, Render and Agent workflow share aligned label and field rows in quiet cards with standard control corners. Dropdown triggers, number fields and colour controls use the same height and a 128 px default width. They grow with larger text and remain within the available space. Font menus match their triggers and display family names. The Source indentation menu sizes to its options.
 
 ### Applying settings
 
@@ -167,17 +167,15 @@ Appearance and Render put **Reset** before Apply. Appearance Reset restores the 
 
 ### Appearance
 
-**Mode** changes immediately. Choose System, Light or Dark. **Theme**, **Accent color**, **Background** and **Foreground** remain drafts scoped to the current profile until Apply or Done saves the palette in one update. A preset clears existing colour overrides. Use a colour picker or six-digit HEX entry for custom colours. **Use theme color** clears one override. Invalid HEX text stays editable and Escape restores the field’s last accepted value.
+**Mode** changes immediately. Choose System, Light or Dark. **Theme**, **Accent color**, **Background** and **Foreground** remain drafts scoped to the current profile until Apply or Done saves the palette in one update. A preset clears existing colour overrides. Use a colour picker or six-digit HEX entry for custom colours. **Reset** inside a colour picker clears that colour’s override. Invalid HEX text stays editable and Escape restores the field’s last accepted value.
 
 The OpenPE theme uses the brand and canvas colours in the [visual foundation](foundation.md#drawing-and-data-colours). Graphite uses blue. Paper pairs warm ivory with brown ink in Light mode and deep brown with cream ink in Dark mode. Its accent is muted olive green in both. Contrast ranges from 0 to 100 and defaults to 60. It adjusts derived text and rules. Schematic references, values, fields, pin text, notes and the Codex mark follow the actual canvas or panel brightness.
 
 Interface font families are System, Bahnschrift, Arial and Georgia. Content can inherit the interface font. Code font families are System, Consolas and Courier New. Styles are Regular, Medium, Bold and Italic. Text size accepts whole pixels from 12 to 20 and applies on Enter or blur. It sets the interface and content sizes together and sets code one pixel smaller with a 12 px minimum. Advanced fields adjust the interface from 12 to 20 px and content and code from 12 to 28 px independently. Typography does not change exported geometry.
 
-Advanced starts collapsed and includes translucent sidebar opacity (40–100%, default 85%), full-width Home with a capped composer, and Source indentation styles. Smart punctuation defaults off and only transforms newly typed prose, preserving paste, code, units, Source and history. The default appearance follows system motion preferences and uses one profile across light and dark. Saved motion overrides and separate profiles remain in effect until Reset. When separate profiles are saved, edits apply to the active theme.
+Advanced starts collapsed. **Home** groups full-width content with a capped composer and the [shared card column count](../projects/home.md#project-cards-and-recent). **Typography** groups text sizes, font families and styles. **Interface** groups contrast and translucent sidebar opacity (40–100%, default 85%). **Editing** groups Source indentation and smart punctuation. Smart punctuation defaults off and only transforms newly typed prose, preserving paste, code, units, Source and history. The default appearance follows system motion preferences and uses one profile across light and dark. Saved motion overrides and separate profiles remain in effect until Reset. When separate profiles are saved, edits apply to the active theme.
 
 ### Workspace
-
-**Agent workflow** groups [Queue and Steer](../agent/composer.md#queued-messages-and-steering), [desktop notifications](../agent/README.md#steering-settings-and-notifications) and **OpenPE harness**. The compact mode trigger opens a wider popup explaining message timing and which inputs support Steer. Turn off OpenPE harness on desktop to enter [Raw KiCad chat](../agent/README.md#raw-kicad-chat).
 
 **Layout shadow suggestions** is an application-wide switch. It defaults off and takes effect when the preference is saved. See [Layout placement](../layout/controls.md#placement-routing-and-copper).
 
@@ -189,7 +187,9 @@ Group image quality, studio colours and lighting on one page. Pair each lamp’s
 
 ### Agents
 
-Show provider marks, names and states in softly bordered rows. Keep installation details in [provider discovery](../agent/README.md#provider-discovery).
+**Agent workflow** groups [Queue and Steer](../agent/composer.md#queued-messages-and-steering), [desktop notifications](../agent/README.md#steering-settings-and-notifications) and **OpenPE harness**. The mode menu matches the trigger width. Accessible option descriptions explain message timing and which inputs support Steer. Turn off OpenPE harness on desktop to enter [Raw KiCad chat](../agent/README.md#raw-kicad-chat).
+
+**Providers** shows provider marks, names and states in softly bordered rows. Keep installation details in [provider discovery](../agent/README.md#provider-discovery).
 
 The header shows a single refresh icon with **Detect agents** as its tooltip and accessible name. Show the CLI version and selectable path when known. In desktop Settings each row has a folder button to choose a trusted CLI. Mark a chosen path **Custom** and show a reset arrow to restore automatic detection. Both operations take effect immediately after successful verification or reset. Disable competing actions during lookup and native selection.
 

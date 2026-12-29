@@ -51,9 +51,15 @@ function desktopStartup({
   const lifecycle: string[] = [];
   const quitAttempts: boolean[] = [];
   const vendorRequests: { url: string; options: RequestInit }[] = [];
+  const sockets: string[] = [];
+  const timers = new Map<() => void, number>();
+  let online = true;
+  let catalogConnections!: Record<'JLCPCB' | 'NextPCB', () => void>;
+  let clock = 0;
   const immediates: (() => void | Promise<void>)[] = [];
   let unrefCount = 0;
   let revocations = 0;
+  let modelCancellations = 0;
   let updateModuleLoads = 0;
   let jlcpcbFetcher!: typeof fetch;
   let grants = 0,
@@ -101,9 +107,22 @@ function desktopStartup({
   }
   const modules: Record<string, unknown> = {
     '../server/index.mjs': {
-      startServer: async (options: { jlcpcbFetcher: typeof fetch }) => {
+      startServer: async (options: {
+        jlcpcbFetcher: typeof fetch;
+        catalogConnections: typeof catalogConnections;
+      }) => {
         jlcpcbFetcher = options.jlcpcbFetcher;
-        return { base: 'http://127.0.0.1:12345', close: closeService, resetAgentSessions() {} };
+        catalogConnections = options.catalogConnections;
+        return {
+          base: 'http://127.0.0.1:12345',
+          close: closeService,
+          resetAgentSessions() {},
+          spiceModels: {
+            cancel() {
+              modelCancellations++;
+            },
+          },
+        };
       },
     },
     '../server/atomic-write.mjs': {},
@@ -178,7 +197,16 @@ function desktopStartup({
           handlers.set(name, handler),
       },
       Menu: { setApplicationMenu: () => {} },
+      session: {
+        defaultSession: {
+          preconnect: ({ url, numSockets }: { url: string; numSockets: number }) => {
+            assert.equal(numSockets, 1);
+            sockets.push(url);
+          },
+        },
+      },
       net: {
+        isOnline: () => online,
         fetch: async (url: string, options: RequestInit) => {
           vendorRequests.push({ url, options: { ...options } });
           return fetchResponse(url);
@@ -240,6 +268,9 @@ function desktopStartup({
     '../plugins/spice-simulation/electron/spice-model-picker.cjs': {
       registerSpiceModelPicker: () => {},
     },
+    '../plugins/spice-simulation/electron/model-fetch.cjs': {
+      fetchModelRedirect: () => assert.fail('Startup must not fetch a SPICE model.'),
+    },
     './plugin-installer.cjs': { registerPluginInstaller: () => {} },
     './agent-cli-picker.cjs': { registerAgentCliPicker: () => {} },
     './agent-notifications.cjs': requireFromTest('../../electron/agent-notifications.cjs'),
@@ -272,6 +303,12 @@ function desktopStartup({
       resourcesPath: path.resolve('isolated-test-data/resources'),
     },
     AbortController,
+    performance: { now: () => clock },
+    setTimeout: (callback: () => void, delay: number) => {
+      timers.set(callback, clock + delay);
+      return { unref() {}, callback };
+    },
+    clearTimeout: ({ callback }: { callback: () => void }) => timers.delete(callback),
     __dirname: path.resolve('electron'),
     setImmediate: (callback: () => void | Promise<void>) => {
       immediates.push(callback);
@@ -293,6 +330,20 @@ function desktopStartup({
     loading,
     handlers,
     vendorRequests,
+    sockets,
+    timers,
+    setOnline: (value: boolean) => { online = value; },
+    advanceClock: (ms: number) => {
+      clock += ms;
+      for (const [callback, due] of timers) {
+        if (clock < due) continue;
+        timers.delete(callback);
+        callback();
+      }
+    },
+    get catalogConnections() {
+      return catalogConnections;
+    },
     modelIds,
     external,
     lifecycle,
@@ -311,6 +362,9 @@ function desktopStartup({
     release,
     get jlcpcbFetcher() {
       return jlcpcbFetcher;
+    },
+    get modelCancellations() {
+      return modelCancellations;
     },
     get revocations() {
       return revocations;
@@ -386,6 +440,69 @@ test('desktop notification channels reject subframes before reading workspace st
   ]) {
     const handler = startup.handlers.get('openpe:' + channel)!;
     await assert.rejects(handler({ sender, senderFrame: {} }) as Promise<unknown>, /Unauthorized/);
+  }
+});
+
+const hqOrigins = ['https://www.hqonline.com', 'https://library.nextpcb.com', 'https://file.eda.cn'];
+const jlcOrigins = ['https://jlcpcb.com', 'https://easyeda.com', 'https://modules.easyeda.com'];
+
+const hqPdf = 'https://file.elecfans.com';
+const jlcPdf = 'https://jlc-prod-smt.oss-eu-central-1.aliyuncs.com';
+
+test('desktop starts fixed catalog hints after Home loads and defers PDF hosts to store searches', async () => {
+  const gate = Promise.withResolvers<void>();
+  const startup = desktopStartup({ loadGate: gate.promise });
+  await startup.loading;
+  startup.advanceClock(10_000);
+  assert.equal(startup.timers.size, 0);
+  gate.resolve();
+  await startup.bootstrap;
+  const { sockets, catalogConnections, advanceClock } = startup;
+  assert.deepEqual(sockets, []);
+  advanceClock(0);
+  assert.deepEqual(sockets, [...hqOrigins, ...jlcOrigins]);
+  catalogConnections.JLCPCB();
+  assert.deepEqual(sockets.slice(6), [jlcPdf]);
+  advanceClock(29_999);
+  catalogConnections.JLCPCB();
+  assert.equal(sockets.length, 7);
+  advanceClock(1);
+  catalogConnections.JLCPCB();
+  assert.deepEqual(sockets.slice(7), [...jlcOrigins, jlcPdf]);
+  advanceClock(120_000);
+  assert.equal(sockets.length, 11);
+  assert.deepEqual(startup.vendorRequests, []);
+});
+
+test('early searches share the startup hint and offline or closed windows do no background work', async () => {
+  const startup = desktopStartup();
+  await startup.bootstrap;
+  const { sockets, catalogConnections, advanceClock } = startup;
+  catalogConnections.NextPCB();
+  catalogConnections.NextPCB();
+  assert.deepEqual(sockets, [...hqOrigins, hqPdf]);
+  advanceClock(0);
+  assert.deepEqual(sockets, [...hqOrigins, hqPdf, ...jlcOrigins]);
+  const offline = desktopStartup();
+  await offline.bootstrap;
+  offline.setOnline(false);
+  offline.advanceClock(0);
+  assert.deepEqual(offline.sockets, []);
+  offline.setOnline(true);
+  offline.catalogConnections.NextPCB();
+  assert.deepEqual(offline.sockets, [...hqOrigins, hqPdf]);
+  const closed = desktopStartup();
+  await closed.bootstrap;
+  closed.window.emit('closed');
+  assert.equal(closed.timers.size, 0);
+  const environments: Record<string, string>[] = [
+    { OPENPE_TEST: '1' },
+    { OPENPE_DEV_URL: 'http://localhost:3000' },
+  ];
+  for (const env of environments) {
+    const isolated = desktopStartup({ env });
+    await isolated.bootstrap;
+    assert.equal(isolated.timers.size, 0);
   }
 });
 
@@ -640,12 +757,16 @@ test('only desktop document replacement, renderer loss or window close revokes e
   webContents.emit('did-start-navigation', { isMainFrame: false, isSameDocument: false });
   webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: true });
   assert.equal(startup.revocations, 0);
+  assert.equal(startup.modelCancellations, 0);
   webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
   assert.equal(startup.revocations, 1);
+  assert.equal(startup.modelCancellations, 1);
   webContents.emit('render-process-gone');
   assert.equal(startup.revocations, 2);
+  assert.equal(startup.modelCancellations, 2);
   startup.window.emit('closed');
   assert.equal(startup.revocations, 3);
+  assert.equal(startup.modelCancellations, 3);
 });
 
 test('desktop quit waits for the local service to finish closing native Agent sessions', async () => {

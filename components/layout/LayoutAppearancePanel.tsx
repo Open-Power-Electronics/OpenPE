@@ -182,7 +182,7 @@ export default function LayoutAppearancePanel({
                       className="layout-layer-name editor-visibility-name"
                       aria-label={name}
                       aria-pressed={priorityLayer === name}
-                      title={priorityLayer === name ? 'Restore default view' : undefined}
+                      title={priorityLayer === name ? 'Reset' : undefined}
                       data-edit-action
                       onClick={() => actions.onPriorityLayerChange(name)}
                     >

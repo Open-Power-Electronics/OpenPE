@@ -24,6 +24,7 @@ import {
 import { officialModelRelativePath } from './model-reference.mjs';
 import { CatalogHttpError, readCatalogBytes, shareCatalogRead } from './online-fetch.mjs';
 import { LibraryAssetUnavailable } from './asset-error.mjs';
+import { createDrawingCache, createModelKey } from './drawing-cache.mjs';
 import { hqCategories, hqPage, hqPageSize, hqQuote, matchesHqProduct } from './hq-catalog.mjs';
 import { matchesPricePart } from './prices.mjs';
 import { catalogPdfUrl } from './catalog-pdf-url.mjs';
@@ -103,19 +104,26 @@ function footprintWarning(message) {
 }
 
 function put(cache, key, value, limit) {
+  const record = { time: Date.now(), value: structuredClone(value) };
   cache.delete(key);
-  cache.set(key, { time: Date.now(), value: structuredClone(value) });
+  cache.set(key, record);
   while (cache.size > limit) cache.delete(cache.keys().next().value);
+  return record;
 }
 
-function cached(cache, key) {
+function liveRecord(cache, key) {
   const entry = cache.get(key);
   if (!entry) return;
   if (Date.now() - entry.time > CACHE_LIFETIME) {
     cache.delete(key);
     return;
   }
-  return structuredClone(entry.value);
+  return entry;
+}
+
+function cached(cache, key) {
+  const entry = liveRecord(cache, key);
+  if (entry) return structuredClone(entry.value);
 }
 
 function setProperty(symbol, name, value) {
@@ -195,7 +203,7 @@ function readPackage(entry, source) {
 }
 
 /** Read-only public NextPCB catalog; all returned documents still require Core admission. */
-export function createNextPcbLibrary({ fetcher = fetch } = {}) {
+export function createNextPcbLibrary({ fetcher = fetch, prepareSearch } = {}) {
   const shutdown = new AbortController();
   const pages = new Map();
   const shopPages = new Map();
@@ -203,34 +211,48 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
   const waitingChecks = new Set();
   let activeChecks = 0;
   const metadata = new Map();
+  const pdfReferences = new WeakMap();
+  const modelKey = createModelKey();
   // Keep one full 16-row checked page warm. A package must not evict its own symbol.
-  const details = { symbols: new Map(), footprints: new Map() };
+  const details = {
+    symbols: createDrawingCache(CACHE_LIFETIME),
+    footprints: createDrawingCache(CACHE_LIFETIME),
+  };
   const pendingReads = new Map();
+  const pendingIndexes = new Map();
   const pendingSymbols = new Map();
   const symbolStatus = new Map();
   const categoryCache = new Map();
   const supplyIndex = new Map();
+  let preparingPage = false;
+  let prepareAfter = 0;
   let supplySequence = 0;
   let active = 0;
 
-  async function read(url, options, maximum, signal) {
-    const key = options.body ? url + '\n' + options.body : url;
-    return shareCatalogRead(pendingReads, key, signal, async (shared) =>
-      new TextDecoder('utf-8', { fatal: true }).decode(
-        await readCatalogBytes(
-          url.startsWith('https://www.hqonline.com/') ? 'HQ Online' : 'NextPCB',
-          fetcher,
-          url,
-          options,
-          maximum,
-          shared,
-        ),
+  async function readText(url, options, maximum, signal, retryHeaders = false) {
+    const storefront = url.startsWith('https://www.hqonline.com/');
+    return new TextDecoder('utf-8', { fatal: true }).decode(
+      await readCatalogBytes(
+        storefront ? 'HQ Online' : 'NextPCB',
+        fetcher,
+        url,
+        options,
+        maximum,
+        signal,
+        { retryStall: storefront || retryHeaders ? 'headers' : undefined },
       ),
     );
   }
 
-  async function api(path, body, signal) {
-    const source = await read(
+  function read(url, options, maximum, signal, retryHeaders = false) {
+    const key = options.body ? url + '\n' + options.body : url;
+    return shareCatalogRead(pendingReads, key, signal, (shared) =>
+      readText(url, options, maximum, shared, retryHeaders),
+    );
+  }
+
+  async function api(path, body, signal, { request = read, optional = false } = {}) {
+    const source = await request(
       ORIGIN + path,
       {
         method: 'POST',
@@ -239,6 +261,7 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
       },
       MAX_JSON_BYTES,
       signal,
+      !optional,
     );
     let result;
     try {
@@ -255,9 +278,9 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
     return result;
   }
 
-  async function componentRecord(id, signal) {
+  async function componentRecord(id, signal, optional = false) {
     const key = decodeIdentity(id);
-    const { result } = await api('/api/chiplet/kicad/productDetail', key, signal);
+    const { result } = await api('/api/chiplet/kicad/productDetail', key, signal, { optional });
     if (!result || identity(result.mfgId, result.mpn) !== id)
       throw new Error('NextPCB returned a different or invalid component.');
     return result;
@@ -272,10 +295,10 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
     return { ...key, manufacturer };
   }
 
-  async function product(id, signal) {
+  async function product(id, signal, optional = false) {
     const saved = cached(metadata, id);
     if (saved) return saved;
-    const result = await componentRecord(id, signal);
+    const result = await componentRecord(id, signal, optional);
     if (!Array.isArray(result.cadUrlList))
       throw new Error('NextPCB returned a different or invalid component.');
     if (result.cadUrlList.length > 32) throw new Error('NextPCB returned too many native assets.');
@@ -298,10 +321,11 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
         assetErrors[type] = error.message;
       }
     }
+    const datasheet = catalogPdfUrl({ value: result.datasheet }, 'huaqiu');
     const entry = {
       id,
       name: text(result.mpn, 200),
-      hasDatasheet: Boolean(catalogPdfUrl({ value: result.datasheet }, 'huaqiu')),
+      hasDatasheet: Boolean(datasheet),
       library: 'NextPCB',
       description: description(result.description ?? ''),
       keywords: [text(result.mfg ?? '', 200), text(result.mfPackageCode ?? '', 200)].join(' '),
@@ -312,7 +336,11 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
     const value = { entry, urls, assetErrors };
     const modelAssets = result.cadUrlList.filter((asset) => asset?.type === '3d');
     value.modelAssets = modelAssets.map((asset) => ({ fileUrl: asset.fileUrl }));
-    if (!Object.keys(assetErrors).length) put(metadata, id, value, 32);
+    signal.throwIfAborted();
+    if (!Object.keys(assetErrors).length) {
+      const record = put(metadata, id, value, 32);
+      if (datasheet) pdfReferences.set(record, datasheet);
+    }
     return structuredClone(value);
   }
 
@@ -326,9 +354,10 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
   }
 
   async function cadPage(keyword, signal) {
-    const key = keyword;
-    let page = cached(pages, key);
-    if (!page) {
+    const saved = cached(pages, keyword);
+    if (saved) return saved;
+    // Share the validated page itself, with one cancellation owner per transfer.
+    return shareCatalogRead(pendingIndexes, keyword, signal, async (shared) => {
       const result = await api(
         '/api/chiplet/products/kicad/queryPage',
         {
@@ -340,7 +369,8 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
           haveSupplierModel: 0,
           desc: keyword,
         },
-        signal,
+        shared,
+        { request: readText },
       );
       if (
         !Array.isArray(result.result) ||
@@ -349,7 +379,7 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
         result.total < 0
       )
         throw new Error('NextPCB returned an invalid search page.');
-      page = {
+      const page = {
         total: result.total,
         entries: result.result.map((row) => {
           let hasFootprint = false;
@@ -380,9 +410,10 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
       const ids = page.entries.map((entry) => entry.id);
       if (new Set(ids).size !== ids.length)
         throw new Error('NextPCB returned duplicate component identities.');
-      put(pages, key, page, 128);
-    }
-    return page;
+      shared.throwIfAborted();
+      put(pages, keyword, page, 128);
+      return page;
+    });
   }
 
   // A storefront brand ID is not a NextPCB manufacturer ID. Only a unique
@@ -391,13 +422,12 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
     return JSON.stringify([goods.sku, goods.number, goods.name, goods.manufacturer, goods.package]);
   }
 
-  async function matchCad(goods, candidates, kind, signal) {
-    const key = matchKey(goods);
-    let entry = cached(cadMatches, key);
+  async function matchCad({ row, key, entry }, readCandidates, kind, signal) {
     if (!entry) {
-      const find = (rows) => rows.filter((item) => matchesHqProduct(item, goods));
-      let matches = find(candidates);
-      if (!matches.length) matches = find((await cadPage(goods.name, signal)).entries);
+      const find = (rows) => rows.filter((item) => matchesHqProduct(item, row));
+      let matches = find(await readCandidates());
+      signal.throwIfAborted();
+      if (!matches.length) matches = find((await cadPage(row.name, signal)).entries);
       if (matches.length !== 1) return;
       signal.throwIfAborted();
       entry = matches[0];
@@ -414,7 +444,9 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
     return entry;
   }
 
-  async function storefront(key, keyword, scope, current, signal) {
+  async function storefront(key, keyword, scope, current, signal, checked) {
+    signal.throwIfAborted();
+    if (checked) prepareSearch?.();
     const saved = cached(shopPages, key);
     if (saved) return saved;
     const sequence = ++supplySequence;
@@ -425,7 +457,7 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
     return page;
   }
 
-  async function search(message, onMatch) {
+  async function search(message, stream) {
     const {
       query = '',
       library = 'NextPCB',
@@ -460,7 +492,7 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
       // Never submit an unverified caller-supplied category to HQ.
       if (category) await validateCategory();
       const [products] = await Promise.all([
-        storefront(key, keyword, scope, current, signal),
+        storefront(key, keyword, scope, current, signal, message.includeAssetStatus),
         !category && scope && validateCategory(),
       ]);
       return products;
@@ -486,48 +518,67 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
     try {
       const page = await storefrontRead;
       return await run(message.signal, (signal) =>
-        resolveProducts(message, page, keyword, packageQuery, scope, signal, onMatch, index),
+        resolveProducts(message, page, { keyword, packageQuery, scope, index, control }, signal, stream),
       );
     } finally {
       control.abort();
     }
   }
 
-  async function resolveProducts(message, page, keyword, packageQuery, scope, signal, onMatch, index) {
+  async function resolveProducts(message, page, lookup, signal, { onMatch, readAhead }) {
     const started = performance.now();
     const { kind, offset = 0, scanLimit = hqPageSize } = message;
+    const { keyword, packageQuery, scope, index, control } = lookup;
+    const term = keyword.toUpperCase();
     // HQ ignores catId in text search. When scoped, retain its category
     // cursor and match the submitted terms against actual product fields.
-    const terms = scope && packageQuery === undefined ? keyword.toUpperCase().split(/\s+/) : [];
+    const terms = scope && term && packageQuery === undefined ? term.split(/\s+/) : [];
     const start = offset % hqPageSize;
     const goods = [];
-    const positions = [];
+    const missing = [];
     let cursor = start;
     while (cursor < hqPageSize && goods.length < scanLimit) {
       const row = page.rows[cursor++];
-      if (!row || !matchesSupply(row, message)) continue;
-      if (packageQuery !== undefined && !matchesLibraryPackage(row.package, packageQuery)) continue;
-      const text = [row.number, row.name, row.manufacturer, row.package, row.description]
-        .join(' ')
-        .toUpperCase();
-      if (terms.every((term) => text.includes(term))) {
-        positions.push(cursor - 1);
-        goods.push(row);
+      if (!row || (packageQuery !== undefined && !matchesLibraryPackage(row.package, packageQuery))) continue;
+      if (terms.length) {
+        const text = [row.number, row.name, row.manufacturer, row.package, row.description]
+          .join(' ')
+          .toUpperCase();
+        if (!terms.every((word) => text.includes(word))) continue;
       }
+      const key = matchKey(row);
+      const entry = cached(cadMatches, key);
+      if (message.requireStock || message.requirePrice) {
+        // Only a verified storefront binding can supersede an older page,
+        // including a positive refresh after the product was out of stock.
+        const update = entry && cached(supplyIndex, entry.id);
+        const current = update?.sequence > page.sequence &&
+          update.sku === row.sku && update.number === row.number ? update : row;
+        if (!matchesSupply(current, message)) continue;
+      }
+      goods.push({ row, key, entry, position: cursor - 1 });
+      if (!entry) missing.push(row);
     }
     // A broad keyword often joins many storefront rows with a single CAD read.
     // Resolve the remaining order numbers individually, sharing duplicate reads.
-    const missing = goods.filter((item) => !cached(cadMatches, matchKey(item)));
     const broad =
       missing.length > 1 && !scope && packageQuery === undefined &&
-      missing.some((item) => item.name.toUpperCase().includes(keyword.toUpperCase()));
-    let candidates = [];
-    if (index && (broad || missing.some((item) => item.name.toUpperCase() === keyword.toUpperCase()))) {
-      const result = await index;
-      signal.throwIfAborted();
-      if (result.error) throw result.error;
-      candidates = result.entries;
-    } else if (broad) candidates = (await cadPage(keyword, signal)).entries;
+      missing.some((item) => item.name.toUpperCase().includes(term));
+    const work = AbortSignal.any([signal, control.signal]);
+    // A verified prefix can stream and start its native reads while the other
+    // workers wait for the same keyword lookup. Cancel that lookup on a short page.
+    const useIndex = index && (broad || missing.some((item) => item.name.toUpperCase() === term));
+    let batch;
+    async function readCandidates() {
+      if (useIndex) {
+        const result = await index;
+        if (result.error) throw result.error;
+        return result.entries;
+      }
+      if (!broad) return [];
+      batch ??= cadPage(keyword, work);
+      return (await batch).entries;
+    }
     const entries = new Map();
     function accept(entry, row) {
       if (!entry || entries.has(entry.id)) return;
@@ -555,19 +606,29 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
 
     // Only commit a contiguous prefix. Fast replies behind a stalled lookup
     // stay in the CAD cache, so the next request can resume at that exact row.
-    const control = new AbortController();
-    const work = AbortSignal.any([signal, control.signal]);
     const resolved = new Map();
     let issued = 0;
     let committed = 0;
     let stopAt = Infinity;
     let timer;
+    function finishBatch() {
+      // Join only existing transfers before releasing the match workers.
+      // A scrolling successor can take over at the exact short-page cursor.
+      const pending = readAhead?.pendingChecks();
+      if (pending && !work.aborted) {
+        const unfinished = goods.slice(committed, issued)
+          .filter((_, i) => !resolved.has(committed + i))
+          .map(({ row }) => row);
+        prepareIndexes(unfinished, pending);
+      }
+      control.abort();
+    }
     async function worker() {
       while (issued < goods.length && !work.aborted && performance.now() < stopAt) {
         const i = issued++;
         let match;
         try {
-          match = await matchCad(goods[i], candidates, kind, work);
+          match = await matchCad(goods[i], readCandidates, kind, work);
         } catch (error) {
           if (control.signal.aborted) return;
           throw error;
@@ -575,7 +636,7 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
         if (work.aborted) return;
         resolved.set(i, match);
         while (resolved.has(committed)) {
-          accept(resolved.get(committed), goods[committed]);
+          accept(resolved.get(committed), goods[committed].row);
           committed++;
         }
         if (committed && !timer) {
@@ -583,21 +644,27 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
           // Reserve time before the operation deadline to return completed work.
           const now = performance.now();
           stopAt = Math.min(started + 15_000, now + 2_000);
-          timer = setTimeout(() => control.abort(), Math.max(0, stopAt + 1_000 - now));
+          timer = setTimeout(finishBatch, Math.max(0, stopAt + 1_000 - now));
         }
       }
     }
     try {
-      await Promise.all(Array.from({ length: Math.min(4, goods.length) }, worker));
+      const workers = Array.from({ length: Math.min(4, goods.length) }, worker);
+      if (readAhead && readAhead.offset === offset - start + cursor && workers.length) {
+        await Promise.race(workers);
+        if (issued === goods.length && !work.aborted && performance.now() < stopAt) {
+          const pending = readAhead.pendingChecks();
+          if (pending) prepareIndexes(page.rows.slice(cursor, cursor + 4), pending, workers);
+        }
+      }
+      await Promise.all(workers);
     } finally {
       clearTimeout(timer);
-      control.abort();
     }
     signal.throwIfAborted();
-    const next = offset - start + (positions[committed] ?? cursor);
+    const next = offset - start + (goods[committed]?.position ?? cursor);
     const rank = (entry) =>
-      (entry.name.toUpperCase() === keyword.toUpperCase() ? 2 : 0) +
-      Number(entry.hasPrice === true);
+      (entry.name.toUpperCase() === term ? 2 : 0) + Number(entry.hasPrice === true);
     return {
       entries: [...entries.values()].sort((a, b) => rank(b) - rank(a)),
       total: page.total,
@@ -606,11 +673,11 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
     };
   }
 
-  async function detail({ kind, id }, signal) {
+  async function detail({ kind, id }, signal, optional = false) {
     decodeIdentity(id);
-    const saved = cached(details[kind], id);
+    const saved = details[kind].get(id);
     if (saved) return saved;
-    const { entry, urls, assetErrors } = await product(id, signal);
+    const { entry, urls, assetErrors } = await product(id, signal, optional);
     if (kind === 'footprints') {
       if (assetErrors.footprint || !urls.footprint)
         throw new LibraryAssetUnavailable(
@@ -645,21 +712,19 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
         throw new LibraryAssetUnavailable(error.message);
       }
       signal.throwIfAborted();
-      put(details.footprints, id, packageDetail, 16);
+      details.footprints.set(id, packageDetail);
       return packageDetail;
     }
     if (!urls.symbol)
       throw new LibraryAssetUnavailable(
         assetErrors.symbol ?? 'This NextPCB component has no native KiCad symbol.',
       );
-    const [symbolRead, footprintRead] = await Promise.allSettled([
-      read(urls.symbol, {}, MAX_NATIVE_BYTES, signal),
-      urls.footprint
-        ? read(urls.footprint, {}, MAX_NATIVE_BYTES, signal)
-        : Promise.resolve(undefined),
-    ]);
-    if (symbolRead.status === 'rejected') throw symbolRead.reason;
-    const symbols = parseLibrary(symbolRead.value);
+    // A bad symbol cannot be rescued by its package. Start both transfers,
+    // but wait for the package only after the symbol passes validation.
+    const symbolRead = read(urls.symbol, {}, MAX_NATIVE_BYTES, signal);
+    const packageRead = urls.footprint && read(urls.footprint, {}, MAX_NATIVE_BYTES, signal)
+      .then((source) => ({ source }), (error) => ({ error }));
+    const symbols = parseLibrary(await symbolRead);
     if (symbols.length !== 1)
       throw new Error('NextPCB symbol libraries must contain exactly one component.');
     const symbol = resolveSymbol(symbols, val(symbols[0]), 'NextPCB');
@@ -684,10 +749,12 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
     let footprintUnavailable = !!assetErrors.footprint;
     // Preflight the linked package with the shared converter. A valid schematic
     // symbol retains its exact assignment when bounded PCB geometry is unavailable.
-    if (urls.footprint) {
+    if (packageRead) {
+      const footprintRead = await packageRead;
+      signal.throwIfAborted();
       try {
-        if (footprintRead.status === 'rejected') throw footprintRead.reason;
-        packageDetail = readPackage(entry, footprintRead.value);
+        if ('error' in footprintRead) throw footprintRead.error;
+        packageDetail = readPackage(entry, footprintRead.source);
         project.pcb = createEmptyPCB();
         project.pcb.footprints = [
           createPCBFootprint(packageDetail, project.schematic, project.schematic.parts[0].id, {
@@ -699,7 +766,7 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
       } catch (error) {
         signal.throwIfAborted();
         footprintUnavailable =
-          footprintRead.status === 'fulfilled' ||
+          'source' in footprintRead ||
           (error instanceof CatalogHttpError && error.status === 404);
         packageDetail = undefined;
         warning = footprintWarning(error.message);
@@ -718,16 +785,18 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
       ...(footprintPreview ? { footprintPreview } : {}),
     };
     if (!warning) {
-      put(details.symbols, id, symbolDetail, 16);
+      details.symbols.set(id, symbolDetail);
       put(symbolStatus, id, { footprintPreview, hasDatasheet: entry.hasDatasheet }, 1024);
     }
-    if (packageDetail) put(details.footprints, id, packageDetail, 16);
+    if (packageDetail) details.footprints.set(id, packageDetail);
     return symbolDetail;
   }
 
-  function readSymbol(id, signal) {
+  function readSymbol(id, signal, optional = false) {
+    // Let slow background records finish within the page budget. Replaying all
+    // four at the ten-second cutoff would start a second wave of requests.
     return shareCatalogRead(pendingSymbols, id, signal, (shared) =>
-      detail({ kind: 'symbols', id }, shared),
+      detail({ kind: 'symbols', id }, shared, optional),
     );
   }
 
@@ -774,7 +843,7 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
 
   // The current page and a scrolling predecessor share four native workers.
   // Leave the remaining operation slots for search, preview, quote and tree.
-  async function assetStatus(id, signal) {
+  async function assetStatus(id, signal, optional = false) {
     const saved = cached(symbolStatus, id);
     if (saved) return saved;
     const work = AbortSignal.any([shutdown.signal, signal]);
@@ -797,7 +866,9 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
       work.throwIfAborted();
       const checked = cached(symbolStatus, id);
       if (checked) return checked;
-      const { footprintPreview, hasDatasheet } = await run(work, (signal) => readSymbol(id, signal));
+      const { footprintPreview, hasDatasheet } = await run(work, (signal) =>
+        readSymbol(id, signal, optional),
+      );
       return { footprintPreview, hasDatasheet };
     } finally {
       const next = waitingChecks.values().next().value;
@@ -806,6 +877,37 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
         next.resolve();
       } else activeChecks--;
     }
+  }
+
+  // A free worker may start one lookup on the validated HQ page. At the
+  // cutoff there are no free workers, so only join existing index reads.
+  function prepareIndexes(rows, signal, workers) {
+    // The current search is still active. Leave two slots for explicit work.
+    if (preparingPage || active > 5 || performance.now() < prepareAfter) return;
+    const names = new Set();
+    for (const row of rows)
+      if (row && (workers || pendingIndexes.has(row.name)) &&
+          !liveRecord(cadMatches, matchKey(row)) && !liveRecord(pages, row.name))
+        names.add(row.name);
+    if (!names.size) return;
+    preparingPage = true;
+    const budget = AbortSignal.any([signal, AbortSignal.timeout(2_000)]);
+    void run(budget, (work) => {
+      if (!workers) return Promise.all([...names].map((name) => cadPage(name, work)));
+      const queue = names.values();
+      return Promise.all(workers.map(async (idle) => {
+        await idle;
+        work.throwIfAborted();
+        const next = queue.next();
+        if (!next.done) await cadPage(next.value, work);
+      }));
+    })
+      .catch((error) => {
+        // A speculative failure cannot invalidate the page or its cursor.
+        if (!signal.aborted)
+          prepareAfter = performance.now() + Math.max(60_000, error?.retryAfterMs || 0);
+      })
+      .finally(() => { preparingPage = false; });
   }
 
   return {
@@ -831,8 +933,17 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
       });
     },
     pricingPart: (id, signal) => run(signal, (signal) => pricingPart(id, signal)),
-    datasheetReference: (id, signal) =>
-      run(signal, async (signal) => (await componentRecord(id, signal)).datasheet),
+    datasheetReference(id, signal) {
+      return run(signal, async (signal) => {
+        // Consume the validated link once. A failed download or parse must
+        // let the next request get a new link without discarding the drawing.
+        const record = liveRecord(metadata, id);
+        const url = record && pdfReferences.get(record);
+        if (!url) return (await componentRecord(id, signal)).datasheet;
+        pdfReferences.delete(record);
+        return url;
+      });
+    },
     searchDatasheet(part, signal) {
       return run(signal, async (signal) => {
         const matches = await matchingParts(part, signal);
@@ -841,24 +952,36 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
         if (matchesPricePart(part, result.mpn, result.mfg)) return result.datasheet;
       });
     },
-    async request(message, onMatch = undefined) {
+    async request(message, { onMatch, readAhead, checking = false } = {}) {
       if (
         !['symbols', 'footprints'].includes(message.kind) ||
         !['search', 'detail', 'categories'].includes(message.action)
       )
         throw new Error('Unsupported NextPCB library operation.');
-      if (message.action === 'search') return search(message, onMatch);
+      if (message.action === 'search') return search(message, { onMatch, readAhead });
       if (message.action === 'categories')
         return run(message.signal, async (signal) => ({
           categories: (await categories(signal)).categories,
         }), 'HQ Online');
-      return run(message.signal, async (signal) =>
-        message.kind === 'symbols'
-          ? structuredClone(await readSymbol(message.id, signal))
-          : detail(message, signal),
-      );
+      return run(message.signal, async (signal) => {
+        const drawing = message.kind === 'symbols'
+          ? await readSymbol(message.id, signal)
+          : await detail(message, signal);
+        signal.throwIfAborted();
+        if (!checking) {
+          details.symbols.retain(message.id);
+          details.footprints.retain(message.id);
+        }
+        return structuredClone(drawing);
+      });
     },
-    async modelBytes(id, index, signal) {
+    modelPreviewKey(id, index, model) {
+      const record = liveRecord(metadata, id);
+      if (index !== 0 || record?.value.modelAssets.length !== 1) return;
+      const models = details.footprints.get(id)?.models;
+      if (models?.length === 1) return modelKey(models[0], model, record);
+    },
+    async modelBytes(id, index, signal, onProgress) {
       decodeIdentity(id);
       if (!Number.isInteger(index) || index < 0 || index > 31)
         throw new Error('Invalid NextPCB model index.');
@@ -873,7 +996,9 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
           throw new LibraryAssetUnavailable(
             'NextPCB STEP adoption requires exactly one native footprint model reference.',
           );
-        const bytes = await readCatalogBytes('NextPCB', fetcher, url, {}, MAX_MODEL_BYTES, signal);
+        const bytes = await readCatalogBytes(
+          'NextPCB', fetcher, url, {}, MAX_MODEL_BYTES, signal, { onProgress, retryStall: 'step' },
+        );
         if (!bytes.subarray(0, 100).toString('ascii').includes('ISO-10303-21'))
           throw new LibraryAssetUnavailable('NextPCB returned an invalid STEP model.');
         return bytes;

@@ -15,6 +15,7 @@ import {
   utimes,
   writeFile,
 } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { gzipSync, gunzipSync } from 'node:zlib';
@@ -70,11 +71,11 @@ async function checkNativePacks(root: string) {
 }
 
 test('Home packs are incremental, omit private files and reject changes before publication', async (t) => {
-  const parent = path.resolve('test-results');
-  await mkdir(parent, { recursive: true });
-  assert.ok((await lstat(parent)).isDirectory());
-  const root = await mkdtemp(path.join(await realpath(parent), 'home-distribution-'));
+  const parent = await realpath(tmpdir());
+  const root = await mkdtemp(path.join(parent, 'openpe-home-distribution-'));
   t.after(async () => {
+    assert.equal(path.dirname(root), parent);
+    assert.ok(path.basename(root).startsWith('openpe-home-distribution-'));
     assert.equal(await realpath(root), root);
     for (const entry of await readdir(root, { recursive: true, withFileTypes: true }))
       assert.ok(!entry.isSymbolicLink());

@@ -11,6 +11,7 @@ import EditorStatusBar from '../EditorStatusBar';
 import { operationMessage } from '../OperationNotice';
 import ProjectPdfPreview from './ProjectPdfPreview';
 import WorkspaceLoading from '../WorkspaceLoading';
+import type { LoadingProgress } from '@/lib/loading-progress';
 
 const wrapped = sourcePresentationExtensions({
   lineNumbers: true,
@@ -78,6 +79,7 @@ export default function ProjectFolderFile({
   const { name, folderId, version, unit, sheet, range } = citation;
   const [shown, setShown] = useState<ProjectFolderDocument>();
   const [failure, setFailure] = useState('');
+  const [progress, setProgress] = useState<LoadingProgress>();
 
   // The host checks the folder, its rules and the file each time, also when the
   // user comes back to this window. What it refuses does not stay on screen.
@@ -87,11 +89,14 @@ export default function ProjectFolderFile({
     let latest = 0;
     const load = async () => {
       const request = ++latest;
+      setProgress(undefined);
       try {
         const next = await bridge.openProjectFolderFile(fileId, {
           folderId,
           name,
           ...(sheet !== undefined && { sheet }),
+        }, (value) => {
+          if (request === latest) setProgress(value);
         });
         if (request !== latest) return;
         setFailure('');
@@ -166,7 +171,7 @@ export default function ProjectFolderFile({
             {failure}
           </p>
         ) : !shown ? (
-          <WorkspaceLoading panel label="Opening file" />
+          <WorkspaceLoading panel label="Opening file" progress={progress} />
         ) : 'pdf' in shown ? (
           <ProjectPdfPreview
             fileId={fileId}

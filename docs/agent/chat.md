@@ -57,7 +57,7 @@ Workbench accepts up to four explicitly selected files per message in addition t
 - `{name, kind:'text' | 'pdf-text', text}` carries nonempty UTF-8 text. All text attachments together may occupy 128 KiB. Supported text includes CSV, Markdown, JSON, source code and selected KiCad and SPICE text formats. These are literal references, with no import or execution.
 - The authenticated PDF endpoint accepts at most two concurrent reads. A worker with a 160 MiB old-generation limit and a 20-second deadline extracts text from up to 64 pages. No original PDF is saved or sent to the provider. Extraction omits diagrams and has no OCR. Unsupported, oversized and textless documents fail without partial delivery. This route cannot resolve URLs, paths or reviewed datasheet identities.
 
-PNG blocks follow design screenshots in file order. Prompt metadata identifies the matching image number. File names and text are untrusted data and confer no authority. The ordinary Chat and assembled provider limits still apply. Home and Raw KiCad have no Workbench file picker.
+PNG blocks follow design screenshots in file order. Prompt metadata identifies the matching image number. File names and text are untrusted data and confer no authority. The ordinary Chat and assembled provider limits still apply. Home uses the same file picker and validation for [new project drafts](../projects/home.md#home-layout). Raw KiCad has no file picker.
 
 ## Context at submission
 

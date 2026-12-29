@@ -63,7 +63,7 @@ export default function SettingsDialog({
   const [notificationStatus, setNotificationStatus] = useState<AgentNotificationStatus>();
   const notifications = agentSettings.settings.turnNotifications === true;
   useEffect(() => {
-    if (!window.openpe || section !== 'workspace' || !notifications) return;
+    if (!window.openpe || section !== 'agents' || !notifications) return;
     let active = true;
     const refresh = async () => {
       const status = await agentNotificationStatus().catch(() => 'failed' as const);
@@ -238,106 +238,6 @@ export default function SettingsDialog({
               <h3 className="settings-section-heading">Workspace</h3>
             </div>
             <div className="workspace-settings">
-              <section aria-labelledby={id + '-workflow-heading'}>
-                <h4 id={id + '-workflow-heading'} className="settings-group-heading">
-                  Agent workflow
-                </h4>
-                <div className="appearance-card appearance-group">
-                  <div className="appearance-row">
-                    <span>Messages sent while the Agent is running</span>
-                    <Select
-                      label="Messages sent while running"
-                      value={agentSettings.settings.followUpMode}
-                      disabled={!agentSettings.ready}
-                      popupMatchWidth="content"
-                      popupClassName="follow-up-mode-menu"
-                      onChange={(value) =>
-                        agentSettings.update({
-                          ...agentSettings.settings,
-                          followUpMode: value as FollowUpMode,
-                        })
-                      }
-                      options={[
-                        {
-                          value: 'queue',
-                          label: 'Queue',
-                          description: 'Send messages in order after the current task succeeds.',
-                        },
-                        {
-                          value: 'steer',
-                          label: 'Steer',
-                          description:
-                            'Send text to the active Codex turn. Attachments and other Agents use the queue.',
-                        },
-                      ]}
-                    />
-                  </div>
-                  {window.openpe && (
-                    <ToggleSetting
-                      label="Agent notifications"
-                      checked={notifications}
-                      disabled={
-                        !agentSettings.ready ||
-                        (!notifications &&
-                          Boolean(notificationStatus && notificationStatus !== 'unknown'))
-                      }
-                      onChange={(enabled) => {
-                        if (composing.current) return;
-                        const { turnNotifications: _enabled, ...settings } = agentSettings.settings;
-                        agentSettings.update({
-                          ...settings,
-                          ...(enabled && { turnNotifications: true }),
-                        });
-                      }}
-                    />
-                  )}
-                  {notificationStatus && notificationStatus !== 'unknown' && (
-                    <p className="agent-notification-status dialog-error" role="status">
-                      {notificationStatus === 'unsupported'
-                        ? 'Desktop notifications are unavailable on this system.'
-                        : notificationStatus === 'denied'
-                          ? 'Notifications are blocked. Allow OpenPE in system settings and restart the app.'
-                          : 'Notifications are unavailable. Check system settings and restart OpenPE.'}
-                    </p>
-                  )}
-                  {notifications && notificationStatus === 'unknown' && (
-                    <p className="agent-notification-status" role="status">
-                      Alerts show the conversation title and status. Check system settings to
-                      confirm notification access.
-                    </p>
-                  )}
-                  {onEnterRawMode && (
-                    <ToggleSetting
-                      label="OpenPE harness"
-                      checked
-                      disabled={switchingMode}
-                      onChange={async () => {
-                        if (switchingMode) return;
-                        setSwitchingMode(true);
-                        setModeError('');
-                        try {
-                          await onEnterRawMode();
-                          onClose();
-                        } catch (error) {
-                          setModeError((error as Error).message);
-                        } finally {
-                          setSwitchingMode(false);
-                        }
-                      }}
-                    />
-                  )}
-                  {agentSettings.error && (
-                    <p className="dialog-error" role="alert">
-                      {agentSettings.error}
-                    </p>
-                  )}
-                  {modeError && (
-                    <p className="dialog-error" role="alert">
-                      {modeError}
-                    </p>
-                  )}
-                </div>
-              </section>
               <section aria-labelledby={id + '-layout-heading'}>
                 <h4 id={id + '-layout-heading'} className="settings-group-heading">
                   Layout
@@ -397,88 +297,193 @@ export default function SettingsDialog({
                 <RotateCw size={16} aria-hidden="true" />
               </button>
             </div>
-            {(cliError || error) && (
-              <p className="dialog-error" role="alert">
-                {cliError || error}
-              </p>
-            )}
-            <div className="agent-connections">
-              {agentProviders.map(({ id, settingsName }) => {
-                const a = agents.find((a) => a.id === id);
-                const version = agentVersion(a?.version);
-                const busy = detecting || changingCli === id;
-                const status = busy
-                  ? 'Detecting…'
-                  : a?.available
-                    ? 'CLI detected · Sign-in not verified'
-                    : a?.installed
-                      ? 'CLI detected · unavailable'
-                      : 'Not detected';
-                const choose = 'Choose CLI for ' + settingsName;
-                const automatic = 'Use automatic detection for ' + settingsName;
-                return (
-                  <div className="connection-item" key={id}>
-                    <div className={`connection-icon ${id}`}>
-                      <AgentLogo provider={id} size={24} />
-                    </div>
-                    <div>
-                      <strong>{settingsName}</strong>
-                      {version && <span>{version}</span>}
-                      {a?.path && (
-                        <span className="connection-path" title={a.path}>
-                          {a.custom && <b>Custom · </b>}
-                          <bdi>{a.path}</bdi>
-                        </span>
-                      )}
-                      {a?.custom && !busy && !a.available && (
-                        <span role="alert">
-                          {a.error || 'Choose a CLI or use automatic detection.'}
-                        </span>
-                      )}
-                    </div>
-                    {typeof window !== 'undefined' && window.openpe && (
-                      <div className="connection-actions">
-                        {a?.custom && (
-                          <button
-                            type="button"
-                            className="icon-button"
-                            disabled={detecting || !!changingCli}
-                            aria-label={automatic}
-                            title={automatic}
-                            onClick={() => void configureCli(id, 'automatic')}
-                          >
-                            <RotateCcw size={16} aria-hidden="true" />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="icon-button"
-                          disabled={detecting || !!changingCli}
-                          aria-label={choose}
-                          title={choose}
-                          onClick={() => void configureCli(id, 'choose')}
-                        >
-                          <FolderOpen size={17} aria-hidden="true" />
-                        </button>
-                      </div>
-                    )}
-                    <span
-                      role="img"
-                      title={status}
-                      aria-label={status}
-                      aria-description={!busy && !a?.available ? a?.error : undefined}
-                    >
-                      {busy ? (
-                        <LoadingSignal size={18} />
-                      ) : a?.available ? (
-                        <CheckCircle2 size={19} className="green" />
-                      ) : (
-                        <Unplug size={19} className="muted" />
-                      )}
-                    </span>
+            <div className="workspace-settings">
+              <section aria-labelledby={id + '-workflow-heading'}>
+                <h4 id={id + '-workflow-heading'} className="settings-group-heading">
+                  Agent workflow
+                </h4>
+                <div className="appearance-card appearance-group">
+                  <div className="appearance-row">
+                    <span>Messages sent while the Agent is running</span>
+                    <Select
+                      label="Messages sent while running"
+                      value={agentSettings.settings.followUpMode}
+                      disabled={!agentSettings.ready}
+                      onChange={(value) =>
+                        agentSettings.update({
+                          ...agentSettings.settings,
+                          followUpMode: value as FollowUpMode,
+                        })
+                      }
+                      options={[
+                        {
+                          value: 'queue',
+                          label: 'Queue',
+                          ariaDescription:
+                            'Send messages in order after the current task succeeds.',
+                        },
+                        {
+                          value: 'steer',
+                          label: 'Steer',
+                          ariaDescription:
+                            'Send text to the active Codex turn. Attachments and other Agents use the queue.',
+                        },
+                      ]}
+                    />
                   </div>
-                );
-              })}
+                  {window.openpe && (
+                    <ToggleSetting
+                      label="Agent notifications"
+                      description={
+                        notifications && notificationStatus === 'unknown'
+                          ? 'Alerts show the conversation title and status. Check system settings to confirm notification access.'
+                          : undefined
+                      }
+                      checked={notifications}
+                      disabled={
+                        !agentSettings.ready ||
+                        (!notifications &&
+                          Boolean(notificationStatus && notificationStatus !== 'unknown'))
+                      }
+                      onChange={(enabled) => {
+                        if (composing.current) return;
+                        const { turnNotifications: _enabled, ...settings } = agentSettings.settings;
+                        agentSettings.update({
+                          ...settings,
+                          ...(enabled && { turnNotifications: true }),
+                        });
+                      }}
+                    />
+                  )}
+                  {notificationStatus && notificationStatus !== 'unknown' && (
+                    <p className="agent-notification-status dialog-error" role="status">
+                      {notificationStatus === 'unsupported'
+                        ? 'Desktop notifications are unavailable on this system.'
+                        : notificationStatus === 'denied'
+                          ? 'Notifications are blocked. Allow OpenPE in system settings and restart the app.'
+                          : 'Notifications are unavailable. Check system settings and restart OpenPE.'}
+                    </p>
+                  )}
+                  {onEnterRawMode && (
+                    <ToggleSetting
+                      label="OpenPE harness"
+                      checked
+                      disabled={switchingMode}
+                      onChange={async () => {
+                        if (switchingMode) return;
+                        setSwitchingMode(true);
+                        setModeError('');
+                        try {
+                          await onEnterRawMode();
+                          onClose();
+                        } catch (error) {
+                          setModeError((error as Error).message);
+                        } finally {
+                          setSwitchingMode(false);
+                        }
+                      }}
+                    />
+                  )}
+                  {agentSettings.error && (
+                    <p className="dialog-error" role="alert">
+                      {agentSettings.error}
+                    </p>
+                  )}
+                  {modeError && (
+                    <p className="dialog-error" role="alert">
+                      {modeError}
+                    </p>
+                  )}
+                </div>
+              </section>
+              <section aria-labelledby={id + '-providers-heading'}>
+                <h4 id={id + '-providers-heading'} className="settings-group-heading">
+                  Providers
+                </h4>
+                {(cliError || error) && (
+                  <p className="dialog-error" role="alert">
+                    {cliError || error}
+                  </p>
+                )}
+                <div className="agent-connections">
+                  {agentProviders.map(({ id, settingsName }) => {
+                    const a = agents.find((a) => a.id === id);
+                    const version = agentVersion(a?.version);
+                    const busy = detecting || changingCli === id;
+                    const status = busy
+                      ? 'Detecting…'
+                      : a?.available
+                        ? 'CLI detected · Sign-in not verified'
+                        : a?.installed
+                          ? 'CLI detected · unavailable'
+                          : 'Not detected';
+                    const choose = 'Choose CLI for ' + settingsName;
+                    const automatic = 'Use automatic detection for ' + settingsName;
+                    return (
+                      <div className="connection-item" key={id}>
+                        <div className={`connection-icon ${id}`}>
+                          <AgentLogo provider={id} size={24} />
+                        </div>
+                        <div>
+                          <strong>{settingsName}</strong>
+                          {version && <span>{version}</span>}
+                          {a?.path && (
+                            <span className="connection-path" title={a.path}>
+                              {a.custom && <b>Custom · </b>}
+                              <bdi>{a.path}</bdi>
+                            </span>
+                          )}
+                          {a?.custom && !busy && !a.available && (
+                            <span role="alert">
+                              {a.error || 'Choose a CLI or use automatic detection.'}
+                            </span>
+                          )}
+                        </div>
+                        {typeof window !== 'undefined' && window.openpe && (
+                          <div className="connection-actions">
+                            {a?.custom && (
+                              <button
+                                type="button"
+                                className="icon-button"
+                                disabled={detecting || !!changingCli}
+                                aria-label={automatic}
+                                title={automatic}
+                                onClick={() => void configureCli(id, 'automatic')}
+                              >
+                                <RotateCcw size={16} aria-hidden="true" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="icon-button"
+                              disabled={detecting || !!changingCli}
+                              aria-label={choose}
+                              title={choose}
+                              onClick={() => void configureCli(id, 'choose')}
+                            >
+                              <FolderOpen size={17} aria-hidden="true" />
+                            </button>
+                          </div>
+                        )}
+                        <span
+                          role="img"
+                          title={status}
+                          aria-label={status}
+                          aria-description={!busy && !a?.available ? a?.error : undefined}
+                        >
+                          {busy ? (
+                            <LoadingSignal size={18} />
+                          ) : a?.available ? (
+                            <CheckCircle2 size={19} className="green" />
+                          ) : (
+                            <Unplug size={19} className="muted" />
+                          )}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
             </div>
           </div>
         </div>

@@ -9,6 +9,7 @@ Edit the active sheet, navigate its instances and inspect physical connections. 
 | Navigate, extract or edit a sheet | [Navigation](#sheet-navigation) · [Create a subsheet](#create-a-subsheet) · [Pins and ports](#pins-and-child-ports) · [Hierarchy and connectivity](connectivity.md) · [Native hierarchy](../projects/electrical.md#schematic-hierarchy) |
 | Work on the canvas | [Drawing organization](#drawing-organization) · [Selection and edits](#selection-and-edits) · [Visibility and export](#visibility-grid-and-export) · [Canvas actions](#canvas-actions) |
 | Configure a part | [Real and Virtual sections](#real-and-virtual-sections) · [Properties](../components/properties.md) · [Library chooser](../components/chooser.md) |
+| Get SPICE models | [Download SPICE models](../plugins/spice-simulation.md#download-spice-models) · [Choose a local model or draft an Agent request](../components/properties.md#choose-a-spice-model-file) |
 | Check the circuit | [Tags and nets](nets.md) · [Schematic ERC](../rules/README.md#schematic-erc) · [SPICE](../plugins/spice-simulation.md) |
 | Use commands or queries | [Schematic API](API.md) · [Drawing API](../components/drawing-api.md) · [Drafting checks](connectivity.md#drafting-verification) |
 

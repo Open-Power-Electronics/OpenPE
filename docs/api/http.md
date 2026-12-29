@@ -4,7 +4,7 @@
 
 Use [Uniform API discovery](contract.md) for command and query IDs. This page lists transport routes, request budgets and links to the detailed payload contracts.
 
-[HTTP routes](#http-routes) · [Request limits and errors](#request-limits-and-errors) · [Appearance settings](#appearance-settings) · [Workspace recovery](#workspace-recovery) · [Library searches](#library-searches) · [Catalog PDF viewer requests](#catalog-pdf-viewer-requests) · [CAD preview](#cad-preview)
+[HTTP routes](#http-routes) · [Request limits and errors](#request-limits-and-errors) · [Appearance settings](#appearance-settings) · [Workspace recovery](#workspace-recovery) · [Library searches](#library-searches) · [Library preview progress](#library-preview-progress) · [Catalog PDF viewer requests](#catalog-pdf-viewer-requests) · [CAD preview](#cad-preview)
 
 The service listens on `127.0.0.1` with a dynamic port. `window.openpe.connection()` supplies the base address and per-process token to the renderer; [`lib/bridge.ts`](../../lib/bridge.ts) adds `Content-Type: application/json` and `X-OpenPE-Token`. The separate per-turn Agent bridge uses `X-OpenPE-Agent-Token` instead of the service token.
 
@@ -90,12 +90,16 @@ See [component STEP models](../assembly/API.md#component-step-models) for `POST 
 | `POST /api/power-simulation/run` | `{source,config:PowerConfig,fileId?:string}` | `{config,result:PowerResult}` after [verified execution](../plugins/SIMULATION-API.md#pulsim-capabilities) and desktop publication. |
 | `POST /api/power-simulation/result` | `{source,fileId:string,config?:PowerConfig}` | `{config,result:PowerResult}` or `{result:null}`. Omit config to discover the latest matching settings. No solve. |
 | `GET /api/simulation/status` | None | `{available:true,version}` or `{available:false,error}`; plugin installed/enabled gate precedes detection. |
-| `POST /api/simulation/ti-model-search` | `{fileId:string,partNumber:string}` | `{partNumber,models}` from a live TI product lookup. Requires a live desktop grant and enabled SPICE. |
-| `POST /api/simulation/ti-model` | `{fileId:string,archive:string}` | `{libraries:SpiceModelCatalog[]}` from the selected current TI search result. Requires a live desktop grant and enabled SPICE. |
+| `POST /api/simulation/<source>-model-search` | `{fileId:string,partNumber:string}` | `{partNumber,models}` for the selected manufacturer. Requires enabled SPICE and a live desktop grant. |
+| `POST /api/simulation/<source>-model` | `{fileId:string,archive:string}` | `{libraries:SpiceModelCatalog[]}` from a currently selected package, added to the local library. Requires the same grant, destination and source as the search. |
 | `POST /api/simulation/result` | `{source,config?:TransientConfig,fileId?:string}` | `{result:SimulationResult,config:TransientConfig,keepFullWaveforms:boolean}` or `{result:null}`; omitted config discovers the latest saved configuration; explicit config requires an exact match. Load-only. |
 | `POST /api/simulation/transient` | `{source,config:TransientConfig,fileId?:string,keepFullWaveforms?:boolean}`; optional `Accept: text/event-stream` | JSON `SimulationResult` or simulation SSE; successful response can include `simulationModels` references. |
 
-For each featured project, the transient result can reference the single local library in the [shared model lock](../examples/MAINTENANCE.md#spice-libraries). EMC Flyback uses `openpe-emc` and `models/OpenPE_EMC.lib`.
+SPICE model routes are registered for the exact keys `ti`, `adi`, `infineon`, `wurth`, `st`, `vishay`, `toshiba`, `onsemi`, `coilcraft`, `nexperia` and `microchip`. The TI routes remain `/api/simulation/ti-model-search` and `/api/simulation/ti-model`. Each accepts only the indicated two body keys and no query parameters. Part numbers use 2–40 ASCII characters, start with a letter or digit and permit letters, digits, periods, underscores and hyphens. Consecutive periods are rejected. TI requires an initial letter and excludes underscores. Only Würth and Coilcraft accept an empty query to list libraries.
+
+Search returns the uppercased part number and up to 48 `{archive,title,filename?,encryption,modelId?,website?}` entries. `archive` is the uppercase TI archive code or an opaque 16-character key. `encryption` is `encrypted`, `unencrypted` or `unknown`. Only a pinned TI archive carries `modelId`. A `website:true` result requires [native browser handoff](electron.md#simulation-model-selection) and cannot be downloaded by the API. Downloads return declaration metadata only. An encrypted package without usable libraries returns 422 with `OPENPE_TI_MODEL_ENCRYPTED` for TI or `OPENPE_SPICE_MODEL_ENCRYPTED` otherwise. Invalid JSON returns 400 and a model request larger than 2 KiB returns 413. See [model service limits and lifetime](../plugins/SERVICE.md#spice-model-downloads-and-inspection).
+
+Compiled transients can reference [reviewed manufacturer models](../plugins/spice-simulation.md#reviewed-manufacturer-models) by their pinned IDs, hashes and component filenames. For each featured project, the transient result can reference the single local library in the [shared model lock](../examples/MAINTENANCE.md#spice-libraries). EMC Flyback uses `openpe-emc` and `models/OpenPE_EMC.lib`.
 
 See [analysis requests and streams](../plugins/SERVICE.md) for solver inputs, model packages, saved results and thermal sources.
 
@@ -105,7 +109,7 @@ JSON requests default to 8 MiB. SPICE, Pulsim run and result, thermal run,
 result and SPICE heat import, and the assigned component model endpoint allow
 twice the 48,000,000-byte native snapshot ceiling plus 2 MiB for settings and
 identity. The factor of two covers escaping an already serialized JSON source
-string. The state route allows 96 MiB. TI model search and selection and
+string. The state route allows 96 MiB. SPICE model requests and
 component-model library attachment allow 2 KiB. Chat allows 32 MiB,
 chat/tool-result 40 MiB, chat/steer and agent-settings 128 KiB, agent-tools
 32 MiB, agent-questions 256 KiB and model-cad/preview 512 KiB. Domain and tool
@@ -118,7 +122,9 @@ Confirmed unavailable library previews return HTTP 422 with `{error:string,code:
 ## Appearance settings
 
 `Appearance.leftButtonDrag` is `drag-any`, `drag-selected` or `select`, shared by
-Schematic and Layout. Saved appearance settings require all current fields; incomplete records and retired values are rejected. It controls pointer selection only and grants no design mutation.
+Schematic and Layout. Saved appearance settings require all base fields; incomplete records and retired values are rejected. It controls pointer selection only and grants no design mutation.
+
+`Appearance.homeColumns` is an optional integer from 1 to 6. Home defaults to three columns. This setting does not limit saved history or change File menus.
 
 `Appearance.modelGridSpacing` accepts 0.5, 1, 2, 5 or 10 mm, independently of
 `gridSpacing` and `layoutGridSpacing`; saved settings must include it. All three drawing views share `schematicLayers.grid` visibility.
@@ -177,6 +183,23 @@ An uncached KiCad filter reports progress across the ranked candidates. The fina
 line is `{type:'result',result}`, or
 `{type:'error',error,code?}` after a stream starts. Disconnect cancels the
 request. Other clients receive the ordinary JSON response.
+
+## Library preview progress
+
+The desktop `GET /api/library-model` and `POST /api/library-datasheet`
+routes and the browser catalog PDF route accept
+`Accept: application/x-ndjson, application/json`. A full, unencoded provider
+file with a positive bounded Content-Length can start a newline-delimited
+stream. Each `{type:'progress',completed,total}` reports actual bytes for
+that transfer. `{type:'pending'}` clears the byte count for processing or a
+retry. Each attempt emits at most 101 positions and one reset. A stream ends
+with `{type:'result',result}` containing the ordinary JSON value or
+`{type:'error',error,code?}`. A disconnect cancels only this caller.
+
+Cache hits and reads without a usable length keep ordinary JSON. The HTTP
+error status still applies before streaming starts. The original PDF download
+always returns its normal media type on success. A stream carries no provider
+URL, signed parameters or partial file contents.
 
 ## Catalog PDF viewer requests
 

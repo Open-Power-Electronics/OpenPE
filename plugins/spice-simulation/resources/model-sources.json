@@ -1,0 +1,13 @@
+[
+  { "value": "ti", "label": "Texas Instruments", "example": "LM5001" },
+  { "value": "adi", "label": "Analog Devices (ADI)", "example": "AD8605" },
+  { "value": "infineon", "label": "Infineon", "example": "BSC040N08NS5" },
+  { "value": "wurth", "label": "Würth Elektronik", "example": "WE-PD" },
+  { "value": "st", "label": "STMicroelectronics", "example": "STPS30100ST" },
+  { "value": "vishay", "label": "Vishay", "example": "Si2302CDS" },
+  { "value": "toshiba", "label": "Toshiba", "example": "TK190E60Z1" },
+  { "value": "onsemi", "label": "onsemi", "example": "2N7000" },
+  { "value": "coilcraft", "label": "Coilcraft", "example": "XAL4030" },
+  { "value": "nexperia", "label": "Nexperia", "example": "1N4148" },
+  { "value": "microchip", "label": "Microchip", "example": "MCP6001" }
+]

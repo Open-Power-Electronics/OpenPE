@@ -1,5 +1,16 @@
 'use client';
-import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type ReactElement,
+  type ReactNode,
+  type SetStateAction,
+} from 'react';
+import type { AgentFile } from '@/lib/agent/files';
+import AnnotationAttachments from '../agent/AnnotationAttachments';
+import { useAgentFiles } from '../agent/useAgentFiles';
 import { Blocks, FolderPlus, FolderOpen, House, Settings } from 'lucide-react';
 import type { HomeExampleId as ExampleId } from '@/lib/home-examples';
 import HomeProjectSection from './HomeProjectSection';
@@ -17,6 +28,8 @@ import ProjectNavigation, {
 import type { SessionAction } from '@/lib/agent/chat-sessions';
 import type { useExampleList } from './useExampleList';
 
+export type HomeBrief = { text: string; files: AgentFile[] };
+
 const circuitBriefs = [
   'Power a 5 V, 2 A LED strip from a 12 V battery.',
   'Charge a 12 V battery from a 100 W solar panel with MPPT.',
@@ -29,7 +42,8 @@ const circuitBriefs = [
 function HomeComposer(props: AgentComposerProps) {
   const [index, setIndex] = useState(0);
   const [composing, setComposing] = useState(false);
-  const cycling = props.active && !props.input && !composing;
+  const cycling =
+    props.active && !props.input && !props.hasAttachments && !props.readingFiles && !composing;
   return (
     <div
       className="home-composer"
@@ -41,10 +55,7 @@ function HomeComposer(props: AgentComposerProps) {
           setIndex((current) => (current + 1) % circuitBriefs.length);
       }}
     >
-      <AgentComposer
-        {...props}
-        placeholder={`Let’s build your circuit. Try “${circuitBriefs[index]}”`}
-      />
+      <AgentComposer {...props} placeholder={circuitBriefs[index]} />
     </div>
   );
 }
@@ -85,6 +96,7 @@ export default function Home({
   active,
   inert,
   exampleList,
+  homeColumns,
   brief,
   setBrief,
   projects,
@@ -106,12 +118,13 @@ export default function Home({
   active: boolean;
   inert?: boolean;
   exampleList: ReturnType<typeof useExampleList>;
-  brief: string;
-  setBrief: (value: string) => void;
+  homeColumns?: number;
+  brief: HomeBrief;
+  setBrief: Dispatch<SetStateAction<HomeBrief>>;
   projects: readonly ProjectNavigationItem[];
   error: string;
   onHome: () => void;
-  onNew: (brief?: string) => void;
+  onNew: (brief?: HomeBrief) => void;
   onOpen: () => void;
   onExample: (id: ExampleId) => void;
   onRenameRecent: (id: ExampleId) => void;
@@ -140,8 +153,19 @@ export default function Home({
   const [loadPreview, setLoadPreview] = useState<(id: ExampleId) => Promise<ReactElement>>();
   const [previewError, setPreviewError] = useState('');
   const [actionError, setActionError] = useState('');
-  const { sections, error: discoveryError, revision } = exampleList;
+  const { sections, starred, isStarred, toggleStar, error: discoveryError, revision } = exampleList;
   const contentActive = active && !inert;
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const [fileError, setFileError] = useState('');
+  function setFiles(files: AgentFile[]) {
+    setBrief((current) => ({ ...current, files }));
+    setFileError('');
+  }
+  const { attachFiles, readingFiles, fileReadPending } = useAgentFiles(
+    brief.files,
+    setFiles,
+    setFileError,
+  );
   const additionalExamples = sections.find(
     (section) => section.id === 'reference-heading',
   )?.examples;
@@ -211,16 +235,39 @@ export default function Home({
               )}
               {discoveryError && <p role="alert">{discoveryError}</p>}
               {actionError && <p role="alert">{actionError}</p>}
+              {fileError && <p role="alert">{fileError}</p>}
               <HomeComposer
                 {...composer}
                 active={contentActive}
                 requiresAgent={false}
-                input={brief}
-                setInput={setBrief}
+                inputRef={inputRef}
+                input={brief.text}
+                setInput={(text) => setBrief((current) => ({ ...current, text }))}
+                onFiles={attachFiles}
+                readingFiles={readingFiles}
+                submitting={readingFiles}
+                hasAttachments={brief.files.length > 0}
+                attachments={
+                  brief.files.length > 0 && (
+                    <AnnotationAttachments
+                      annotations={[]}
+                      files={brief.files}
+                      onFilesChange={setFiles}
+                      readingFiles={readingFiles}
+                      onFocusInput={() => {
+                        if (contentActive) inputRef.current?.focus({ preventScroll: true });
+                      }}
+                    />
+                  )
+                }
                 inputLabel="Describe your circuit"
                 submitLabel="Start project"
                 maxLength={16000}
-                onSubmit={() => onNew(brief.trim())}
+                onSubmit={() => {
+                  if (!contentActive || fileReadPending.current) return;
+                  setFileError('');
+                  onNew(brief);
+                }}
               />
             </div>
             {sections
@@ -228,9 +275,13 @@ export default function Home({
               .map((section) => (
                 <HomeProjectSection
                   key={section.id}
+                  columns={homeColumns}
                   title={section.title}
                   entries={section.examples}
+                  starred={section.id === 'example-heading' ? starred : undefined}
                   additional={section.id === 'example-heading' ? additionalExamples : undefined}
+                  isStarred={isStarred}
+                  onToggleStar={toggleStar}
                   active={contentActive}
                   recent={section.id === 'recent-heading'}
                   revision={revision}

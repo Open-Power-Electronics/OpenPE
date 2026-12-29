@@ -14,6 +14,7 @@ test('read-only library previews use prepared STEP bytes without downloads, cach
   let parsed = 0,
     closed = 0;
   const parser = {
+    prepare: () => assert.fail('Read-only previews do not start an online parser.'),
     run: async (input: Uint8Array) => {
       assert.deepEqual(Buffer.from(input), bytes);
       parsed++;
@@ -73,6 +74,7 @@ test('the desktop library previews a manually added official STEP with downloads
       throw new Error('Offline model resolution reached the network.');
     },
     stepParserPool: {
+      prepare: () => assert.fail('Offline previews do not start an online parser.'),
       run: async (input: Uint8Array) => {
         assert.deepEqual(Buffer.from(input), bytes);
         return { meshes: [] };

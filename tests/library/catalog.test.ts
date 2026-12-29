@@ -1054,6 +1054,7 @@ test('NextPCB model indices resolve prepared official STEP bytes with a borrowed
       throw new Error('Prepared models must not download.');
     },
     stepParserPool: {
+      prepare: () => assert.fail('Bundled models use the prepared mesh first.'),
       run: async (input: Uint8Array, signal?: AbortSignal) => {
         assert.deepEqual(Buffer.from(input), bytes);
         assert.ok(signal instanceof AbortSignal);
@@ -1110,6 +1111,7 @@ test('official model cache misses use only the fixed KiCad release transport and
       return new Response(bytes);
     },
     stepParserPool: {
+      prepare: () => assert.fail('Official model reads do not preempt the prepared mesh lookup.'),
       run: async (input: Uint8Array) => {
         assert.deepEqual(Buffer.from(input), bytes);
         parsed++;

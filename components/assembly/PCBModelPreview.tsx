@@ -1829,13 +1829,18 @@ function PCBModelPreview({
       applyRenderMode.current = () => {
         if (control.signal.aborted || rendererDisposed || gpuFailure || !renderer || !shadersReady)
           return;
-        if (studioSettings !== renderSettingsRef.current) {
+        const settingsChanged = studioSettings !== renderSettingsRef.current;
+        if (settingsChanged) {
           studioSettings = renderSettingsRef.current;
           renderEpoch++;
-          studio?.dispose();
-          studio = undefined;
-          studioPreparing = studioComplete = false;
-          if (host.current) host.current.dataset.renderSamples = '0';
+          studioComplete = false;
+          setExportStatus('');
+          studio?.updateSettings(studioSettings);
+          const samples = studio?.samples ?? 0;
+          studioPreparing = samples === 0;
+          setRenderProgress({ samples: Math.floor(samples), target: studioSettings.samples });
+          setRenderLoading(studioPreparing);
+          if (host.current) host.current.dataset.renderSamples = String(samples);
         }
         if (!renderEnabledRef.current) {
           studio?.dispose();
@@ -1867,7 +1872,10 @@ function PCBModelPreview({
           studio?.pause();
           return;
         }
-        if (studio) return;
+        if (studio) {
+          if (settingsChanged) scheduleRender();
+          return;
+        }
         studioPreparing = true;
         setRenderLoading(true);
         setRenderError('');

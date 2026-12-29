@@ -277,7 +277,6 @@ export default function ProjectHistoryView({
           <div className="history-empty-state">
             <GitIcon size={32} />
             <strong>Save to start version history.</strong>
-            <p>Local versions are kept separately from your project files.</p>
             <button
               className="history-commit"
               disabled={busy}
@@ -549,7 +548,6 @@ export default function ProjectHistoryView({
                     <div className="history-empty-state" role="status">
                       <FileCheck2 size={32} aria-hidden="true" />
                       <strong>No file changes</strong>
-                      <p>The selected versions have identical native files.</p>
                     </div>
                   )}
                 </div>

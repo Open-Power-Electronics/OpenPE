@@ -75,7 +75,7 @@
   overflow-wrap: anywhere;
 }
 .heading > h2 svg,
-.heading .plane > svg:first-child {
+.heading .plane :global(.select-leading-icon) > svg {
   flex: none;
   color: var(--profile-accent);
 }
@@ -91,11 +91,11 @@
   align-items: center;
   width: auto;
   gap: 5px;
-  padding-inline: 8px;
   font-size: var(--font-small);
   font-weight: 500;
 }
 .fixedPlane {
+  padding-inline: 8px;
   color: var(--muted);
 }
 .heading > button:global(.icon-button) {
@@ -143,11 +143,6 @@
 }
 .measureBody > * {
   flex: none;
-}
-.measureBody p {
-  margin: 0;
-  color: var(--muted);
-  line-height: 1.55;
 }
 .measureBody :global(.editor-dock-tab) {
   flex: 1;

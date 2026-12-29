@@ -148,13 +148,13 @@ try {
   );
   await settingsTab('Appearance').press('ArrowDown');
   await workspace.waitFor();
-  assert.equal(await workspace.getByRole('combobox').count(), 1);
-  assert.equal(await workspace.getByRole('switch').count(), 2);
+  assert.equal(await workspace.getByRole('combobox').count(), 0);
+  assert.equal(await workspace.getByRole('switch').count(), 1);
   await settingsTab('Workspace').dispatchEvent('keydown', { key: 'End', keyCode: 229 });
   assert.equal(await settingsTab('Workspace').getAttribute('aria-selected'), 'true');
   await settingsTab('Workspace').press('End');
   assert.equal(await settingsTab('Agents').getAttribute('aria-selected'), 'true');
-  assert.equal(await settings.getByRole('combobox').count(), 0);
+  assert.equal(await settings.getByRole('combobox').count(), 1);
   await settings.getByRole('button', { name: 'Detect agents', exact: true }).waitFor();
   await settingsTab('Workspace').click();
   assert.equal(await settingsSwitch.getAttribute('aria-checked'), 'false');
@@ -228,17 +228,23 @@ try {
   assert.equal(await settingsTab('Render').getAttribute('aria-selected'), 'true');
   await settingsTab('Render').press('ArrowUp');
   assert.equal(await settingsTab('Workspace').getAttribute('aria-selected'), 'true');
-  const harness = workspace.getByRole('switch', { name: 'OpenPE harness', exact: true });
   assert.deepEqual(await workspace.getByRole('heading', { level: 4 }).allTextContents(), [
-    'Agent workflow',
     'Layout',
     'Assembly preview',
     'Highlight transparency',
   ]);
-  const workflow = workspace.getByRole('region', { name: 'Agent workflow' });
+  await settingsTab('Agents').click();
+  const agents = settings.getByRole('tabpanel', { name: 'Agents', exact: true });
+  assert.deepEqual(await agents.getByRole('heading', { level: 4 }).allTextContents(), [
+    'Agent workflow',
+    'Providers',
+  ]);
+  const workflow = agents.getByRole('region', { name: 'Agent workflow' });
+  const harness = workflow.getByRole('switch', { name: 'OpenPE harness', exact: true });
   const followUps = workflow.getByRole('combobox', { name: 'Messages sent while running' });
   assert.equal(await followUps.count(), 1);
-  assert.equal(await workflow.getByRole('switch', { name: 'OpenPE harness' }).count(), 1);
+  assert.equal(await harness.count(), 1);
+  await settingsTab('Workspace').click();
   assert.equal(
     await workspace
       .getByRole('region', { name: 'Layout' })
@@ -292,11 +298,14 @@ try {
     await copper.scrollIntoViewIfNeeded();
     assert.ok(await transparency.evaluate((el) => el.scrollWidth <= el.clientWidth));
     await settings.screenshot({ path: `${uiOutput}/workspace-transparency-` + width + '.png' });
+    const previewFields = await Promise.all(
+      (await modelPreview.getByRole('spinbutton').all()).map((field) => field.boundingBox()),
+    );
+    await settingsTab('Agents').click();
     await followUps.scrollIntoViewIfNeeded();
     const trigger = await followUps.boundingBox();
     assert.ok(trigger && trigger.width === 128);
-    for (const input of await modelPreview.getByRole('spinbutton').all()) {
-      const bounds = await input.boundingBox();
+    for (const bounds of previewFields) {
       assert.ok(bounds && bounds.width === trigger.width && bounds.height === trigger.height);
       assert.ok(Math.abs(bounds.x - trigger.x) < 1);
     }
@@ -304,16 +313,18 @@ try {
     const popup = page.getByRole('listbox', { name: 'Messages sent while running' });
     await popup.waitFor();
     const bounds = await popup.boundingBox();
-    assert.ok(bounds.width > trigger.width && bounds.x >= 0 && bounds.x + bounds.width <= width);
+    assert.ok(bounds.width === trigger.width && bounds.x >= 0 && bounds.x + bounds.width <= width);
     assert.deepEqual(await popup.locator('[role="option"] strong').allTextContents(), [
       'Queue',
       'Steer',
     ]);
+    const options = popup.getByRole('option');
+    assert.deepEqual(await options.allTextContents(), ['Queue', 'Steer']);
     assert.match(
-      await popup.locator('small').first().innerText(),
+      await options.first().getAttribute('aria-description'),
       /after the current task succeeds/,
     );
-    assert.match(await popup.locator('small').last().innerText(), /active Codex turn/);
+    assert.match(await options.last().getAttribute('aria-description'), /active Codex turn/);
     await followUps.press('Escape');
     await popup.waitFor({ state: 'hidden' });
     await settingsTab('Appearance').click();
@@ -426,6 +437,7 @@ try {
       );
     }
   };
+  await settingsTab('Agents').click();
   await assertCompositionGuard(harness);
   assert.equal(await page.evaluate(() => window.rawEntries), 0);
   const rawHarness = page.getByRole('main').getByRole('switch', {
@@ -435,7 +447,7 @@ try {
   for (const [index, key] of ['Enter', 'Space', null].entries()) {
     if (index) {
       await page.evaluate(() => window.openLayoutTestSettings());
-      await settingsTab('Workspace').click();
+      await settingsTab('Agents').click();
     }
     assert.equal(await harness.getAttribute('aria-checked'), 'true');
     if (key) await harness.press(key);

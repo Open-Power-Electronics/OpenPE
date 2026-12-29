@@ -403,7 +403,9 @@ export default function useAgentCompletions({
           })
         )}
         {!limit && matches.length > maxOptions && (
-          <div role="status">Showing {maxOptions} matches. Type more to narrow the list.</div>
+          <div role="status">
+            Showing {maxOptions} of {matches.length} matches.
+          </div>
         )}
       </div>
     ),

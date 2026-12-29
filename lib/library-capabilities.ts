@@ -191,7 +191,10 @@ export function registerLibraryCapabilities(
       ...structuredClone(owned),
       bindings: owned.models.map((declaration) => {
         try {
-          return { name: declaration.name, ...externalModelBinding(schematic, part, declaration) };
+          return {
+            name: declaration.name,
+            ...externalModelBinding(schematic, part, declaration, owned.path),
+          };
         } catch (error) {
           return { name: declaration.name, compatible: false, reason: (error as Error).message };
         }

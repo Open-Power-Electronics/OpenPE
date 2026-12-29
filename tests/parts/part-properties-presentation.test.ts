@@ -231,6 +231,10 @@ test('Layout via, mechanical footprint, outline and mixed selections expose Gene
       createElement(LayoutProperties, { ...base, selectionCount: 0 }),
     );
     assert.doesNotMatch(empty, /role="tab"/);
-    assert.match(empty, /Select a footprint, track, via or zone to inspect its properties/);
+    assert.match(
+      empty,
+      /aria-label="Select a footprint, track, via or zone to inspect its properties\."/,
+    );
+    assert.doesNotMatch(empty, />Select a footprint/);
   }
 });

@@ -8,6 +8,7 @@ const {
   shell,
   nativeImage,
   net,
+  session,
 } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs/promises');
@@ -16,7 +17,7 @@ const {
   examples: featuredExamples,
 } = require('../resources/example-catalog/home-manifest.json');
 const { FileGrants } = require('./file-grants.cjs');
-const { RecentProjects } = require('./recent-projects.cjs');
+const { RecentProjects, recentKey } = require('./recent-projects.cjs');
 const { createNativeSave } = require('./native-save.cjs');
 const { createNativeExport } = require('./native-export.cjs');
 const { createImageExport } = require('./image-export.cjs');
@@ -29,6 +30,7 @@ const { registerComponentModelPicker } = require('./component-model-picker.cjs')
 const {
   registerSpiceModelPicker,
 } = require('../plugins/spice-simulation/electron/spice-model-picker.cjs');
+const { fetchModelRedirect } = require('../plugins/spice-simulation/electron/model-fetch.cjs');
 const { registerPluginInstaller } = require('./plugin-installer.cjs');
 const { registerAgentCliPicker } = require('./agent-cli-picker.cjs');
 const { registerAgentNotifications } = require('./agent-notifications.cjs');
@@ -77,6 +79,26 @@ function desktopWindowChrome() {
     };
   throw new Error(`Unsupported desktop platform ${process.platform}.`);
 }
+
+// The startup hint and checked searches share one gate per store.
+// A hint sends no query or cookie and does not prove a socket is still open.
+function prepareCatalogConnections(...origins) {
+  let lastHint = -Infinity;
+  return () => {
+    const now = performance.now();
+    if (now - lastHint < 30_000 || !net.isOnline()) return;
+    lastHint = now;
+    for (const url of origins) {
+      try {
+        session.defaultSession.preconnect({ url, numSockets: 1 });
+      } catch {
+        // A failed hint must not prevent a later search from trying again.
+        lastHint = -Infinity;
+      }
+    }
+  };
+}
+
 function installDesktopMenu() {
   if (process.platform === 'win32' || process.platform === 'linux') {
     Menu.setApplicationMenu(null);
@@ -145,8 +167,8 @@ app.whenReady().then(async () => {
       readProjectModelFile,
       writeProjectModelFile,
       prepareProjectModelFiles,
-      prepareBoundTiModelFiles,
-      readCachedTiImport,
+      prepareBoundModelFiles,
+      readCachedModelLibrary,
     },
     { createSimulationModelStore },
     { createProjectSpiceStore },
@@ -167,12 +189,16 @@ app.whenReady().then(async () => {
   });
   const modelFetcher = (url, options) =>
     net.fetch(url, { ...options, credentials: 'omit', cache: 'no-store' });
+  const spiceModelFetcher = (url, options) =>
+    options?.redirect === 'manual'
+      ? fetchModelRedirect(net, url, options.signal)
+      : modelFetcher(url, options);
   const examplesRoot = app.isPackaged
     ? path.join(process.resourcesPath, 'examples-native')
     : path.join(__dirname, '..', sourceRoots.examples);
   const modelStore = createSimulationModelStore(
     app.getPath('userData'),
-    modelFetcher,
+    spiceModelFetcher,
     examplesRoot,
   );
   history = new ProjectHistory(app.getPath('userData'), fileGrants);
@@ -188,6 +214,26 @@ app.whenReady().then(async () => {
         file: path.join(examplesRoot, entry.directory, `${entry.file}.kicad_pro`),
       })),
   );
+  const prepareHq = prepareCatalogConnections(
+    'https://www.hqonline.com', 'https://library.nextpcb.com', 'https://file.eda.cn',
+  );
+  const prepareJlc = prepareCatalogConnections(
+    'https://jlcpcb.com', 'https://easyeda.com', 'https://modules.easyeda.com',
+  );
+  // Only a checked store search can warm its dedicated PDF host. Never
+  // pass a vendor-provided document path or signed URL to preconnect.
+  const prepareHqPdf = prepareCatalogConnections('https://file.elecfans.com');
+  const prepareJlcPdf = prepareCatalogConnections('https://jlc-prod-smt.oss-eu-central-1.aliyuncs.com');
+  const catalogConnections = {
+    NextPCB() {
+      prepareHq();
+      prepareHqPdf();
+    },
+    JLCPCB() {
+      prepareJlc();
+      prepareJlcPdf();
+    },
+  };
   service = await startServer({
     dataDir: app.getPath('userData'),
     staticDir: path.join(__dirname, '../out'),
@@ -200,10 +246,11 @@ app.whenReady().then(async () => {
     thermalRoot: app.isPackaged ? process.resourcesPath : undefined,
     powerSimulationRoot: app.isPackaged ? process.resourcesPath : undefined,
     // Vendor resources follow the desktop's system proxy instead of Node's direct HTTP stack.
-    simulationModelFetcher: modelFetcher,
+    simulationModelFetcher: spiceModelFetcher,
     datasheetFetcher: modelFetcher,
     nextpcbFetcher: modelFetcher,
     jlcpcbFetcher: modelFetcher,
+    catalogConnections,
     priceFetcher: modelFetcher,
     libraryModelFetcher: modelFetcher,
     datasheetRoots: { examples: examplesRoot },
@@ -382,9 +429,21 @@ app.whenReady().then(async () => {
       return service.writeWorkspaceRecovery(content, notifications.capture);
     },
   });
+  function openProgress(event, requestId) {
+    if (requestId === undefined) return;
+    if (!Number.isSafeInteger(requestId) || requestId < 1)
+      throw new Error('Invalid project opening progress request.');
+    const origin = rendererOrigin;
+    return (progress) => {
+      trusted(event);
+      if (origin !== rendererOrigin) throw new Error(openChangedMessage);
+      event.senderFrame.send('openpe:open-progress', requestId, progress);
+    };
+  }
   const projectDirectory = registerProjectDirectory({
     ipcMain: workbenchIpc,
     authorize: trusted,
+    openProgress,
     grants: fileGrants,
   });
   const { projectKey } = registerProjectConversations({
@@ -429,10 +488,13 @@ app.whenReady().then(async () => {
     grants: fileGrants,
     dialog,
     getWindow: () => win,
-    readPrepared: (file) => readCachedTiImport(app.getPath('userData'), file),
+    library: service.spiceModels,
+    openPage: (url) => shell.openExternal(url),
+    readPrepared: (file) => readCachedModelLibrary(app.getPath('userData'), file),
   });
   const projectFolder = registerProjectFolder({
     ipcMain: workbenchIpc,
+    openProgress,
     dialog,
     shell,
     authorize: trusted,
@@ -477,7 +539,7 @@ app.whenReady().then(async () => {
     };
     return { openId, checkOrigin };
   };
-  const openNativeFile = async (event, file, { openId, checkOrigin }, progressRequestId) => {
+  const openNativeFile = async (file, { openId, checkOrigin }, report) => {
     checkOrigin();
     const existing = fileGrants.findOpen(file);
     // A recovered project may have been changed elsewhere, so its files are read first.
@@ -487,16 +549,19 @@ app.whenReady().then(async () => {
       // Closing can release the editor while Recent is being written.
       if (fileGrants.findOpen(file) === existing) return { fileId: existing };
     }
-    const reportProgress = (stage, target) => {
-      if (progressRequestId === undefined) return;
+    const reportProgress = (stage, target, progress) => {
+      if (!report) return;
       checkOrigin();
-      event.senderFrame.send('openpe:open-progress', progressRequestId, {
+      report({
         stage,
         name: path.basename(target).slice(0, 240),
+        ...(progress && { progress }),
       });
     };
     reportProgress('reading', file);
-    const files = await readNativeProject(file, cadResources);
+    const files = await readNativeProject(file, cadResources, undefined, {
+      onProgress: report && ((progress) => reportProgress('reading', file, progress)),
+    });
     const savedDigest = await checkRecovered(fileGrants, files, checkOrigin);
     reportProgress('validating', files.entry);
     const source = serializeNativeProject(files);
@@ -525,11 +590,7 @@ app.whenReady().then(async () => {
   workbenchIpc.handle('openpe:open', async (event, progressRequestId, format) => {
     trusted(event);
     if (format !== undefined && format !== 'altium') throw new Error('Invalid import format.');
-    if (
-      progressRequestId !== undefined &&
-      (!Number.isSafeInteger(progressRequestId) || progressRequestId < 1)
-    )
-      throw new Error('Invalid project opening progress request.');
+    const report = openProgress(event, progressRequestId);
     const request = beginOpen(event);
     const ad = {
       name: 'Altium Designer project or documents',
@@ -561,14 +622,10 @@ app.whenReady().then(async () => {
     const selected = result.filePaths;
     if (!format && !selected.some((file) => /\.(?:prjpcb|schdoc|pcbdoc)$/i.test(file))) {
       if (selected.length !== 1) throw new Error('Choose a single KiCad project or board.');
-      return openNativeFile(event, selected[0], request, progressRequestId);
+      return openNativeFile(selected[0], request, report);
     }
     const { prepareAltium, summary, publishAltium } = require('./altium/import.cjs');
-    if (progressRequestId !== undefined)
-      event.senderFrame.send('openpe:open-progress', progressRequestId, {
-        stage: 'reading',
-        name: path.basename(selected[0]).slice(0, 240),
-      });
+    report?.({ stage: 'reading', name: path.basename(selected[0]).slice(0, 240) });
     const imported = await prepareAltium(selected);
     request.checkOrigin();
     serializeNativeProject(imported.bundle);
@@ -592,19 +649,32 @@ app.whenReady().then(async () => {
     if (destination.canceled) return null;
     const entry = await publishAltium(destination.filePaths[0], imported, request.checkOrigin);
     request.checkOrigin();
-    return openNativeFile(event, entry, request, progressRequestId);
+    return openNativeFile(entry, request, report);
   });
-  workbenchIpc.handle('openpe:open-recent', async (event, id) => {
+  workbenchIpc.handle('openpe:open-recent', async (event, id, progressRequestId) => {
     trusted(event);
+    const report = openProgress(event, progressRequestId);
     const request = beginOpen(event);
     const file = await recentProjects.resolve(id);
-    return openNativeFile(event, file, request);
+    return openNativeFile(file, request, report);
   });
   workbenchIpc.handle('openpe:list-recent', async (event) => {
     trusted(event);
     const result = await recentProjects.list();
+    try {
+      result.starred = await recentProjects.listStarred();
+    } catch (error) {
+      result.starred = { entries: [], examples: [] };
+      result.warnings.push(`Could not read starred projects: ${error.message}`);
+    }
     trusted(event);
     return result;
+  });
+  workbenchIpc.handle('openpe:star-project', async (event, id, starred) => {
+    trusted(event);
+    await recentProjects.setStarred(id, starred, exampleProjects.catalog);
+    trusted(event);
+    win.webContents.send('openpe:recent-changed');
   });
   workbenchIpc.handle('openpe:remove-recent', async (event, id) => {
     trusted(event);
@@ -679,13 +749,15 @@ app.whenReady().then(async () => {
     trusted(event);
     return fileGrants.create();
   });
-  workbenchIpc.handle('openpe:open-default-example', async (event, key) => {
+  workbenchIpc.handle('openpe:open-default-example', async (event, key, progressRequestId) => {
+    trusted(event);
+    const onProgress = openProgress(event, progressRequestId);
     const origin = rendererOrigin;
     const checkOrigin = () => {
       trusted(event);
       if (origin !== rendererOrigin) throw new Error(openChangedMessage);
     };
-    const opened = await exampleProjects.openDefault(key, { generation: origin, checkOrigin });
+    const opened = await exampleProjects.openDefault(key, { generation: origin, checkOrigin, onProgress });
     checkOrigin();
     const file = fileGrants.location(opened.fileId);
     await rememberRecent(file);
@@ -696,7 +768,13 @@ app.whenReady().then(async () => {
     trusted(event);
     const result = await exampleProjects.list();
     trusted(event);
-    return result;
+    return {
+      ...result,
+      entries: result.entries.map((entry) => {
+        const { directory, filename } = exampleProjects.catalog.get(`example:${entry.id}`);
+        return { ...entry, recentId: recentKey(path.join(examplesRoot, directory, filename)) };
+      }),
+    };
   });
   workbenchIpc.handle('openpe:release-file', (event, fileId) => {
     trusted(event);
@@ -707,6 +785,7 @@ app.whenReady().then(async () => {
       fileGrants.release(fileId, true);
       throw error;
     } finally {
+      service.spiceModels.release(fileId);
       projectDirectory.release(fileId);
     }
   });
@@ -796,7 +875,7 @@ app.whenReady().then(async () => {
     exampleRoots: [examplesRoot],
     showSaveDialog: (options) => dialog.showSaveDialog(win, options),
     prepareModelSources: (project, bundle, file, sourceFile) =>
-      prepareBoundTiModelFiles(project, bundle, file, sourceFile, app.getPath('userData')),
+      prepareBoundModelFiles(project, bundle, file, sourceFile, app.getPath('userData')),
     prepareProjectFiles: async (project, file, sourceFile) => {
       await prepareExampleFootprints(project, file, app.isPackaged);
       await service.componentModels.prepare(project, file, sourceFile);
@@ -870,6 +949,7 @@ app.whenReady().then(async () => {
     ++rendererOrigin;
     notifications.clear();
     pendingFile = null;
+    service.spiceModels.cancel();
     fileGrants.clear();
     projectDirectory.clear();
     projectFolder.clear();
@@ -894,6 +974,15 @@ app.whenReady().then(async () => {
     revokeFiles();
   });
   await win.loadURL(url);
+  if (!inTest && !process.env.OPENPE_DEV_URL && !win.isDestroyed()) {
+    const warmup = setTimeout(() => {
+      if (win.isDestroyed() || closeApproved) return;
+      prepareHq();
+      prepareJlc();
+    }, 0);
+    warmup.unref();
+    win.once('closed', () => clearTimeout(warmup));
+  }
   if (packagedDesktop && !win.isDestroyed()) {
     setImmediate(async () => {
       try {

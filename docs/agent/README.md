@@ -95,7 +95,7 @@ bridge](../api/electron.md) for the bounded calls and revocation rules.
 
 ## Raw KiCad chat
 
-On desktop, open [Settings → Workspace](../design/shell.md#workspace) and turn off **OpenPE harness**. Workbench is the default. Raw KiCad keeps the selected Agent and model. Turn the switch back on in the Raw KiCad header to return to the open projects, conversations and drafts.
+On desktop, open [Settings → Agents](../design/shell.md#agents) and turn off **OpenPE harness**. Workbench is the default. Raw KiCad keeps the selected Agent and model. Turn the switch back on in the Raw KiCad header to return to the open projects, conversations and drafts.
 
 1. Choose one or more files with the native picker before sending. Selected filenames appear beside the Agent controls. Changing the selection or Agent starts a new conversation and retains the composer draft.
 2. Choose model and effort, then use **Send** or **Stop**. The provider receives the complete original file text, the prompt and previous completed turns. Replies appear as plain text with the shared [question panel and submitted answers](reviews.md#pending-questions). Keyboard and pointer actions respect IME composition.

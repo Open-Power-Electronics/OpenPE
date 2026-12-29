@@ -745,12 +745,13 @@ sim:{},modelId:"",modelName:"",value:"PWR_FLAG"}],directives:[],options:{itl4:"5
 let model=fields2["OpenPE.PassiveModel"];return isPassiveSimulationModel(model)&&simulationModelSource(fields2)==="basic"?model:void 0}var definitions=reference_simulation_default.
 profiles.flatMap(profile=>profile.parts);function simulationModelSource(fields2){let mode=fields2["OpenPE.ModelSource"];if(mode!==void 0&&mode!=="basic"&&mode!==
 "external")throw new Error("Use basic or external for the simulation model source.");return mode??(fields2["Sim.Library"]?.trim()?"external":"basic")}function basicSimulationKind(part){
-if(part.libId==="Simulation_SPICE:IPULSE")return"I";if(["Device:R","Device:R_Small","Device:C","Device:C_Small","Device:C_Polarized","Device:L","Device:L_Small",
-"Device:L_Iron"].includes(part.libId))return part.libId.split(":")[1][0];let definition=definitions.find(candidate=>candidate.libId===part.libId&&(["R","C","L",
-"V"].includes(candidate.kind)||["D","Q","M"].includes(candidate.kind)&&!candidate.modelId&&!candidate.modelName));return definition?definition.kind:null}function basicSimulationAvailable(part){
-return basicSimulationKind(part)!==null}function canSelectPassiveSimulationModel(part,circuit){if((part.unit||1)!==1||!isPassiveSimulationModel(basicSimulationKind(
-part))&&part.libId!==passiveConnectorSymbol)return!1;if(!circuit)return!0;let library=circuit.libraries[part.libId],pins=library?unitPins(library,1):[];return pins.
-length===2&&pins.map(pin=>val(child(pin,"number"))).sort().join()==="1,2"}function assertSimulationModelConfiguration(part,fields2=partFields(part)){let explicit=fields2["OpenPE.ModelSource"];simulationModelSource(fields2);let passive3=fields2["\
+if(part.libId==="Transistor_FET:Q_NMOS_GDS")return"M";if(part.libId==="Device:D_Schottky")return"D";if(part.libId==="Simulation_SPICE:IPULSE")return"I";if(["Dev\
+ice:R","Device:R_Small","Device:C","Device:C_Small","Device:C_Polarized","Device:L","Device:L_Small","Device:L_Iron"].includes(part.libId))return part.libId.split(
+":")[1][0];let definition=definitions.find(candidate=>candidate.libId===part.libId&&(["R","C","L","V"].includes(candidate.kind)||["D","Q","M"].includes(candidate.
+kind)&&!candidate.modelId&&!candidate.modelName));return definition?definition.kind:null}function basicSimulationAvailable(part){return basicSimulationKind(part)!==
+null}function canSelectPassiveSimulationModel(part,circuit){if((part.unit||1)!==1||!isPassiveSimulationModel(basicSimulationKind(part))&&part.libId!==passiveConnectorSymbol)
+return!1;if(!circuit)return!0;let library=circuit.libraries[part.libId],pins=library?unitPins(library,1):[];return pins.length===2&&pins.map(pin=>val(child(pin,
+"number"))).sort().join()==="1,2"}function assertSimulationModelConfiguration(part,fields2=partFields(part)){let explicit=fields2["OpenPE.ModelSource"];simulationModelSource(fields2);let passive3=fields2["\
 OpenPE.PassiveModel"];if(passive3!==void 0&&(!isPassiveSimulationModel(passive3)||!canSelectPassiveSimulationModel(part)))throw new Error(`${part.ref}: choose R\
 , C or L for a supported two-terminal passive symbol.`);if(fields2["OpenPE.SourceType"]!==void 0&&(!["V","I"].includes(basicSimulationKind(part)||"")||!["DC","P\
 ULSE","SIN"].includes(fields2["OpenPE.SourceType"])))throw new Error(`${part.ref}: unsupported source waveform.`);if(explicit==="basic"&&!basicSimulationAvailable(
@@ -802,7 +803,65 @@ item,bounds,margin)&&visit(item);else queryBoundsIndex(node.left,bounds,margin,v
 ite number greater than 0 ms.");if(typeof step!="number"||!Number.isFinite(step)||step<=0)throw new Error("Max. time step must be a finite number greater than 0\
  \xB5s.")}function transientOutputStep({stop,step}){let ratio=stop/step;if(!Number.isFinite(ratio))return step;let nearest=Math.round(ratio),roundingError=Math.
 min(.25,4*Number.EPSILON*Math.max(1,ratio));return nearest>=1&&Math.abs(ratio-nearest)<=roundingError?Math.min(step,stop):Math.min(step,stop/Math.max(1,Math.ceil(
-ratio)))}var schematicCoordinate=p=>`${p.x.toFixed(4)},${p.y.toFixed(4)}`,cell=10,tolerance=5e-5,empty=[];function schematicAnchors(limitError){let points=[],parents=[],
+ratio)))}var sourceParameterSpecs={DC:[{key:"dc",label:"Voltage",unit:"V",required:!0}],PULSE:[{key:"y1",label:"Initial voltage",unit:"V",required:!0},{key:"y2",label:"P\
+ulsed voltage",unit:"V",required:!0},{key:"td",label:"Delay",unit:"s",required:!0},{key:"tr",label:"Rise time",unit:"s",required:!0},{key:"tf",label:"Fall time",
+unit:"s",required:!0},{key:"tw",label:"Pulse width",unit:"s",required:!0},{key:"per",label:"Period",unit:"s",required:!0}],SIN:[{key:"dc",label:"Offset",unit:"V",
+required:!1},{key:"ampl",label:"Amplitude",unit:"V",required:!0},{key:"f",label:"Frequency",unit:"Hz",required:!0},{key:"td",label:"Delay",unit:"s",required:!1},
+{key:"theta",label:"Damping",unit:"1/s",required:!1},{key:"phase",label:"Phase",unit:"\xB0",required:!1},{key:"ac",label:"AC magnitude",unit:"V",required:!1}]};function simulationSourceExpression(type,text,value2,reference){let values=simulationSourceValues(type,text,value2,reference);return type==="DC"?`DC ${values.dc}`:
+type==="PULSE"?`PULSE(${["y1","y2","td","tr","tf","tw","per"].map(key=>values[key]).join(" ")})`:`SIN(${[values.dc??0,values.ampl,values.f,values.td??0,values.theta??
+0,values.phase??0].join(" ")})`}function simulationSourceValues(type,text,literalValue,reference){if(!Object.hasOwn(sourceParameterSpecs,type))throw new Error(`${reference}\
+: unsupported source type.`);let values=numericSimulationParameters(text,sourceParameterSpecs[type].map(spec=>spec.key));if(type==="DC"){let dc=text?values.dc:numericSimulationParameters(
+`dc=${literalValue}`,["dc"]).dc;if(!Number.isFinite(dc)||Math.abs(dc)>1e4)throw new Error(`${reference}: invalid DC source level.`);return{dc}}if(type==="PULSE"){
+if(sourceParameterSpecs.PULSE.some(({key})=>values[key]===void 0)||["td","tr","tf","tw"].some(key=>values[key]<0)||values.per<=0)throw new Error(`${reference}: \
+invalid PULSE parameters.`)}else if(values.ampl===void 0||!(values.f>0)||(values.td??0)<0)throw new Error(`${reference}: invalid SIN parameters.`);return values}var reviewed_libraries_default=[{id:"infineon-bsc040n08ns5-l0",source:"infineon",file:"models/OptiMOS5_80V_Spice.lib",sha256:"fc2b9524e8b0186c93dd94df576aa5052b\
+d531043a69556caaf5e5d5f213f5c4",name:"BSC040N08NS5_L0",device:"SUBCKT",symbol:"Transistor_FET:Q_NMOS_GDS",terminals:["drain","gate","source"],pins:["2","1","3"]},
+{id:"wurth-pd-1030-7447713015-1u5",source:"wurth",file:"models/PSpice_WE-PD.lib",sha256:"35832ef4e75bef972229b7e84e2ec37713f907b938fc540e8ccd25e2df69da10",name:"\
+PD_1030_7447713015_1u5",device:"SUBCKT",symbol:"Device:L",terminals:["1","2"],pins:["1","2"]},{id:"st-stps5l60",source:"st",file:"models/ST_POWER_SCHOTTKY_V10.l\
+ib",sha256:"633fb9263215d27c308e42fa32be0577889347a388021460cf87ddfe9e4e7bad",name:"STPS5L60",device:"D",symbol:"Device:D_Schottky",terminals:["A","K"],pins:["2",
+"1"]},{id:"vishay-si2302cds",source:"vishay",file:"models/si2302cd.lib",sha256:"e0061a262fa362f425d354e070181ffe492555cccdbf77cda96e06befe5fef99",name:"Si2302CD\
+S",device:"SUBCKT",symbol:"Transistor_FET:Q_NMOS_GDS",terminals:["D","G","S"],pins:["2","1","3"]},{id:"onsemi-2n7000",source:"onsemi",file:"models/2n7000.rev0.l\
+ib",sha256:"98ebde1b348c2c9812a26586c712ff0db99249fac3586f7bafd6abc86cf5921b",name:"2n7000",device:"SUBCKT",symbol:"Transistor_FET:Q_NMOS_GDS",terminals:["1","2",
+"3"],pins:["2","1","3"]},{id:"coilcraft-xal4030-332-imp",source:"coilcraft",file:"models/Coilcraft.lib",sha256:"e927c8b7db2b345e0f3da4d6097b769c1495be17f0cc49db\
+ad3a5c65a383b482",name:"XAL4030-332_imp",device:"SUBCKT",symbol:"Device:L",terminals:["port1","port2"],pins:["1","2"]},{id:"nexperia-1n4148",source:"nexperia",file:"\
+models/1N4148.lib",sha256:"e5eb29475758240227aaa7a171d86595340405bc0a703e54eb7a7e5927175986",name:"1N4148",device:"SUBCKT",symbol:"Device:D_Schottky",terminals:[
+"1","2"],pins:["2","1"]},{id:"microchip-mcp6001",source:"microchip",file:"models/MCP6001.lib",sha256:"c510804933f8b3224f7c0b2064c98f7728ec81d3ce2052046a9b754dd8\
+d482bf",name:"MCP6001",device:"SUBCKT",symbol:"Amplifier_Operational:MCP6001-OT",terminals:["1","2","3","4","5"],pins:["3","4","5","2","1"]}];function reviewedComponent(part,library){let fields2=effectiveSimulationModelFields(part,partFields(part),{}),entry=reviewed_libraries_default.find(item=>item.file===
+fields2["Sim.Library"]&&item.name===fields2["Sim.Name"]);if(!entry)return;let expected={"Sim.Library":entry.file,"Sim.Name":entry.name,"Sim.Device":entry.device,
+"Sim.Pins":entry.pins.map((pin,i)=>`${pin}=${entry.device==="SUBCKT"?i+1:entry.terminals[i]}`).join(" ")};if(part.libId!==entry.symbol||(part.unit||1)!==1)throw new Error(
+`${part.ref}: ${entry.name} requires ${entry.symbol}.`);if(!library||Object.keys(expected).some(key=>fields2[key]!==expected[key])||Object.keys(fields2).some(key=>/^spice|^sim[._]/i.
+test(key)&&!Object.hasOwn(expected,key))||children(library,"property").some(property=>/^spice|^sim[._]/i.test(val(property)))||["OpenPE.InitialCurrent","OpenPE.\
+InitialVoltage","OpenPE.SeriesResistance","OpenPE.Coupling"].some(key=>fields2[key]!==void 0))throw new Error(`${part.ref}: restore the reviewed ${entry.name} m\
+odel fields and pins.`);return entry}var amplifierSymbol="Amplifier_Operational:MCP6001-OT";function checkAmplifierPins(library){let expected=new Map([["1",["ou\
+tput",""]],["2",["power_in","V-"]],["3",["input","+"]],["4",["input","-"]],["5",["power_in","V+"]]]);for(let pin of unitPins(library,1)){let number=val(child(pin,
+"number")),match=expected.get(number);if(!match||pin[1]!==match[0]||val(child(pin,"name"))!==match[1])return!1;expected.delete(number)}return!expected.size}var isFollower=d=>simulationParts(d).some(part=>part.libId===amplifierSymbol);function followerDefaults(){return{inputId:"",pwmId:"",outputId:"",switchId:"",currentId:"",
+voltage:1,frequency:1e3,duty:50,stop:12e-5,step:5e-8}}function buildFollower(d,config){let defaults=followerDefaults();for(let key of Object.keys(defaults))if(key!==
+"stop"&&key!=="step"&&config[key]!==defaults[key])throw new Error("Only Duration and Max. time step are configurable for the voltage follower.");if(validateTransientTiming(
+config),spiceHasNoConnects(d))throw new Error("Remove no-connect markers from the voltage follower.");let parts=simulationParts(d),devices=parts.filter(p=>p.libId!==
+"power:GND"),one=id=>{let matches=devices.filter(p=>p.libId===id);if(matches.length!==1)throw new Error(`The voltage follower requires one ${id}.`);return matches[0]},
+amp=one(amplifierSymbol),supply=one("Simulation_SPICE:VDC"),input=one("Simulation_SPICE:VPULSE"),load=one("Device:R");if(devices.length!==4||devices.length===parts.
+length)throw new Error("Use only the amplifier, supply, pulse source, resistive load and ground.");let model=reviewedComponent(amp,spiceLibrary(d,amp));if(!model||
+!checkAmplifierPins(spiceLibrary(d,amp)))throw new Error(`${amp.ref}: select the verified MCP6001 model for the original MCP6001-OT symbol.`);let fields2=p=>effectiveSimulationModelFields(
+p,{...Object.fromEntries(children(spiceLibrary(d,p),"property").map(field=>[val(field),val(field,2)])),...partFields(p)},p===supply||p===input?{"Sim.Device":"V",
+"Sim.Pins":"1=+ 2=-","Sim.Type":p===supply?"DC":"PULSE"}:{});for(let p of parts){if(assertSimulationModelConfiguration(p),p===amp)continue;if((p.unit||1)!==1||spicePinSignature(
+unitPins(spiceLibrary(d,p),1))!==spicePinSignature(unitPins(libraries[p.libId],1)))throw new Error(`${p.ref}: restore the original symbol pins.`);let f=fields2(
+p),source2=p===supply||p===input,type=p===supply?"DC":"PULSE";if(source2&&(f["Sim.Device"]!=="V"||f["Sim.Type"]!==type||f["Sim.Pins"]!=="1=+ 2=-")||Object.keys(
+f).some(key=>/^spice|^sim[._]/i.test(key)&&!(source2&&["Sim.Device","Sim.Type","Sim.Pins","Sim.Params"].includes(key)))||["OpenPE.PassiveModel","OpenPE.InitialV\
+oltage","OpenPE.InitialCurrent"].some(key=>f[key]!==void 0))throw new Error(`${p.ref}: unsupported voltage follower model or pin assignment.`)}let{node,probeNodes}=spiceNets(
+d),out=node(amp,"1"),signal=node(amp,"3"),rail=node(amp,"5");if(new Set(["0",signal,out,rail]).size!==4||node(amp,"4")!==out||node(amp,"2")!=="0"||node(supply,"\
+1")!==rail||node(input,"1")!==signal||node(load,"1")!==out||[supply,input,load].some(p=>node(p,"2")!=="0"))throw new Error("Connect output to the inverting inpu\
+t and load, pulse to +, DC to V+, and all returns to ground.");let dc=simulationSourceValues("DC",fields2(supply)["Sim.Params"]??"",supply.value,supply.ref).dc,
+parameters=fields2(input)["Sim.Params"]??"",pulse=simulationSourceValues("PULSE",parameters,input.value,input.ref);if(dc<1.8||dc>5.5||Math.min(pulse.y1,pulse.y2)<
+0||Math.max(pulse.y1,pulse.y2)>dc||pulse.tr+pulse.tw+pulse.tf>pulse.per)throw new Error("Use a 1.8\u20135.5 V supply and a pulse within the supply rails and period.");
+let resistance=passiveValue(displayPartValue(load),"R"),traces=[out,signal,rail].map((net,i)=>({label:["V(OUT)","V(IN)","V(VCC)"][i],unit:"V",vector:`v(${net})`,
+targets:probeNodes().filter(({node:node2})=>node2===net).map(({target})=>target)}));for(let[part,vector]of[[amp,"i(vsense)"],[input,"i(vin)"],[supply,"i(vcc)"],
+[load,"@rload[i]"]])traces.push({label:`I(${part.ref})${part===amp?" \xB7 output":""}`,unit:"A",vector,targets:[{kind:"current",id:part.id}],...part===load&&{dissipation:{
+method:"resistor",positivePin:"1",negativePin:"2",positiveNode:out,negativeNode:"0"}}});let vectors=traces.map(t=>t.vector).join(" ");return{modelIds:[model.id],
+compatibility:"ps",stop:config.stop,traces,assumptions:[`${amp.ref} uses ${model.name} from ${model.file} as a unity-gain voltage follower.`,"The supply and inp\
+ut are ideal voltage sources. The load is purely resistive."],netlist:["OpenPE MCP6001 voltage follower",".include example-model-0.lib",`VCC ${rail} 0 DC ${dc}`,
+`VIN ${signal} 0 ${simulationSourceExpression("PULSE",parameters,input.value,input.ref)}`,`XAMP ${signal} ${out} ${rail} 0 outputpin ${model.name}`,`VSENSE outp\
+utpin ${out} 0`,`RLOAD ${out} 0 ${resistance}`,`.save ${vectors}`,".control","set wr_singlescale","set wr_vecnames","set numdgt=15",`tran ${transientOutputStep(
+config)} ${config.stop} 0 ${config.step}`,`wrdata waveforms.txt ${vectors}`,"quit",".endc",".end",""].join(`
+`)}}var schematicCoordinate=p=>`${p.x.toFixed(4)},${p.y.toFixed(4)}`,cell=10,tolerance=5e-5,empty=[];function schematicAnchors(limitError){let points=[],parents=[],
 add=point=>{if(limitError!==null&&points.length>=3e4)throw new Error(limitError);let index=points.length;return points.push(point),parents.push(index),index},root=i=>{
 for(;parents[i]!==i;)parents[i]=parents[parents[i]],i=parents[i];return i};return{points,add,root,join:(a,b)=>{parents[root(a)]=root(b)}}}function indexSchematicWires(wires,margin=tolerance,spend,checkPoint){
 let columns=new Map,long=[],segments=wires.map(({a,b},index)=>{checkPoint?.(a),checkPoint?.(b);let dx=b.x-a.x,dy=b.y-a.y,lowX=Math.min(a.x,b.x),highX=Math.max(a.
@@ -2453,17 +2512,7 @@ R2/1.2 U1/1.12","C1/1.1 C7/1.1 C8/1.1 L1/1.2 Q2/1.5 TP11/1.1","C1/1.2 C7/1.2 C8/
 C24/1.1 R10/1.2 U1/1.2","C25/1.1 R10/1.1","C3/1.1 R6/1.2 U1/1.15","C4/1.2 R7/1.2 U1/1.14","C5/1.1 R8/1.2 U1/1.7","C6/1.2 R9/1.2 U1/1.6","D2/1.2 U3/1.1","D3/1.2 \
 U2/1.1","D4/1.1 U1/1.4","D4/1.2 R11/1.2","F1/1.2 J1/1.1 V1/1.1","H1/1.1","H2/1.1","H3/1.1","H4/1.1","JP1/1.2 R2/1.1 U1/1.17","Q1/1.1 Q1/1.2 Q1/1.3 R3/1.1","Q1/1\
 .4 TP7/1.1 U1/1.11","Q2/1.1 Q2/1.2 Q2/1.3 R4/1.1","Q2/1.4 TP12/1.1 U1/1.10","R1/1.1 RV1/1.3 U1/1.16","R3/1.2 R6/1.1","R3/1.3 R7/1.1","R4/1.2 R8/1.1","R4/1.3 R9/\
-1.1","R5/1.1 RV2/1.3","R5/1.2 U1/1.1","R901/1.1 V1/1.2","RV3/1.1 RV3/1.2 U1/1.18","TP2/1.1 U1/1.19"]}};var sourceParameterSpecs={DC:[{key:"dc",label:"Voltage",unit:"V",required:!0}],PULSE:[{key:"y1",label:"Initial voltage",unit:"V",required:!0},{key:"y2",label:"P\
-ulsed voltage",unit:"V",required:!0},{key:"td",label:"Delay",unit:"s",required:!0},{key:"tr",label:"Rise time",unit:"s",required:!0},{key:"tf",label:"Fall time",
-unit:"s",required:!0},{key:"tw",label:"Pulse width",unit:"s",required:!0},{key:"per",label:"Period",unit:"s",required:!0}],SIN:[{key:"dc",label:"Offset",unit:"V",
-required:!1},{key:"ampl",label:"Amplitude",unit:"V",required:!0},{key:"f",label:"Frequency",unit:"Hz",required:!0},{key:"td",label:"Delay",unit:"s",required:!1},
-{key:"theta",label:"Damping",unit:"1/s",required:!1},{key:"phase",label:"Phase",unit:"\xB0",required:!1},{key:"ac",label:"AC magnitude",unit:"V",required:!1}]};function simulationSourceExpression(type,text,value2,reference){let values=simulationSourceValues(type,text,value2,reference);return type==="DC"?`DC ${values.dc}`:
-type==="PULSE"?`PULSE(${["y1","y2","td","tr","tf","tw","per"].map(key=>values[key]).join(" ")})`:`SIN(${[values.dc??0,values.ampl,values.f,values.td??0,values.theta??
-0,values.phase??0].join(" ")})`}function simulationSourceValues(type,text,literalValue,reference){if(!Object.hasOwn(sourceParameterSpecs,type))throw new Error(`${reference}\
-: unsupported source type.`);let values=numericSimulationParameters(text,sourceParameterSpecs[type].map(spec=>spec.key));if(type==="DC"){let dc=text?values.dc:numericSimulationParameters(
-`dc=${literalValue}`,["dc"]).dc;if(!Number.isFinite(dc)||Math.abs(dc)>1e4)throw new Error(`${reference}: invalid DC source level.`);return{dc}}if(type==="PULSE"){
-if(sourceParameterSpecs.PULSE.some(({key})=>values[key]===void 0)||["td","tr","tf","tw"].some(key=>values[key]<0)||values.per<=0)throw new Error(`${reference}: \
-invalid PULSE parameters.`)}else if(values.ampl===void 0||!(values.f>0)||(values.td??0)<0)throw new Error(`${reference}: invalid SIN parameters.`);return values}var studies={"synchronous-buck":{title:"Synchronous Buck",voltage:24,frequency:2e5,stop:.0035,step:5e-8,probes:[["Output","R902","1","2"],["Input","J1","1","2"],
+1.1","R5/1.1 RV2/1.3","R5/1.2 U1/1.1","R901/1.1 V1/1.2","RV3/1.1 RV3/1.2 U1/1.18","TP2/1.1 U1/1.19"]}};var studies={"synchronous-buck":{title:"Synchronous Buck",voltage:24,frequency:2e5,stop:.0035,step:5e-8,probes:[["Output","R902","1","2"],["Input","J1","1","2"],
 ["SW","U1","20","14"],["High gate","Q1","4","1"],["Low gate","Q3","4","1"],["FB","U1","8","6"]],assumptions:["Reduced load for the source fuse. Fixed 200 kHz PW\
 M with UVLO, soft start and voltage feedback. No current limit or fuse trip prediction."]},"active-clamp-forward":{title:"Active-Clamp Forward",voltage:48,frequency:25e4,
 stop:.0035,step:5e-8,probes:[["Output","R902","1","2"],["Input","J1","1","2"],["Primary","T1","2","4"],["Clamp","C10","1","2"],["NGATE","Q2","4","1"],["FB","U1",
@@ -2925,90 +2974,100 @@ child(pins[i],"number"))}))});return sheet.noConnects.map(marker=>{let names=ter
 wires.some(w=>onWire(marker,w)))throw new Error("A no-connect marker must be on an open device terminal.");return names.sort().join("|")})}).sort()}var supported=new Set(
 ["Device:R","Device:C","Device:L","Device:D_Schottky","power:GND",SPICE_PORT,SPICE_SWITCH]);function simulationSupportError(d){try{for(let p of simulationParts(
 d))assertSimulationModelConfiguration(p)}catch(error){return error instanceof Error?error.message:"Invalid simulation model configuration."}if(isEmcFlyback(d))return emcFlybackSupportError(
-d);let power=powerProfile(d);if(power)return powerSupportError(d,power);if(exampleSimulationProfile(d))return exampleSimulationSupportError(d);for(let p of simulationParts(
-d)){let fields2=partFields(p),passive3=activePassiveModel(fields2);if(passive3&&!canSelectPassiveSimulationModel(p,{libraries:{[p.libId]:spiceLibrary(d,p)}}))return`${p.
-ref}: the selected model requires supported terminals 1 and 2.`;let model=effectiveSimulationModelFields(p,fields2,{})["Sim.Library"];if(model)return`${p.ref}: \
-external model "${model}" is not included or supported. This schematic cannot be simulated here. Use a supported OpenPE simulation circuit.`;if(!supported.has(p.
-libId)&&!(passive3&&p.libId===passiveConnectorSymbol))return`${p.ref}: no simulation model for ${p.libId}. Use the supported symbols listed in the simulation mo\
-del documentation.`}return""}function defaultTransient(d){if(isEmcFlyback(d))return emcFlybackDefaults();let power=powerProfile(d);if(power)return powerTransient(
-power);if(exampleSimulationProfile(d))return exampleTransient(d);let parts=simulationParts(d),ports=parts.filter(p=>p.libId===SPICE_PORT),find=pattern=>ports.find(
-p=>pattern.test(p.value))?.id||"";return{inputId:find(/^VIN\b/i),pwmId:find(/^PWM\b/i),outputId:find(/^VOUT\b/i),switchId:parts.find(p=>p.libId===SPICE_SWITCH)?.
-id||"",currentId:parts.find(p=>p.libId==="Device:L")?.id||"",voltage:24,frequency:1e5,duty:50,stop:.002,step:1e-7}}function hierarchicalSpiceNets(d,pages,groundNames){
-let{pins,anchors,root,join}=schematicConnectivity(pages),grounds=pins.filter(({part})=>(child(spiceLibrary(d,part),"power")||part.libId.startsWith("power:")||part.
-libId==="Simulation_SPICE:0")&&(["GND","0",...groundNames].includes(part.value)||["power:GND","Simulation_SPICE:0"].includes(part.libId)));if(!grounds.length)throw new Error(
-"Add a power:GND symbol before simulating.");grounds.forEach(({index})=>join(index,grounds[0].index));let names=new Map([[root(grounds[0].index),"0"]]),name=index=>{
-let key=root(index);return names.has(key)||names.set(key,`n${names.size}`),names.get(key)},terminals=new Map;for(let{part,number,index}of pins){let byNumber=terminals.
-get(part.id)??new Map;byNumber.set(number,index),terminals.set(part.id,byNumber)}return{node(part,pin){let index=terminals.get(part.id)?.get(pin);if(index===void 0)
-throw new Error(`${part.ref}: missing simulation pin ${pin}.`);return name(index)},probeNodes(){let entries=[];for(let{circuit}of pages){for(let item of[...circuit.
-wires,...circuit.labels,...circuit.junctions])entries.push({node:name(anchors.get(item.id)),target:{kind:"voltage",id:item.id},..."text"in item&&typeof item.text==
-"string"&&{label:item.text}});for(let p of simulationParts(circuit))[...terminals.get(p.id)??[]].forEach(([number,index],pin)=>entries.push({node:name(index),target:{
-kind:"voltage",id:p.id,pin},label:`${p.ref}:${number}`}))}return entries}}}function spiceNets(d,groundNames=[]){if(d.pages)return hierarchicalSpiceNets(d,d.pages,
-groundNames);let{points,add,root,join}=schematicAnchors(null),wires=d.wires.map(w=>{let a=add(w.a),b=add(w.b);return join(a,b),a}),pins=new Map;for(let p of d.parts){
-let{definitions:definitions2,positions}=partPinGeometry(p,d.libraries[p.libId]);pins.set(p.id,new Map(definitions2.map((pin,i)=>[val(child(pin,"number")),add(positions[i])])))}
-let labels=d.labels.map(l=>add(l));d.junctions.forEach(add);let pointIndex=makeBoundsIndex(points.map((point,index)=>({...edgeBounds([point,point]),index}))),wireIndex=makeBoundsIndex(
-d.wires.map((wire,index)=>({...edgeBounds([wire.a,wire.b]),index}))),work=0,spend=()=>{if(++work>2e6)throw new Error("Simulation netlist exceeds its connectivit\
-y work limit.")};points.forEach((p,i)=>{let bounds=edgeBounds([p,p]),nearbyPoints=[];queryBoundsIndex(pointIndex,bounds,1e-4,({index})=>{index<i&&samePoint(p,points[index])&&
-nearbyPoints.push(index)},spend);for(let index of nearbyPoints.sort((a,b)=>a-b))join(i,index);let nearbyWires=[];queryBoundsIndex(wireIndex,bounds,1e-4,({index})=>{
-onWire(p,d.wires[index])&&nearbyWires.push(index)},spend);for(let index of nearbyWires.sort((a,b)=>a-b))join(i,wires[index])});let names=new Map;d.labels.forEach(
-(l,i)=>{let labelName2=groundNames.includes(l.text)?"GND":l.text,previous=names.get(labelName2);previous!==void 0&&join(labels[i],previous),names.set(labelName2,
-labels[i])});let grounds=[];for(let p of d.parts){let lib=d.libraries[p.libId];if(!child(lib,"power")&&!p.libId.startsWith("power:")&&p.libId!=="Simulation_SPIC\
-E:0")continue;let pin=pins.get(p.id);if(pin?.size!==1||p.value==="PWR_FLAG")continue;let index=[...pin.values()][0],powerName=groundNames.includes(p.value)?"GND":
-p.value,previous=names.get(powerName);previous!==void 0&&join(index,previous),names.set(powerName,index),(p.value==="GND"||p.value==="0"||p.libId==="power:GND"||
-p.libId==="Simulation_SPICE:0"||groundNames.includes(p.value))&&grounds.push(index)}if(!grounds.length)throw new Error("Add a power:GND symbol before simulating\
-.");grounds.forEach(n=>join(n,grounds[0]));let nodeNames=new Map([[root(grounds[0]),"0"]]),name=index=>{let r=root(index);return nodeNames.has(r)||nodeNames.set(
-r,`n${nodeNames.size}`),nodeNames.get(r)};return{node:(p,pin)=>{let index=pins.get(p.id)?.get(pin);if(index===void 0)throw new Error(`${p.ref}: missing simulati\
-on pin ${pin}.`);return name(index)},probeNodes:()=>{let entries=[],addTarget=(index,id,pin,label)=>entries.push({node:name(index),target:{kind:"voltage",id,...pin===
-void 0?{}:{pin}},label});d.wires.forEach((w,i)=>addTarget(wires[i],w.id)),d.labels.forEach((l,i)=>addTarget(labels[i],l.id,void 0,l.text)),simulationParts(d).forEach(
-p=>[...pins.get(p.id).entries()].forEach(([number,index],i)=>addTarget(index,p.id,i,`${p.ref}:${number}`)));let junctionStart=points.length-d.junctions.length;return d.
-junctions.forEach((j,i)=>addTarget(junctionStart+i,j.id)),entries}}}var simulationSpiceNets=d=>spiceNets(d,isEmcFlyback(d)?["PGND"]:powerGrounds(powerProfile(d)??
-""));function buildSpiceDeck(d,input){if(!input||typeof input!="object"||Array.isArray(input))throw new Error("Invalid transient settings.");let c=input,fields2=[
-"inputId","pwmId","outputId","switchId","currentId","voltage","frequency","duty","stop","step"];if(Object.keys(c).length!==fields2.length||Object.keys(c).some(k=>!fields2.
-includes(k)))throw new Error("Unknown or missing transient settings.");for(let p of simulationParts(d))assertSimulationModelConfiguration(p);if(isEmcFlyback(d))
-return buildEmcFlybackSpice(d,c);let power=powerProfile(d);if(power)return buildPowerSpice(d,c,power);if(exampleSimulationProfile(d))return buildExampleSpice(d,
-c);for(let[key,lo,hi]of[["voltage",.01,1e3],["duty",1,99]])if(typeof c[key]!="number"||!Number.isFinite(c[key])||c[key]<lo||c[key]>hi)throw new Error(`${key} mu\
-st be between ${lo} and ${hi}.`);if(typeof c.frequency!="number"||!Number.isFinite(c.frequency)||c.frequency<=0)throw new Error("Frequency must be a positive fi\
-nite number.");let period=1/c.frequency,edge=period/1e3,pulseWidth=period*c.duty/100-edge;if(!Number.isFinite(period)||!Number.isFinite(pulseWidth)||!(pulseWidth>
-0)||!(edge>0))throw new Error("Frequency must produce a positive finite PWM period, pulse and edge.");if(validateTransientTiming(c),spiceHasNoConnects(d))throw new Error(
-"Simulation does not support no-connect markers. Remove unused components and their markers from the simulation circuit.");let unsupported=simulationSupportError(
-d);if(unsupported)throw new Error(unsupported);for(let p of simulationParts(d)){let pinSignature=lib=>spicePinSignature(unitPins(lib,p.unit||1));if(!(p.libId===
-passiveConnectorSymbol&&activePassiveModel(partFields(p))&&canSelectPassiveSimulationModel(p,{libraries:{[p.libId]:spiceLibrary(d,p)}}))&&((p.unit||1)!==1||pinSignature(
-spiceLibrary(d,p))!==pinSignature(libraries[p.libId])))throw new Error(`${p.ref}: modified pin definitions are not supported by this simulation model.`);if([...Object.
-keys(effectiveSimulationModelFields(p,partFields(p),{})).filter(key=>partFields(p)["OpenPE.ModelSource"]!=="basic"||key!=="Sim.Params"),...children(spiceLibrary(
-d,p),"property").map(property=>val(property))].some(k=>/^spice|^sim[._]/i.test(k)))throw new Error(`${p.ref}: custom SPICE fields are not supported; remove them\
- before using the ideal switching model.`)}let get=(id,libId,label)=>{let p=simulationParts(d).find(p2=>p2.id===id&&p2.libId===libId);if(!p)throw new Error(`Cho\
-ose a ${label}.`);return p},source2=get(c.inputId,SPICE_PORT,"DC input terminal"),pwm=get(c.pwmId,SPICE_PORT,"PWM terminal"),output=get(c.outputId,SPICE_PORT,"v\
-oltage probe terminal"),sw=get(c.switchId,SPICE_SWITCH,"switch"),inductor=get(c.currentId,"Device:L","current probe inductor");if((activePassiveModel(partFields(
-inductor))??"L")!=="L")throw new Error("The Buck current probe requires an inductor model.");if(simulationParts(d).filter(p=>p.libId===SPICE_SWITCH).length!==1)
-throw new Error("This model supports exactly one PWM-controlled switch.");let{node,probeNodes}=spiceNets(d),vin=node(source2,"1"),gate=node(sw,"1"),drain=node(sw,
-"2"),switching=node(sw,"3"),out=node(output,"1");if(new Set(["0",vin,gate,switching,out]).size!==5||drain!==vin||node(pwm,"1")!==gate)throw new Error("For a hig\
-h-side Buck, connect input to switch pin 2 (drain), PWM to pin 1 (gate), and keep output, ground and pin 3 (source) on separate nets.");let lines=["OpenPE ideal\
- switching transient",".options reltol=0.001 abstol=1e-9"],initialConditions=[],adjacency=new Map,connect=(a,b)=>{for(let[x,y]of[[a,b],[b,a]])adjacency.has(x)||
-adjacency.set(x,new Set),adjacency.get(x).add(y)},identifiers=new Map,currentTraces=[];d.parts.forEach((p,i)=>{if(!participatesInSimulation(p))return;let selectedModel=activePassiveModel(
-partFields(p)),kind=selectedModel??(p.libId==="Device:R"?"R":p.libId==="Device:C"?"C":p.libId==="Device:L"?"L":null);if(kind||p.libId==="Device:D_Schottky"){let a=node(
-p,"1"),b=node(p,"2");if(a===b)throw new Error(`${p.ref}: both pins are on the same net.`);if([a,b].includes(gate))throw new Error(`${p.ref}: the ideal gate driv\
-e must connect only to the switch gate and PWM terminal.`);connect(a,b);let name=`${kind||"D"}${i+1}`;identifiers.set(p.id,name);let positive=kind?a:b,initial=kind===
-"C"||kind==="L"?primitiveInitialCondition(kind,effectiveSimulationModelFields(p,partFields(p)),p.ref):void 0;initial!==void 0&&(kind==="C"||kind==="L")&&initialConditions.
-push({kind,positive,negative:b,value:initial}),lines.push(kind?`${name} ${positive} ${b} ${passiveValue(selectedModel||partFields(p)["OpenPE.ModelSource"]==="ba\
-sic"?displayPartValue(p):p.value,kind)}${initial===void 0?"":` IC=${initial}`}`:`${name} ${positive} ${a} OPENPE_DIODE`),currentTraces.push({label:`I(${p.ref}) \
-\xB7 pin ${kind?"1 \u2192 2":"2 \u2192 1"}`,unit:"A",vector:kind==="L"?`i(${name.toLowerCase()})`:`@${name.toLowerCase()}[${kind?"i":"id"}]`,targets:[{kind:"cur\
-rent",id:p.id}],...(kind==="R"||!kind)&&{dissipation:{positivePin:kind?"1":"2",negativePin:kind?"2":"1",positiveNode:positive,negativeNode:kind?b:a,method:kind?
-"resistor":"diode"}}})}}),connect(vin,"0"),connect(gate,switching),connect(drain,switching);let seen=new Set(["0"]),queue=["0"];for(let i=0;i<queue.length;i++)for(let n of adjacency.
-get(queue[i])||[])seen.has(n)||(seen.add(n),queue.push(n));for(let p of simulationParts(d))for(let pin of unitPins(spiceLibrary(d,p)))if(!seen.has(node(p,val(child(
-pin,"number")))))throw new Error(`${p.ref}: disconnected circuit island. Connect it or remove it before simulating.`);lines.push(`VINPUT ${vin} 0 DC ${c.voltage}`,
-`VPWM ${gate} ${switching} PULSE(0 10 ${period/10} ${edge} ${edge} ${pulseWidth} ${period})`,`VSENSESW ${drain} sensesw 0`,`SMAIN sensesw ${switching} ${gate} ${switching}\
- OPENPE_SWITCH`,".model OPENPE_SWITCH SW(Ron=0.02 Roff=1e9 Vt=5 Vh=0)",".model OPENPE_DIODE D(Is=1e-6 N=1.05 Rs=0.02 Cjo=0 Tt=0)");let traces=[{label:`V(${output.
-ref})`,unit:"V",vector:`v(${out})`},{label:`V(${sw.ref}:S)`,unit:"V",vector:`v(${switching})`},{label:`I(${inductor.ref}) \xB7 pin 1 \u2192 2`,unit:"A",vector:`\
-i(${identifiers.get(inductor.id).toLowerCase()})`,targets:[{kind:"current",id:inductor.id}]}];for(let entry of probeNodes()){if(entry.node==="0"||!seen.has(entry.
-node))continue;let vector=`v(${entry.node})`,trace=traces.find(t=>t.vector===vector);trace||(trace={label:`V(${entry.label||entry.node})`,unit:"V",vector,targets:[]},
-traces.push(trace)),d.labels.some(l=>l.id===entry.target.id)&&(trace.label=`V(${entry.label})`),(trace.targets||=[]).push(entry.target)}currentTraces.push({label:`\
-I(${source2.ref}) \xB7 into DC source`,unit:"A",vector:"i(vinput)",targets:[{kind:"current",id:source2.id}]}),currentTraces.push({label:`I(${sw.ref}) \xB7 pin 2 \u2192 \
-3`,unit:"A",vector:"i(vsensesw)",targets:[{kind:"current",id:sw.id}],dissipation:{positivePin:"2",negativePin:"3",positiveNode:drain,negativeNode:switching,method:"\
-switch"}},{label:`I(${pwm.ref}) \xB7 into PWM source`,unit:"A",vector:"i(vpwm)",targets:[{kind:"current",id:pwm.id}]});for(let trace of currentTraces)traces.some(
-t=>t.vector===trace.vector)||traces.push(trace);let vectors=traces.map(t=>t.vector).join(" "),sampleStep=Math.min(c.step,c.stop),initialization=spiceInitialConditions(
+d);let power=powerProfile(d);if(power)return powerSupportError(d,power);if(exampleSimulationProfile(d))return exampleSimulationSupportError(d);if(isFollower(d))
+try{return buildFollower(d,followerDefaults()),""}catch(error){return error.message}for(let p of simulationParts(d)){let fields2=partFields(p),passive3=activePassiveModel(
+fields2);if(passive3&&!canSelectPassiveSimulationModel(p,{libraries:{[p.libId]:spiceLibrary(d,p)}}))return`${p.ref}: the selected model requires supported termi\
+nals 1 and 2.`;let model=effectiveSimulationModelFields(p,fields2,{})["Sim.Library"];if(model){try{if(reviewedComponent(p,spiceLibrary(d,p)))continue}catch(error){
+return error.message}return`${p.ref}: external model "${model}" is not included or supported. This schematic cannot be simulated here. Use a supported OpenPE si\
+mulation circuit.`}if(!supported.has(p.libId)&&!(passive3&&p.libId===passiveConnectorSymbol))return`${p.ref}: no simulation model for ${p.libId}. Use the suppor\
+ted symbols listed in the simulation model documentation.`}return""}function defaultTransient(d){if(isEmcFlyback(d))return emcFlybackDefaults();let power=powerProfile(
+d);if(power)return powerTransient(power);if(exampleSimulationProfile(d))return exampleTransient(d);if(isFollower(d))return followerDefaults();let parts=simulationParts(
+d),ports=parts.filter(p=>p.libId===SPICE_PORT),find=pattern=>ports.find(p=>pattern.test(p.value))?.id||"";return{inputId:find(/^VIN\b/i),pwmId:find(/^PWM\b/i),outputId:find(
+/^VOUT\b/i),switchId:parts.find(p=>p.libId===SPICE_SWITCH)?.id||"",currentId:parts.find(p=>p.libId==="Device:L")?.id||"",voltage:24,frequency:1e5,duty:50,stop:.002,
+step:1e-7}}function hierarchicalSpiceNets(d,pages,groundNames){let{pins,anchors,root,join}=schematicConnectivity(pages),grounds=pins.filter(({part})=>(child(spiceLibrary(
+d,part),"power")||part.libId.startsWith("power:")||part.libId==="Simulation_SPICE:0")&&(["GND","0",...groundNames].includes(part.value)||["power:GND","Simulatio\
+n_SPICE:0"].includes(part.libId)));if(!grounds.length)throw new Error("Add a power:GND symbol before simulating.");grounds.forEach(({index})=>join(index,grounds[0].
+index));let names=new Map([[root(grounds[0].index),"0"]]),name=index=>{let key=root(index);return names.has(key)||names.set(key,`n${names.size}`),names.get(key)},
+terminals=new Map;for(let{part,number,index}of pins){let byNumber=terminals.get(part.id)??new Map;byNumber.set(number,index),terminals.set(part.id,byNumber)}return{
+node(part,pin){let index=terminals.get(part.id)?.get(pin);if(index===void 0)throw new Error(`${part.ref}: missing simulation pin ${pin}.`);return name(index)},probeNodes(){
+let entries=[];for(let{circuit}of pages){for(let item of[...circuit.wires,...circuit.labels,...circuit.junctions])entries.push({node:name(anchors.get(item.id)),
+target:{kind:"voltage",id:item.id},..."text"in item&&typeof item.text=="string"&&{label:item.text}});for(let p of simulationParts(circuit))[...terminals.get(p.id)??
+[]].forEach(([number,index],pin)=>entries.push({node:name(index),target:{kind:"voltage",id:p.id,pin},label:`${p.ref}:${number}`}))}return entries}}}function spiceNets(d,groundNames=[]){
+if(d.pages)return hierarchicalSpiceNets(d,d.pages,groundNames);let{points,add,root,join}=schematicAnchors(null),wires=d.wires.map(w=>{let a=add(w.a),b=add(w.b);
+return join(a,b),a}),pins=new Map;for(let p of d.parts){let{definitions:definitions2,positions}=partPinGeometry(p,d.libraries[p.libId]);pins.set(p.id,new Map(definitions2.
+map((pin,i)=>[val(child(pin,"number")),add(positions[i])])))}let labels=d.labels.map(l=>add(l));d.junctions.forEach(add);let pointIndex=makeBoundsIndex(points.map(
+(point,index)=>({...edgeBounds([point,point]),index}))),wireIndex=makeBoundsIndex(d.wires.map((wire,index)=>({...edgeBounds([wire.a,wire.b]),index}))),work=0,spend=()=>{
+if(++work>2e6)throw new Error("Simulation netlist exceeds its connectivity work limit.")};points.forEach((p,i)=>{let bounds=edgeBounds([p,p]),nearbyPoints=[];queryBoundsIndex(
+pointIndex,bounds,1e-4,({index})=>{index<i&&samePoint(p,points[index])&&nearbyPoints.push(index)},spend);for(let index of nearbyPoints.sort((a,b)=>a-b))join(i,index);
+let nearbyWires=[];queryBoundsIndex(wireIndex,bounds,1e-4,({index})=>{onWire(p,d.wires[index])&&nearbyWires.push(index)},spend);for(let index of nearbyWires.sort(
+(a,b)=>a-b))join(i,wires[index])});let names=new Map;d.labels.forEach((l,i)=>{let labelName2=groundNames.includes(l.text)?"GND":l.text,previous=names.get(labelName2);
+previous!==void 0&&join(labels[i],previous),names.set(labelName2,labels[i])});let grounds=[];for(let p of d.parts){let lib=d.libraries[p.libId];if(!child(lib,"p\
+ower")&&!p.libId.startsWith("power:")&&p.libId!=="Simulation_SPICE:0")continue;let pin=pins.get(p.id);if(pin?.size!==1||p.value==="PWR_FLAG")continue;let index=[
+...pin.values()][0],powerName=groundNames.includes(p.value)?"GND":p.value,previous=names.get(powerName);previous!==void 0&&join(index,previous),names.set(powerName,
+index),(p.value==="GND"||p.value==="0"||p.libId==="power:GND"||p.libId==="Simulation_SPICE:0"||groundNames.includes(p.value))&&grounds.push(index)}if(!grounds.length)
+throw new Error("Add a power:GND symbol before simulating.");grounds.forEach(n=>join(n,grounds[0]));let nodeNames=new Map([[root(grounds[0]),"0"]]),name=index=>{
+let r=root(index);return nodeNames.has(r)||nodeNames.set(r,`n${nodeNames.size}`),nodeNames.get(r)};return{node:(p,pin)=>{let index=pins.get(p.id)?.get(pin);if(index===
+void 0)throw new Error(`${p.ref}: missing simulation pin ${pin}.`);return name(index)},probeNodes:()=>{let entries=[],addTarget=(index,id,pin,label)=>entries.push(
+{node:name(index),target:{kind:"voltage",id,...pin===void 0?{}:{pin}},label});d.wires.forEach((w,i)=>addTarget(wires[i],w.id)),d.labels.forEach((l,i)=>addTarget(
+labels[i],l.id,void 0,l.text)),simulationParts(d).forEach(p=>[...pins.get(p.id).entries()].forEach(([number,index],i)=>addTarget(index,p.id,i,`${p.ref}:${number}`)));
+let junctionStart=points.length-d.junctions.length;return d.junctions.forEach((j,i)=>addTarget(junctionStart+i,j.id)),entries}}}var simulationSpiceNets=d=>spiceNets(
+d,isEmcFlyback(d)?["PGND"]:powerGrounds(powerProfile(d)??""));function buildSpiceDeck(d,input){if(!input||typeof input!="object"||Array.isArray(input))throw new Error(
+"Invalid transient settings.");let c=input,fields2=["inputId","pwmId","outputId","switchId","currentId","voltage","frequency","duty","stop","step"];if(Object.keys(
+c).length!==fields2.length||Object.keys(c).some(k=>!fields2.includes(k)))throw new Error("Unknown or missing transient settings.");for(let p of simulationParts(
+d))assertSimulationModelConfiguration(p);if(isEmcFlyback(d))return buildEmcFlybackSpice(d,c);let power=powerProfile(d);if(power)return buildPowerSpice(d,c,power);
+if(exampleSimulationProfile(d))return buildExampleSpice(d,c);if(isFollower(d))return buildFollower(d,c);for(let[key,lo,hi]of[["voltage",.01,1e3],["duty",1,99]])
+if(typeof c[key]!="number"||!Number.isFinite(c[key])||c[key]<lo||c[key]>hi)throw new Error(`${key} must be between ${lo} and ${hi}.`);if(typeof c.frequency!="nu\
+mber"||!Number.isFinite(c.frequency)||c.frequency<=0)throw new Error("Frequency must be a positive finite number.");let period=1/c.frequency,edge=period/1e3,pulseWidth=period*
+c.duty/100-edge;if(!Number.isFinite(period)||!Number.isFinite(pulseWidth)||!(pulseWidth>0)||!(edge>0))throw new Error("Frequency must produce a positive finite \
+PWM period, pulse and edge.");if(validateTransientTiming(c),spiceHasNoConnects(d))throw new Error("Simulation does not support no-connect markers. Remove unused\
+ components and their markers from the simulation circuit.");let unsupported=simulationSupportError(d);if(unsupported)throw new Error(unsupported);let external=new Map;
+for(let p of simulationParts(d)){let pinSignature=lib=>spicePinSignature(unitPins(lib,p.unit||1));if(!(p.libId===passiveConnectorSymbol&&activePassiveModel(partFields(
+p))&&canSelectPassiveSimulationModel(p,{libraries:{[p.libId]:spiceLibrary(d,p)}}))&&((p.unit||1)!==1||pinSignature(spiceLibrary(d,p))!==pinSignature(libraries[p.
+libId])))throw new Error(`${p.ref}: modified pin definitions are not supported by this simulation model.`);let reviewed=reviewedComponent(p,spiceLibrary(d,p));if(reviewed){
+external.set(p.id,reviewed);continue}if([...Object.keys(effectiveSimulationModelFields(p,partFields(p),{})).filter(key=>partFields(p)["OpenPE.ModelSource"]!=="b\
+asic"||key!=="Sim.Params"),...children(spiceLibrary(d,p),"property").map(property=>val(property))].some(k=>/^spice|^sim[._]/i.test(k)))throw new Error(`${p.ref}\
+: custom SPICE fields are not supported; remove them before using the ideal switching model.`)}let get=(id,libId,label)=>{let p=simulationParts(d).find(p2=>p2.id===
+id&&p2.libId===libId);if(!p)throw new Error(`Choose a ${label}.`);return p},source2=get(c.inputId,SPICE_PORT,"DC input terminal"),pwm=get(c.pwmId,SPICE_PORT,"PW\
+M terminal"),output=get(c.outputId,SPICE_PORT,"voltage probe terminal"),sw=get(c.switchId,SPICE_SWITCH,"switch"),inductor=get(c.currentId,"Device:L","current pr\
+obe inductor");if((activePassiveModel(partFields(inductor))??"L")!=="L")throw new Error("The Buck current probe requires an inductor model.");if(simulationParts(
+d).filter(p=>p.libId===SPICE_SWITCH).length!==1)throw new Error("This model supports exactly one PWM-controlled switch.");let{node,probeNodes}=spiceNets(d),vin=node(
+source2,"1"),gate=node(sw,"1"),drain=node(sw,"2"),switching=node(sw,"3"),out=node(output,"1");if(new Set(["0",vin,gate,switching,out]).size!==5||drain!==vin||node(
+pwm,"1")!==gate)throw new Error("For a high-side Buck, connect input to switch pin 2 (drain), PWM to pin 1 (gate), and keep output, ground and pin 3 (source) on\
+ separate nets.");let modelIds=[...new Set([...external.values()].map(({id})=>id))],lines=[external.size?"OpenPE high-side Buck transient":"OpenPE ideal switchi\
+ng transient",".options reltol=0.001 abstol=1e-9",...modelIds.map((_,i)=>`.include example-model-${i}.lib`)],initialConditions=[],adjacency=new Map,connect=(a,b)=>{
+for(let[x,y]of[[a,b],[b,a]])adjacency.has(x)||adjacency.set(x,new Set),adjacency.get(x).add(y)},identifiers=new Map,currentTraces=[];d.parts.forEach((p,i)=>{if(!participatesInSimulation(
+p))return;let selectedModel=activePassiveModel(partFields(p)),kind=selectedModel??(p.libId==="Device:R"?"R":p.libId==="Device:C"?"C":p.libId==="Device:L"?"L":null);
+if(kind||p.libId==="Device:D_Schottky"){let a=node(p,"1"),b=node(p,"2");if(a===b)throw new Error(`${p.ref}: both pins are on the same net.`);if([a,b].includes(gate))
+throw new Error(`${p.ref}: the ideal gate drive must connect only to the switch gate and PWM terminal.`);connect(a,b);let reviewed=external.get(p.id);if(reviewed){
+let sense=`VSENSE${i+1}`,internal=`terminal${i+1}`,[positive2,negative]=reviewed.pins.map(pin=>node(p,pin)),prefix=reviewed.device==="SUBCKT"?"X":"D";lines.push(
+`${sense} ${positive2} ${internal} 0`,`${prefix}${i+1} ${internal} ${negative} ${reviewed.name}`),identifiers.set(p.id,sense),currentTraces.push({label:`I(${p.ref}\
+) \xB7 pin ${reviewed.pins.join(" \u2192 ")}`,unit:"A",vector:`i(${sense.toLowerCase()})`,targets:[{kind:"current",id:p.id}]});return}let name=`${kind||"D"}${i+
+1}`;identifiers.set(p.id,name);let positive=kind?a:b,initial=kind==="C"||kind==="L"?primitiveInitialCondition(kind,effectiveSimulationModelFields(p,partFields(p)),
+p.ref):void 0;initial!==void 0&&(kind==="C"||kind==="L")&&initialConditions.push({kind,positive,negative:b,value:initial}),lines.push(kind?`${name} ${positive} ${b}\
+ ${passiveValue(selectedModel||partFields(p)["OpenPE.ModelSource"]==="basic"?displayPartValue(p):p.value,kind)}${initial===void 0?"":` IC=${initial}`}`:`${name}\
+ ${positive} ${a} OPENPE_DIODE`),currentTraces.push({label:`I(${p.ref}) \xB7 pin ${kind?"1 \u2192 2":"2 \u2192 1"}`,unit:"A",vector:kind==="L"?`i(${name.toLowerCase()}\
+)`:`@${name.toLowerCase()}[${kind?"i":"id"}]`,targets:[{kind:"current",id:p.id}],...(kind==="R"||!kind)&&{dissipation:{positivePin:kind?"1":"2",negativePin:kind?
+"2":"1",positiveNode:positive,negativeNode:kind?b:a,method:kind?"resistor":"diode"}}})}}),connect(vin,"0"),connect(gate,switching),connect(drain,switching);let seen=new Set(
+["0"]),queue=["0"];for(let i=0;i<queue.length;i++)for(let n of adjacency.get(queue[i])||[])seen.has(n)||(seen.add(n),queue.push(n));for(let p of simulationParts(
+d))for(let pin of unitPins(spiceLibrary(d,p)))if(!seen.has(node(p,val(child(pin,"number")))))throw new Error(`${p.ref}: disconnected circuit island. Connect it \
+or remove it before simulating.`);let transistor=external.get(sw.id),drive=transistor?.source==="vishay"?4.5:10,genericDiodes=simulationParts(d).some(p=>p.libId===
+"Device:D_Schottky"&&!external.has(p.id));lines.push(`VINPUT ${vin} 0 DC ${c.voltage}`,`VPWM ${gate} ${switching} PULSE(0 ${drive} ${period/10} ${edge} ${edge} ${pulseWidth}\
+ ${period})`,`VSENSESW ${drain} sensesw 0`,...transistor?[`XMAIN sensesw ${gate} ${switching} ${transistor.name}`]:[`SMAIN sensesw ${switching} ${gate} ${switching}\
+ OPENPE_SWITCH`,".model OPENPE_SWITCH SW(Ron=0.02 Roff=1e9 Vt=5 Vh=0)"],...genericDiodes?[".model OPENPE_DIODE D(Is=1e-6 N=1.05 Rs=0.02 Cjo=0 Tt=0)"]:[]);let traces=[
+{label:`V(${output.ref})`,unit:"V",vector:`v(${out})`},{label:`V(${sw.ref}:S)`,unit:"V",vector:`v(${switching})`},{label:`I(${inductor.ref}) \xB7 pin 1 \u2192 2`,
+unit:"A",vector:`i(${identifiers.get(inductor.id).toLowerCase()})`,targets:[{kind:"current",id:inductor.id}]}];for(let entry of probeNodes()){if(entry.node==="0"||
+!seen.has(entry.node))continue;let vector=`v(${entry.node})`,trace=traces.find(t=>t.vector===vector);trace||(trace={label:`V(${entry.label||entry.node})`,unit:"\
+V",vector,targets:[]},traces.push(trace)),d.labels.some(l=>l.id===entry.target.id)&&(trace.label=`V(${entry.label})`),(trace.targets||=[]).push(entry.target)}currentTraces.
+push({label:`I(${source2.ref}) \xB7 into DC source`,unit:"A",vector:"i(vinput)",targets:[{kind:"current",id:source2.id}]}),currentTraces.push({label:`I(${sw.ref}\
+) \xB7 pin 2 \u2192 3`,unit:"A",vector:"i(vsensesw)",targets:[{kind:"current",id:sw.id}],...!transistor&&{dissipation:{positivePin:"2",negativePin:"3",positiveNode:drain,
+negativeNode:switching,method:"switch"}}},{label:`I(${pwm.ref}) \xB7 into PWM source`,unit:"A",vector:"i(vpwm)",targets:[{kind:"current",id:pwm.id}]});for(let trace of currentTraces)
+traces.some(t=>t.vector===trace.vector)||traces.push(trace);let vectors=traces.map(t=>t.vector).join(" "),sampleStep=Math.min(c.step,c.stop),initialization=spiceInitialConditions(
 initialConditions);return lines.push(...initialization.lines,`.save ${vectors}`,".control","set wr_singlescale","set wr_vecnames","set numdgt=15",`tran ${sampleStep}\
  ${c.stop} 0 ${c.step}${initialization.uic?" uic":""}`,`wrdata waveforms.txt ${vectors}`,"quit",".endc",".end",""),{netlist:lines.join(`
-`),traces,stop:c.stop,assumptions:[`${sw.ref}: ideal voltage-controlled switch, Ron 20 m\u03A9 / Roff 1 G\u03A9; no MOSFET body diode or switching losses.`,"Dio\
-des: generic model, Is 1 \xB5A, N 1.05, Rs 20 m\u03A9; no charge storage or junction capacitance.","R, L and C use schematic values; ratings after / are ignored\
-. No ESR, winding resistance, saturation or thermal model.","PWM is a 0\u201310 V source referenced to the switch source. DC operating point precedes the transient; \
-this is open-loop operation."]}}export{SPICE_PORT,SPICE_SWITCH,buildSpiceDeck,defaultTransient,simulationSpiceNets,simulationSupportError,spiceCircuitForPages,spiceHasNoConnects,spiceLibrary,spiceNets,
+`),traces,stop:c.stop,...modelIds.length&&{modelIds,compatibility:"ps"},assumptions:[...simulationParts(d).flatMap(p=>{let model=external.get(p.id);return model?
+[`${p.ref} uses ${model.name} from ${model.file}. The file fixes the component parameters.`]:[]}),...transistor?[]:[`${sw.ref}: ideal voltage-controlled switch,\
+ Ron 20 m\u03A9 / Roff 1 G\u03A9; no MOSFET body diode or switching losses.`],...genericDiodes?["Diodes without a library use Is 1 \xB5A, N 1.05, Rs 20 m\u03A9 and no c\
+harge storage or junction capacitance."]:[],"Passives without a library use schematic values. Ratings after / are ignored. No ESR, winding resistance, saturatio\
+n or thermal model is added.",`PWM is a 0\u2013${drive} V source referenced to the switch source. DC operating point precedes the transient. Operation is open-l\
+oop.`]}}export{SPICE_PORT,SPICE_SWITCH,buildSpiceDeck,defaultTransient,simulationSpiceNets,simulationSupportError,spiceCircuitForPages,spiceHasNoConnects,spiceLibrary,spiceNets,
 spiceNoConnectPins,spicePinSignature,validatedSimulationResult};

@@ -27,13 +27,25 @@ a1c9a739da8816fc49fcaf5d942d80b3fc04b5e7b1721c12df6f897a",file:"models/OpenPE_BM
 92705d1d9c8551397fecf93ea03f463b9",file:"models/OpenPE_LLC.lib"},"synchronous-buck":{id:"openpe-buck",sha256:"ce51e77cd3f8aebbbcc52e8fd4535050f08c40abfcc0dbb665\
 a8bf35d9a0f5f0",file:"models/OpenPE_BUCK.lib"},"active-clamp-forward":{id:"openpe-acf",sha256:"5e3d145f7e627546e3c36d86fb46f045e627446b05a3bbe46967976527a76f88",
 file:"models/OpenPE_ACF.lib"},"synchronous-sepic":{id:"openpe-sepic",sha256:"f9d502a3002c39ac41b43ead10dbbff509cf0ea41185ba3de576ad7890e565a8",file:"models/Open\
-PE_SEPIC.lib"}}};var simulationModelDefinitions=[...[lm2596SourceModel].map(model=>({id:model.id,sha256:model.modelSha256,file:`models/${model.id.toUpperCase()}.lib`})),...referenceModels.
+PE_SEPIC.lib"}}};var reviewed_libraries_default=[{id:"infineon-bsc040n08ns5-l0",source:"infineon",file:"models/OptiMOS5_80V_Spice.lib",sha256:"fc2b9524e8b0186c93dd94df576aa5052b\
+d531043a69556caaf5e5d5f213f5c4",name:"BSC040N08NS5_L0",device:"SUBCKT",symbol:"Transistor_FET:Q_NMOS_GDS",terminals:["drain","gate","source"],pins:["2","1","3"]},
+{id:"wurth-pd-1030-7447713015-1u5",source:"wurth",file:"models/PSpice_WE-PD.lib",sha256:"35832ef4e75bef972229b7e84e2ec37713f907b938fc540e8ccd25e2df69da10",name:"\
+PD_1030_7447713015_1u5",device:"SUBCKT",symbol:"Device:L",terminals:["1","2"],pins:["1","2"]},{id:"st-stps5l60",source:"st",file:"models/ST_POWER_SCHOTTKY_V10.l\
+ib",sha256:"633fb9263215d27c308e42fa32be0577889347a388021460cf87ddfe9e4e7bad",name:"STPS5L60",device:"D",symbol:"Device:D_Schottky",terminals:["A","K"],pins:["2",
+"1"]},{id:"vishay-si2302cds",source:"vishay",file:"models/si2302cd.lib",sha256:"e0061a262fa362f425d354e070181ffe492555cccdbf77cda96e06befe5fef99",name:"Si2302CD\
+S",device:"SUBCKT",symbol:"Transistor_FET:Q_NMOS_GDS",terminals:["D","G","S"],pins:["2","1","3"]},{id:"onsemi-2n7000",source:"onsemi",file:"models/2n7000.rev0.l\
+ib",sha256:"98ebde1b348c2c9812a26586c712ff0db99249fac3586f7bafd6abc86cf5921b",name:"2n7000",device:"SUBCKT",symbol:"Transistor_FET:Q_NMOS_GDS",terminals:["1","2",
+"3"],pins:["2","1","3"]},{id:"coilcraft-xal4030-332-imp",source:"coilcraft",file:"models/Coilcraft.lib",sha256:"e927c8b7db2b345e0f3da4d6097b769c1495be17f0cc49db\
+ad3a5c65a383b482",name:"XAL4030-332_imp",device:"SUBCKT",symbol:"Device:L",terminals:["port1","port2"],pins:["1","2"]},{id:"nexperia-1n4148",source:"nexperia",file:"\
+models/1N4148.lib",sha256:"e5eb29475758240227aaa7a171d86595340405bc0a703e54eb7a7e5927175986",name:"1N4148",device:"SUBCKT",symbol:"Device:D_Schottky",terminals:[
+"1","2"],pins:["2","1"]},{id:"microchip-mcp6001",source:"microchip",file:"models/MCP6001.lib",sha256:"c510804933f8b3224f7c0b2064c98f7728ec81d3ce2052046a9b754dd8\
+d482bf",name:"MCP6001",device:"SUBCKT",symbol:"Amplifier_Operational:MCP6001-OT",terminals:["1","2","3","4","5"],pins:["3","4","5","2","1"]}];var simulationModelDefinitions=[...[lm2596SourceModel].map(model=>({id:model.id,sha256:model.modelSha256,file:`models/${model.id.toUpperCase()}.lib`})),...referenceModels.
 map(model=>({id:model.id,sha256:model.modelSha256,file:`models/${model.id.replace(/^reference-/,"").toUpperCase()}.lib`})),...Object.values(power_models_lock_default.
-projects)],definitionsByFile=new Map,caseInsensitiveFiles=new Set;for(let definition of simulationModelDefinitions){if(!/^models\/[A-Za-z0-9][A-Za-z0-9_.-]*\.lib$/.
-test(definition.file)||caseInsensitiveFiles.has(definition.file.toLowerCase()))throw new Error("Simulation component filenames must be safe and unique.");caseInsensitiveFiles.
-add(definition.file.toLowerCase()),definitionsByFile.set(definition.file,{...definition})}function simulationModelReferenceForFile(file){let definition=definitionsByFile.
-get(file);return definition&&{...definition}}function validateSimulationModels(models){if(models===void 0)return;if(!Array.isArray(models)||models.length>32)throw new Error(
-"A project supports up to 32 simulation model references.");let ids=new Set;for(let model of models){if(!model||typeof model!="object"||Object.keys(model).sort().
-join(",")!=="file,id,sha256")throw new Error("Invalid simulation model reference. Use a separate verified model file.");let definition=simulationModelReferenceForFile(
+projects),...reviewed_libraries_default.map(({id,sha256,file})=>({id,sha256,file}))],definitionsByFile=new Map,caseInsensitiveFiles=new Set;for(let definition of simulationModelDefinitions){
+if(!/^models\/[A-Za-z0-9][A-Za-z0-9_.-]*\.lib$/.test(definition.file)||caseInsensitiveFiles.has(definition.file.toLowerCase()))throw new Error("Simulation compo\
+nent filenames must be safe and unique.");caseInsensitiveFiles.add(definition.file.toLowerCase()),definitionsByFile.set(definition.file,{...definition})}function simulationModelReferenceForFile(file){
+let definition=definitionsByFile.get(file);return definition&&{...definition}}function validateSimulationModels(models){if(models===void 0)return;if(!Array.isArray(
+models)||models.length>32)throw new Error("A project supports up to 32 simulation model references.");let ids=new Set;for(let model of models){if(!model||typeof model!=
+"object"||Object.keys(model).sort().join(",")!=="file,id,sha256")throw new Error("Invalid simulation model reference. Use a separate verified model file.");let definition=simulationModelReferenceForFile(
 model.file);if(!definition||model.id!==definition.id||ids.has(model.id)||model.sha256!==definition.sha256||model.file!==definition.file)throw new Error(`Unsuppo\
 rted, duplicate or invalid simulation model reference ${model.id}.`);ids.add(model.id)}}export{simulationModelDefinitions,simulationModelReferenceForFile,validateSimulationModels};

@@ -16,16 +16,16 @@ import {
   utimes,
   writeFile,
 } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { withDevPreparationCache } from '../scripts/dev-preparation-cache.mjs';
 
 async function fixture(t: TestContext, { outputExists = true } = {}) {
-  const parent = path.resolve('test-results');
-  await mkdir(parent, { recursive: true });
-  const root = await mkdtemp(path.join(parent, 'dev-preparation-cache-test-'));
+  const parent = path.resolve(tmpdir());
+  const root = await mkdtemp(path.join(parent, 'openpe-dev-preparation-cache-test-'));
   t.after(async () => {
     assert.equal(path.dirname(path.resolve(root)), parent);
-    assert.ok(path.basename(root).startsWith('dev-preparation-cache-test-'));
+    assert.ok(path.basename(root).startsWith('openpe-dev-preparation-cache-test-'));
     assert.ok(!(await lstat(root)).isSymbolicLink());
     await rm(root, { recursive: true, force: true });
   });

@@ -35,7 +35,7 @@ derive from the active accent and surface in both themes.
 | Error marker, text | `--error`, `--error-ink` | `#F04142`, `#B52A2A` | `#F04142`, `#FF9696` |
 
 Use the active profile's exact Accent color for tabs, enabled switches and
-selection checks, progress indicators including Schematic Agent actions,
+selection checks, progress indicators outside the Signal E waveform,
 completion icons, pins, the Draw component and Edit project action, the Review
 shield, Home headline emphasis and the Send fill. Mode previews use the saved
 palette for the mode they depict. Pair active and successful states with
@@ -97,6 +97,8 @@ Controls, cards, menus, dialogs, editor surfaces and composers share the 10 px `
 Visible scrollbars use the shared styling in `app/globals.css`. Vertical bars are 5 px wide and horizontal bars are 5 px high. The transparent track shows the underlying surface. The thumb has a 4 px radius and uses the active theme's `--tint` at rest and `--border-strong` on hover. Drawing toolbars use this style and show the bar only when their controls overflow horizontally.
 
 ### Dropdowns and menu sizing
+
+In standard fields, center leading icons, trailing chevrons and browse actions 15 px from their respective outer edges. Use the shared `--field-icon-width` inside the border. Reserve space only on occupied sides and center the value or placeholder in the remaining text area. A color field reserves both sides so the HEX value stays centered. Keep icon-only actions centered on the whole button and size text units [by their labels](#quantities-and-units).
 
 Match a field dropdown to its originating field when that width fits the options without excessive blank space. Otherwise size the popup independently, wider or narrower, to fit the longest option label plus the normal insets and any needed indicators or scrollbar. Center the selected value and placeholder in the trigger’s text area, with separate space for any icons. Keep the trigger and popup anchor stable. Field-matched popups follow field resizing; very narrow menus use smaller horizontal insets and mark selection with the row fill. Within the menu and viewport bounds, show complete single-line labels. Truncate only when those bounds prevent a full fit, and expose the full label on hover. Descriptions may wrap.
 
@@ -165,8 +167,8 @@ clear space. Use 16 px as the minimum and about 30 px in headers.
 
 The header, Home, Plugins, About and loading indicators share the Logo component.
 The E uses `--text-strong` in light mode and the master charcoal (`#292929`) in
-dark mode. Its outline and waveform use the exact Accent color
-(`--profile-accent`). The component uses the generated
+dark mode. The outline and middle waveform retain their respective master
+greens in every theme, including during loading. The component uses the generated
 `openpe-loading-body.svg`, `openpe-mark-mono.svg` and `openpe-signal.svg` as
 CSS masks. Forced colours use the system text and highlight colours.
 Website Team map dots use the shared signal green.
@@ -183,9 +185,22 @@ Keep the desktop caption and left navigation visible. Center startup and recover
 
 An explicit editor-mode switch shows Source validation or the editor being prepared with the project name below, keeping the mode controls and the rest of the shell visible. The current editor stays mounted and protected until the switch resolves. When opening Assembly, keep one continuous editor loader through module loading and board preparation. Dismiss it when the current scene is ready or fails. Later board rebuilds and standalone previews show loading inside the drawing stage.
 
-When a view stays usable during background work, show the 16–20 px Signal E scan beside its status in the existing footer, panel or list. Show verified counts or percentages as text on the same row when a total is known. Buttons and toolbar controls retain their action icons and busy states. Keep action, error and retry feedback in the affected view.
+When a view stays usable during background work, show the 16–20 px Signal E beside its status in the existing footer, panel or list. Buttons and toolbar controls retain their action icons and busy states. Keep action, error and retry feedback in the affected view.
 
 In the component PDF viewer, the circuit texture fills the pending preview
 surface behind the shared loading indicator while a page is loading.
 
-The E body and outline stay still. A narrow, bright scan head draws the middle waveform from left to right over a trace mixed from 36% Accent color and the theme surface. The drawn portion stays solid in the Accent color with a sharp edge. Each 1.4-second cycle briefly holds the completed trace, then snaps back to the left for the next sweep. Reduced motion shows the static themed mark with the complete waveform. Keep an accessible status for the pending operation. Preserve actionable failures and retries, and actual component-import and render progress after a scene becomes usable. Loading presentation adds no artificial wait or document change.
+The E body and outline stay still. The middle waveform is the only progress
+indicator. Fill it from left to right in signal green over a trace mixed
+from 36% signal green and the theme surface. For a known total, the sharp edge
+tracks actual completed bytes or items within the current stage, including
+with reduced motion. Give the mark an accessible progressbar role, label and
+counts. Keep useful item counts in the detail. Omit visible percentages and
+separate bars.
+
+When a stage has no reliable total, a narrow, bright scan head draws the
+waveform in a 1.4-second loop, holds briefly and resets to the left. Reduced
+motion shows the full static trace. Clear measurements between stages and
+keep an accessible status for the pending operation. Preserve actionable
+failures, retries and actual component-import and render progress after a
+scene becomes usable. Loading adds no artificial wait or document change.

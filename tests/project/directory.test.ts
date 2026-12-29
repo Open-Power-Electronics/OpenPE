@@ -112,6 +112,23 @@ test('ordinary SCAD and text files save exact bytes while retaining other observ
   assert.ok((await readdir(root)).every((name) => !name.startsWith('.openpe-source-')));
 });
 
+test('a local PDF reports only bounded read positions before returning its exact bytes', async (t) => {
+  const { id, write, reader } = await fixture(t);
+  const bytes = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(1024 * 1024, 32)]);
+  await write('large.pdf', bytes);
+  const listing = await reader.list(id);
+  const pdf = listing.entries.find((entry: any) => entry.name === 'large.pdf');
+  const updates: unknown[] = [];
+  const result = await reader.pdf(id, pdf.id, (value: unknown) => updates.push(value));
+  assert.deepEqual(Buffer.from(result.base64, 'base64'), bytes);
+  assert.deepEqual(updates, [
+    { completed: 0, total: bytes.length },
+    { completed: 512 * 1024, total: bytes.length },
+    { completed: 1024 * 1024, total: bytes.length },
+    undefined,
+  ]);
+});
+
 test('PDF observations deliver complete bounded local bytes without exposing paths or enabling edits', async (t) => {
   const { root, grants, id, write, reader } = await fixture(t);
   const pdfBytes = Buffer.from(

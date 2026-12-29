@@ -34,7 +34,8 @@ The endpoints exist only in development; packaged static builds retain Electron 
 
 Authenticated `POST /api/browser-preview/price` uses the [shared price request and result](http.md#libraries-datasheets-and-cad).
 Authenticated `POST /api/browser-preview/datasheet` uses the
-[shared datasheet request and result](http.md#catalog-pdf-viewer-requests).
+[shared datasheet request and result](http.md#catalog-pdf-viewer-requests)
+and supports [measured transfers](http.md#library-preview-progress).
 
 ## Plugin proxy
 

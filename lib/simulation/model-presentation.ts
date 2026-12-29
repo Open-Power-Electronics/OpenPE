@@ -142,7 +142,8 @@ export function simulationComponentPresentation(part: Part, circuit?: Circuit) {
         !['R', 'C', 'L', 'V', 'unsupported', 'excluded', 'T'].includes(definition.kind)
       )
         model = `OPENPE_DEFAULT_${fields['Sim.Device'] || definition.kind}`;
-      else if (!profile && part.libId === 'Device:D_Schottky') model = 'OPENPE_DIODE';
+      else if (!profile && part.libId === 'Device:D_Schottky') model = 'Diode';
+      else if (!profile && part.libId === 'Transistor_FET:Q_NMOS_GDS') model = 'Switch';
       const explicit = circuit.parts.some((p) => {
         const kind = storagePrimitive(p);
         return (

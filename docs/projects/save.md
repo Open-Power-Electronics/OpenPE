@@ -131,7 +131,7 @@ Undo restores the display name and project content. It does not reverse a
 completed disk operation. Use the same option to change filenames back.
 
 Portable `.lib`, footprint and STEP sidecars travel beside native files.
-Simulation model filenames must match the current pinned component registry.
+Simulation libraries use [verified filenames or managed content hashes](../plugins/spice-simulation.md#project-files-and-model-identity).
 Native STEP references retain their KiCad paths. Save leaves unrelated files in
 place. See [original project directories and portable assets](../examples/MAINTENANCE.md#original-project-directories-and-portable-assets)
 and [version history](version-history.md) for example opening and snapshots.

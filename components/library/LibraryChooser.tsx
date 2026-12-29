@@ -1,7 +1,6 @@
 'use client';
 import {
-  lazy,
-  Suspense,
+  memo,
   useCallback,
   useEffect,
   useId,
@@ -55,11 +54,9 @@ import {
   compareSymbolAssets,
   isLibraryCatalogPage,
   isLibrarySearchEntry,
-  isLibrarySearchProgress,
   readLibrarySearch,
   symbolAssetValue,
   type LibrarySearchPage,
-  type LibrarySearchProgress,
   type SymbolSortDirection,
 } from '@/lib/library/search';
 import { child, children, val, type SExpr } from '@/lib/kicad/sexpr';
@@ -85,7 +82,9 @@ import SymbolPreview from './SymbolPreview';
 import FootprintPreview, { canPreviewFootprint } from './FootprintPreview';
 import LoadingSignal from '../LoadingSignal';
 import WorkspaceLoading from '../WorkspaceLoading';
-const ModelPreview = lazy(() => import('../assembly/ModelPreview'));
+import { isLoadingProgress, type LoadingProgress } from '@/lib/loading-progress';
+import ModelPreview from '../assembly/ModelPreview';
+
 export type FootprintDetail = Omit<LibraryEntry, 'footprint'> & {
   footprint: SExpr;
   pads: string[];
@@ -266,6 +265,74 @@ function assetDescription(entry: ResultRow, label: string, status: AssetStatus) 
     .filter(Boolean)
     .join(' · ');
 }
+
+// A streamed status update changes one entry at a time. Reuse unchanged
+// buttons, including their accessible descriptions, icons and price timestamps.
+const LibraryResultButton = memo(function LibraryResultButton({
+  entry,
+  index,
+  columns,
+  project,
+  onSelect,
+  onChoose,
+}: {
+  entry: ResultRow;
+  index: number;
+  columns?: typeof onlineAssetColumns | typeof kiCadAssetColumns;
+  project: boolean;
+  onSelect: (id: string) => void;
+  onChoose?: () => void;
+}) {
+  const selected = !!onChoose;
+  const assets = columns?.map(([column, label]) => {
+    const status = displayedAssetStatus(entry, column);
+    return { column, status, description: assetDescription(entry, label, status) };
+  });
+  const packageLabel = assets ? symbolPackage(entry) : '';
+  const select = () => {
+    if (!selected) onSelect(entry.id);
+  };
+  return (
+    <button
+      data-index={index}
+      className={selected ? 'selected' : ''}
+      aria-label={
+        assets
+          ? [entry.name, packageLabel, ...assets.map(({ description }) => description)]
+              .filter(Boolean)
+              .join(', ')
+          : undefined
+      }
+      aria-description={project ? entry.library : entry.id}
+      tabIndex={selected ? 0 : -1}
+      aria-pressed={selected}
+      onFocus={select}
+      onClick={select}
+      onDoubleClick={onChoose}
+    >
+      <strong title={entry.name}>{entry.name}</strong>
+      {assets ? (
+        <>
+          <span className="library-result-package" title={entry.package || entry.footprint || ''}>
+            {packageLabel || '—'}
+          </span>
+          {assets.map(({ column, status, description }) => {
+            const StatusIcon = assetIcons[status];
+            return (
+              <span key={column} className="library-result-asset" data-status={status} title={description}>
+                <StatusIcon size={status === 'checking' ? 16 : 14} aria-hidden="true" />
+              </span>
+            );
+          })}
+        </>
+      ) : (
+        <small title={project ? entry.description : entry.library}>
+          {project ? entry.description : entry.library}
+        </small>
+      )}
+    </button>
+  );
+});
 
 function compareSymbolRows(
   first: LibraryEntry,
@@ -475,17 +542,15 @@ function LibrarySymbolPreview({
           symbol: <SymbolPreview library={detail.symbol} unit={unit} interactive />,
           footprint: footprint && <FootprintPreview footprint={footprint.footprint} />,
           '3d': footprint && !modelReason && !modelUnavailable && (
-            <Suspense fallback={<WorkspaceLoading panel label="Loading 3D model" />}>
-              <ModelPreview
-                key={modelIndex}
-                id={footprint.id}
-                index={modelIndex}
-                active={!pdfActive && activeTab === '3d'}
-                onUnavailable={(message) =>
-                  setUnavailableModels((current) => ({ ...current, [modelIndex]: message }))
-                }
-              />
-            </Suspense>
+            <ModelPreview
+              key={modelIndex}
+              id={footprint.id}
+              index={modelIndex}
+              active={!pdfActive && activeTab === '3d'}
+              onUnavailable={(message) =>
+                setUnavailableModels((current) => ({ ...current, [modelIndex]: message }))
+              }
+            />
           ),
         }}
         fallback={
@@ -1048,7 +1113,7 @@ export default function LibraryChooser({
   const background = useRef<AbortController | null>(null);
   useEffect(() => () => background.current?.abort(), []);
   const [resultsError, setResultsError] = useState('');
-  const [batchProgress, setBatchProgress] = useState<LibrarySearchProgress | null>(null);
+  const [batchProgress, setBatchProgress] = useState<LoadingProgress | null>(null);
   const [previewRetry, setPreviewRetry] = useState(0);
   const [packagePreviewError, setPackagePreviewError] = useState('');
   const [packagePreviewRetry, setPackagePreviewRetry] = useState(0);
@@ -1091,9 +1156,11 @@ export default function LibraryChooser({
       return [entry];
     }
     if (kind !== 'symbols' || project) return entries;
-    const visible = entries.map((entry) =>
-      unavailablePdfs.has(`${kind}:${entry.id}`) ? { ...entry, hasDatasheet: false } : entry,
-    );
+    const visible = unavailablePdfs.size
+      ? entries.map((entry) =>
+          unavailablePdfs.has(`${kind}:${entry.id}`) ? { ...entry, hasDatasheet: false } : entry,
+        )
+      : entries;
     return activeSort
       ? visible.toSorted((first, second) => compareSymbolRows(first, second, activeSort))
       : visible;
@@ -1176,7 +1243,12 @@ export default function LibraryChooser({
   const chooseLabel =
     actionLabel ?? (requireModel ? 'Update' : kind === 'symbols' ? 'Place' : 'Assign');
   const loadingPreview = !project && !!selected && !detail && !error;
-  const retryDisabled = confirming || resultsLoading || retryingCategories || loadingPreview;
+  const placement = chooseLabel === 'Place';
+  const refreshDisabled = confirming || (resultsError
+    ? resultsLoading
+    : error || packagePreviewError
+      ? loadingPreview
+      : retryingCategories || (!failedCategories && (resultsLoading || loadingPreview)));
   function blockComposingActivation(event: KeyboardEvent<HTMLElement>) {
     guardButtonActivation(event, composing.current);
   }
@@ -1234,8 +1306,7 @@ export default function LibraryChooser({
     setConfirmationError('');
     chosen.current = false;
   }
-  function selectEntry(id: string) {
-    if (id === selected) return;
+  const selectEntry = useCallback((id: string) => {
     setError('');
     setPackagePreviewError('');
     setFootprintUnavailable(false);
@@ -1246,18 +1317,21 @@ export default function LibraryChooser({
     setSelected(id);
     setConfirmationError('');
     chosen.current = false;
-  }
-  function submitSearch(next: SearchFilters = filters, keyword = query) {
-    if (composing.current) return;
+  }, []);
+  function restartSearch() {
     invalidate();
-    setFilters(next);
-    setQuery(keyword);
-    setSubmittedQuery(keyword);
     setOffset(0);
     setRetry((value) => value + 1);
   }
-  function retryLibraryRequest() {
-    if (composing.current || retryDisabled) return;
+  function submitSearch(next: SearchFilters = filters, keyword = query) {
+    if (composing.current) return;
+    setFilters(next);
+    setQuery(keyword);
+    setSubmittedQuery(keyword);
+    restartSearch();
+  }
+  function refreshLibrary() {
+    if (composing.current || refreshDisabled) return;
     if (resultsError) {
       setResultsError('');
       setBusy(true);
@@ -1275,7 +1349,9 @@ export default function LibraryChooser({
     }
     if (failedCategories) {
       setCategoryReload({ source: provider, serial: ++categoryReloadSerial.current });
+      return;
     }
+    restartSearch();
   }
   function changeLibrary(nextLibrary: string, nextCategory: string) {
     if (composing.current || (nextLibrary === library && nextCategory === category)) return;
@@ -1443,7 +1519,7 @@ export default function LibraryChooser({
             });
           },
         });
-      } else if (isLibrarySearchProgress(value)) setBatchProgress(value);
+      } else if (isLoadingProgress(value)) setBatchProgress(value);
       else if (kind === 'symbols' && isLibrarySearchEntry(value, library)) {
         const { entry } = value;
         if (accepted.has(entry.id) || excluded(entry) || !matchesSymbolRequirements(entry, input)) return;
@@ -1658,7 +1734,9 @@ export default function LibraryChooser({
     (!footprintUnavailable && error) ||
     packagePreviewError ||
     (!requireModel && invalid) ||
-    (failedCategories && categoryStatus.error);
+    (failedCategories && (
+      <>Categories · <span>{categoryStatus.error}</span></>
+    ));
   const retryLabel = resultsError
     ? 'Retry loading results'
     : (error && selected && !footprintUnavailable) || packagePreviewError
@@ -1666,6 +1744,17 @@ export default function LibraryChooser({
       : !invalid && failedCategories
         ? 'Retry categories'
         : '';
+  const refreshAction = (
+    <FooterAction
+      label={placement ? 'Refresh' : retryLabel}
+      title={retryLabel || undefined}
+      icon={placement ? undefined : RotateCw}
+      variant="secondary"
+      disabled={refreshDisabled}
+      onClick={refreshLibrary}
+      onKeyDown={blockComposingActivation}
+    />
+  );
   const choose = () => {
     if (ready && !chosen.current && !composing.current) {
       chosen.current = true;
@@ -1720,7 +1809,7 @@ export default function LibraryChooser({
     );
     const next = displayedEntries[nextIndex];
     if (!next) return;
-    selectEntry(next.id);
+    if (next.id !== selected) selectEntry(next.id);
     const row = results.current?.querySelector<HTMLButtonElement>(`[data-index="${nextIndex}"]`);
     row?.scrollIntoView({ block: 'nearest' });
     if (focusResult) row?.focus({ preventScroll: true });
@@ -1741,29 +1830,23 @@ export default function LibraryChooser({
             {footerError && (
               <div className="library-footer-feedback">
                 <p role="alert">{footerError}</p>
-                {retryLabel && !confirmationError && (
-                  <FooterAction
-                    label={retryLabel}
-                    icon={RotateCw}
-                    variant="secondary"
-                    disabled={retryDisabled}
-                    onClick={retryLibraryRequest}
-                    onKeyDown={blockComposingActivation}
-                  />
-                )}
+                {!placement && retryLabel && !confirmationError && refreshAction}
               </div>
             )}
-            {projectDrawings && (
-              <FooterAction label="Cancel" variant="secondary" onClick={closeChooser} onKeyDown={blockComposingActivation} />
-            )}
-            <FooterAction
-              label={chooseLabel}
-              disabled={!ready}
-              busy={confirming}
-              busyLabel="Preparing…"
-              onClick={choose}
-              onKeyDown={blockComposingActivation}
-            />
+            <div className="dialog-footer-actions">
+              {projectDrawings && (
+                <FooterAction label="Cancel" variant="secondary" onClick={closeChooser} onKeyDown={blockComposingActivation} />
+              )}
+              {placement && refreshAction}
+              <FooterAction
+                label={chooseLabel}
+                disabled={!ready}
+                busy={confirming}
+                busyLabel="Preparing…"
+                onClick={choose}
+                onKeyDown={blockComposingActivation}
+              />
+            </div>
           </>
         )
       }
@@ -1927,6 +2010,10 @@ export default function LibraryChooser({
             data-library-source={librarySource}
             aria-label="Library results"
             aria-busy={resultsLoading}
+            onKeyDown={(event) => {
+              if (event.target instanceof HTMLButtonElement && event.target.hasAttribute('data-index'))
+                navigate(event, true);
+            }}
           >
             <SymbolResultColumns results={results} composing={composing}>
               {hasEntries &&
@@ -1964,73 +2051,24 @@ export default function LibraryChooser({
                   );
                 })}
             </SymbolResultColumns>
-            {displayedEntries.map((entry, i) => {
-              const assets =
-                kind === 'symbols' && !project
-                  ? assetColumns.map(([column, label]) => {
-                      const status = displayedAssetStatus(entry, column);
-                      return { column, status, description: assetDescription(entry, label, status) };
-                    })
-                  : null;
-              const packageLabel = assets ? symbolPackage(entry) : '';
-              return (
-                <button
-                  key={entry.id}
-                  data-index={i}
-                  className={selected === entry.id ? 'selected' : ''}
-                  aria-label={
-                    assets
-                      ? [entry.name, packageLabel, ...assets.map(({ description }) => description)]
-                          .filter(Boolean)
-                          .join(', ')
-                      : undefined
-                  }
-                  aria-description={project ? entry.library : entry.id}
-                  tabIndex={selected === entry.id ? 0 : -1}
-                  aria-pressed={selected === entry.id}
-                  onKeyDown={(event) => navigate(event, true)}
-                  onFocus={() => selectEntry(entry.id)}
-                  onClick={() => selectEntry(entry.id)}
-                  onDoubleClick={() => {
-                    if (selected === entry.id) choose();
-                  }}
-                >
-                  {assets ? (
-                    <>
-                      <strong title={entry.name}>{entry.name}</strong>
-                      <span
-                        className="library-result-package"
-                        title={entry.package || entry.footprint || ''}
-                      >
-                        {packageLabel || '—'}
-                      </span>
-                      {assets.map(({ column, status, description }) => {
-                        const StatusIcon = assetIcons[status];
-                        return (
-                          <span
-                            key={column}
-                            className="library-result-asset"
-                            data-status={status}
-                            title={description}
-                          >
-                            <StatusIcon size={status === 'checking' ? 16 : 14} aria-hidden="true" />
-                          </span>
-                        );
-                      })}
-                    </>
-                  ) : (
-                    <>
-                      <strong title={entry.name}>{entry.name}</strong>
-                      <small title={project ? entry.description : entry.library}>
-                        {project ? entry.description : entry.library}
-                      </small>
-                    </>
-                  )}
-                </button>
-              );
-            })}
+            {displayedEntries.map((entry, index) => (
+              <LibraryResultButton
+                key={entry.id}
+                entry={entry}
+                index={index}
+                columns={kind === 'symbols' && !project ? assetColumns : undefined}
+                project={project}
+                onSelect={selectEntry}
+                onChoose={selected === entry.id ? choose : undefined}
+              />
+            ))}
             {!hasEntries && loadingInitial && (
-              <WorkspaceLoading panel detail={loadedBatchCount} label="Loading library" />
+              <WorkspaceLoading
+                panel
+                label="Loading library"
+                detail={loadedBatchCount}
+                progress={progress ?? undefined}
+              />
             )}
             {!resultsLoading && !loadingPreview && !hasEntries && !error && !resultsError && (
               <div className="library-empty-state">
@@ -2038,7 +2076,6 @@ export default function LibraryChooser({
                   <SearchX size={20} aria-hidden="true" />
                 </span>
                 <h3>{`No matching ${requireModel ? 'models' : kind}.`}</h3>
-                <p>{filtering ? 'Try fewer filters or another keyword.' : 'Try another keyword or category.'}</p>
               </div>
             )}
             {hasEntries && resultsLoading && (
@@ -2048,7 +2085,7 @@ export default function LibraryChooser({
                 aria-label={loadingCaption}
                 aria-description={loadedBatchCount}
               >
-                <LoadingSignal size={20} />
+                <LoadingSignal size={20} label={loadingCaption} progress={progress ?? undefined} />
                 <span className="loading-message">
                   <span className="loading-caption">{loadingCaption}</span>
                   {loadedBatchCount && <span className="loading-caption">{loadedBatchCount}</span>}
@@ -2059,12 +2096,29 @@ export default function LibraryChooser({
           <div className={`library-detail${kind === 'footprints' ? ' assignment-detail' : ''}`}>
             {detailHeading && (
               <div className="library-detail-heading">
-                <strong className="library-detail-title">
-                  {project ? `${detailHeading.name} · ${detailHeading.description}` : detailHeading.name}
-                </strong>
-                <small className="library-detail-id" title={project ? detailHeading.library : detailHeading.id}>
-                  {project ? detailHeading.library : detailHeading.id}
-                </small>
+                <div className={kind === 'symbols' && !project ? 'library-symbol-identity' : undefined}>
+                  <strong className="library-detail-title">
+                    {project ? `${detailHeading.name} · ${detailHeading.description}` : detailHeading.name}
+                  </strong>
+                  <small className="library-detail-id" title={project ? detailHeading.library : detailHeading.id}>
+                    {project ? detailHeading.library : detailHeading.id}
+                  </small>
+                </div>
+                {!project && !pdfActive && detail?.id === detailHeading.id &&
+                  'symbol' in detail && detail.units > 1 && (
+                  <Select
+                    compact
+                    triggerClassName="library-symbol-unit"
+                    popupMatchWidth="content"
+                    label="Symbol unit"
+                    value={String(unit)}
+                    options={Array.from({ length: detail.units }, (_, i) => ({
+                      value: String(i + 1),
+                      label: `Unit ${i + 1}`,
+                    }))}
+                    onChange={(v) => setUnit(Number(v))}
+                  />
+                )}
               </div>
             )}
             {project ? (
@@ -2074,32 +2128,19 @@ export default function LibraryChooser({
             ) : detail ? (
               <>
                 {'symbol' in detail ? (
-                  <>
-                    <LibrarySymbolPreview
-                      key={detail.id}
-                      detail={detail}
-                      checkedPreview={listedEntry?.footprintPreview}
-                      unit={unit}
-                      host={capabilityHost}
-                      error={packagePreviewError}
-                      onError={setPackagePreviewError}
-                      retry={packagePreviewRetry}
-                      pdfActive={pdfActive}
-                      pdfTab={pdfTab}
-                      onSelectDrawing={selectDrawing}
-                    />
-                    {!pdfActive && detail.units > 1 && (
-                      <Select
-                        label="Symbol unit"
-                        value={String(unit)}
-                        options={Array.from({ length: detail.units }, (_, i) => ({
-                          value: String(i + 1),
-                          label: `Unit ${i + 1}`,
-                        }))}
-                        onChange={(v) => setUnit(Number(v))}
-                      />
-                    )}
-                  </>
+                  <LibrarySymbolPreview
+                    key={detail.id}
+                    detail={detail}
+                    checkedPreview={listedEntry?.footprintPreview}
+                    unit={unit}
+                    host={capabilityHost}
+                    error={packagePreviewError}
+                    onError={setPackagePreviewError}
+                    retry={packagePreviewRetry}
+                    pdfActive={pdfActive}
+                    pdfTab={pdfTab}
+                    onSelectDrawing={selectDrawing}
+                  />
                 ) : (
                   <>
                     <section
@@ -2111,25 +2152,23 @@ export default function LibraryChooser({
                         selectedModelIssue ? (
                           <p role="status">{selectedModelIssue}</p>
                         ) : (
-                          <Suspense fallback={<WorkspaceLoading panel label="Loading 3D model" />}>
-                            <ModelPreview
-                              key={model}
-                              id={detail.id}
-                              index={model}
-                              load={projectLibraryId ? loadProjectModel : undefined}
-                              model={projectModel}
-                              onReady={() => setVerifiedModel({ detail, index: model })}
-                              onUnavailable={(message) =>
-                                setModelAvailability((current) => ({
-                                  detail,
-                                  unavailable: {
-                                    ...(current?.detail === detail ? current.unavailable : undefined),
-                                    [model]: message,
-                                  },
-                                }))
-                              }
-                            />
-                          </Suspense>
+                          <ModelPreview
+                            key={model}
+                            id={detail.id}
+                            index={model}
+                            load={projectLibraryId ? loadProjectModel : undefined}
+                            model={projectModel}
+                            onReady={() => setVerifiedModel({ detail, index: model })}
+                            onUnavailable={(message) =>
+                              setModelAvailability((current) => ({
+                                detail,
+                                unavailable: {
+                                  ...(current?.detail === detail ? current.unavailable : undefined),
+                                  [model]: message,
+                                },
+                              }))
+                            }
+                          />
                         )
                       ) : footprintReason ? (
                         <p role="status">{footprintReason}</p>

@@ -88,7 +88,7 @@ New entries in completed tool history fold their batch before paint, preserving 
 
 All runnable harnesses show pending questions in a shared panel directly above the active conversation composer. Keep the transcript, current composer draft and Stop control accessible. The question panel uses composer-aligned gutters, a bounded reading area, and a footer that stays visible while a long question scrolls. Multiple pending requests scroll within the panel.
 
-Use the original headings and question wording, numbered headings and progress for batches, and full-row radio or checkbox targets with neutral hover and selected fills. Keep supporting detail and option descriptions visible. The custom field uses Custom answer or Your answer as its placeholder and has an accessible label. Preserve the transcript reading offset, the composer draft and independent editor viewports while the user interacts with the panel.
+Use the original headings and question wording, numbered headings and progress for batches, and full-row radio or checkbox targets with neutral hover and selected fills. Keep the Agent’s supporting detail visible and place each option description inline with its label. The custom field uses Custom answer or Your answer as its placeholder and has an accessible label. Preserve the transcript reading offset, the composer draft and independent editor viewports while the user interacts with the panel.
 
 Question prompts serve as the visible legends, retain literal line breaks and wrap long identifiers within the card. They use 13 px at default typography with a 12 px floor. In batches, align the question number with the first prompt line. Submitted question text uses the same wrapping and line-break preservation inside the bounded receipt.
 
@@ -98,7 +98,7 @@ Custom answers use a labelled field starting at 36 px, growing with multiline or
 
 Enter and Shift+Enter insert line breaks without submitting. Ctrl+Enter or Command+Enter within an active, fully answered card invokes Continue through the same submission path. The shortcut preserves input while the card is incomplete, hidden, closed, composing or already sending, and repeated keys cannot deliver again.
 
-Show a brief selection hint below each pending choice prompt and associate it with the question group. Typing a single-choice alternative clears its selected option. Multiple selections and a custom answer can be combined. Keep the transcript scroll offset while the answer field has focus and background reply text grows.
+Put selection instructions in the pending question group’s accessible description. Typing a single-choice alternative clears its selected option. Multiple selections and a custom answer can be combined. Keep the transcript scroll offset while the answer field has focus and background reply text grows.
 
 A soft rule separates the question content from Continue and the answered count for batches. While a batch is incomplete, a crosshair beside the count focuses its first unanswered question and reveals it in the question panel. It cannot change a choice or submit. Remove it once all questions have answers. Show Sending once on the pending submission button.
 

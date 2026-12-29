@@ -3,8 +3,11 @@
 import type * as THREE from 'three';
 import { modelRenderFilter } from '../render/model-render-filter';
 
-// Normal/depth stay float32. Each albedo or radiance record is two packed
-// half pairs, in the integrator's original bottom-up coordinate system.
+const filterColumns = 32;
+const filterRows = 4;
+
+// Normals, depth and the running mean stay float32. Albedo and filtered
+// radiance are packed half pairs in the integrator's bottom-up coordinates.
 export const modelFilterWGSL = /* wgsl */ `
 struct Settings {
   inverseProjection: mat4x4f,
@@ -17,28 +20,37 @@ struct Settings {
 @group(0) @binding(0) var<uniform> cfg: Settings;
 @group(0) @binding(1) var<storage, read> surface: array<vec4f>;
 @group(0) @binding(2) var<storage, read> albedo: array<vec2u>;
-@group(0) @binding(3) var<storage, read> raw: array<vec2u>;
+@group(0) @binding(3) var<storage, read> mean: array<vec4f>;
 @group(0) @binding(4) var<storage, read> source: array<vec2u>;
 @group(0) @binding(5) var<storage, read_write> outputImage: array<vec2u>;
 
 fn unpackPixel(p: vec2u) -> vec4f {
   return vec4f(unpack2x16float(p.x), unpack2x16float(p.y));
 }
+fn readPixel(i: u32) -> vec4f {
+  // Match the precision of the other passes without a separate image copy.
+  if (cfg.stride==1.0) {return quantizeToF16(mean[i]);}
+  return unpackPixel(source[i]);
+}
 fn at(p: vec2i) -> u32 {
   let q = clamp(p, vec2i(0), vec2i(cfg.size)-1);
   return u32(q.x + q.y*i32(cfg.size.x));
 }
-fn viewPosition(p: vec2i, depth: f32) -> vec3f {
-  let clip = vec4f((vec2f(p)+0.5)/cfg.size*2.0-1.0, depth*2.0-1.0, 1.0);
-  let v = cfg.inverseProjection*clip;
-  return v.xyz/v.w;
+// In perspective, moving one pixel at depth d moves d*pitch in the
+// view plane. Moving along the centre ray adds slope*deltaDepth.
+// Orthographic rays have zero slope and a constant pixel pitch.
+struct Footprint { pitch: vec2f, slope: vec2f, depth: f32, perspective: bool }
+fn displacement(f: Footprint, offset: vec2i, depth: f32) -> vec3f {
+  let dz = depth-f.depth;
+  let span = f.pitch*select(1.0,depth,f.perspective);
+  return vec3f(vec2f(offset)*span+f.slope*dz,-dz);
 }
 fn perceptual(radiance: vec3f) -> vec3f {
   let c = max(radiance,vec3f(0.0));
   return c/(1.0+c);
 }
 fn value(p: vec2i) -> vec3f {
-  return perceptual(unpackPixel(source[at(p)]).rgb);
+  return perceptual(readPixel(at(p)).rgb);
 }
 fn kernel(x: i32) -> f32 {
   return select(select(1.0,4.0,abs(x)==1),6.0,x==0);
@@ -55,7 +67,7 @@ fn edge(p: vec2i, center: vec4f, n: vec3f, paint: vec3f) -> vec4f {
     for (var i = -1; i<=1; i++) {
       if (i==0 && j==0) {continue;}
       let k = at(p+vec2i(i,j));
-      let c = unpackPixel(raw[k]).rgb;
+      let c = readPixel(k).rgb;
       let d = perceptual(c)-referenceColor;
       let delta = unpackPixel(albedo[k]).rgb-paint;
       let scale = select(4.0,1.0,dot(n,surface[k].xyz)>0.95 && dot(delta,delta)<0.01);
@@ -75,14 +87,18 @@ fn coherentEdge(p: vec2i, dx: vec3f, dy: vec3f) -> bool {
   return agreement*cfg.refinement*cfg.refinement>0.015;
 }
 fn reconstruct(p: vec2i, index: u32) -> vec4f {
-  let center = unpackPixel(source[index]);
+  let center = readPixel(index);
   let guide = surface[index];
   if (dot(guide.xyz,guide.xyz)<0.5) {return center;}
-  let n = normalize(guide.xyz);
-  let pos = viewPosition(p,guide.w);
+  let n = guide.xyz;
   let paint = unpackPixel(albedo[index]);
-  let pixelSpan = max(length(viewPosition(p+vec2i(1,0),guide.w)-pos),
-                      length(viewPosition(p+vec2i(0,1),guide.w)-pos));
+  let m = cfg.inverseProjection;
+  let perspective = m[2].w!=0.0;
+  let extent = vec2f(m[0].x,m[1].y);
+  let pitch = 2.0*extent/cfg.size;
+  let slope = select(vec2f(0.0),(vec2f(p)+0.5)*pitch-extent+m[3].xy,perspective);
+  let footprint = Footprint(pitch,slope,guide.w,perspective);
+  let pixelSpan = max(abs(pitch.x),abs(pitch.y))*select(1.0,guide.w,perspective);
   let tolerance = max(pixelSpan*mix(1.5,0.6,cfg.refinement),0.00001);
   let crossOffsets = array<vec2i,4>(vec2i(1,0),vec2i(-1,0),vec2i(0,1),vec2i(0,-1));
   var local = vec3f(0.0);
@@ -95,8 +111,8 @@ fn reconstruct(p: vec2i, index: u32) -> vec4f {
     let k = at(q);
     let g = surface[k];
     let d = unpackPixel(albedo[k]).rgb-paint.rgb;
-    if (dot(g.xyz,g.xyz)<0.5 || dot(n,normalize(g.xyz))<0.8 ||
-        abs(dot(n,viewPosition(q,g.w)-pos))>tolerance ||
+    if (dot(n,g.xyz)<0.8 ||
+        abs(dot(n,displacement(footprint,offset,g.w)))>tolerance ||
         dot(d,d)>mix(0.01,0.004,cfg.refinement)) {
       return edge(p,center,n,paint.rgb);
     }
@@ -120,19 +136,19 @@ fn reconstruct(p: vec2i, index: u32) -> vec4f {
   var total = 0.0;
   for (var y = -2; y<=2; y++) {
     for (var x = -2; x<=2; x++) {
-      let q = p + vec2i(x,y)*i32(cfg.stride);
+      let offset = vec2i(x,y)*i32(cfg.stride);
+      let q = p + offset;
       if (any(q<vec2i(0)) || any(q>=vec2i(cfg.size))) {continue;}
-      let k = at(q);
+      let k = u32(q.x + q.y*i32(cfg.size.x));
       let g = surface[k];
-      if (dot(g.xyz,g.xyz)<0.5) {continue;}
-      let other = normalize(g.xyz);
-      let alignment = max(dot(n,other),0.0);
+      let other = g.xyz;
+      let alignment = dot(n,other);
       if (alignment<0.8) {continue;}
-      let disp = viewPosition(q,g.w)-pos;
+      let disp = displacement(footprint,offset,g.w);
       let z = max(abs(dot(n,disp)),abs(dot(other,disp)))/tolerance;
       let material = unpackPixel(albedo[k]);
       let d = material.rgb-paint.rgb;
-      let neighbour = unpackPixel(source[k]).rgb;
+      let neighbour = readPixel(k).rgb;
       let delta = perceptual(neighbour)-referenceColor;
       let sigma = mix(cfg.colorSigma,cfg.opticalSigma,max(paint.a,material.a));
       let w = kernel(x)*kernel(y)*pow(alignment,32.0)*
@@ -144,7 +160,7 @@ fn reconstruct(p: vec2i, index: u32) -> vec4f {
   if (total<=0.0) {return center;}
   return vec4f(sum/total,center.a);
 }
-@compute @workgroup_size(8,8)
+@compute @workgroup_size(${filterColumns},${filterRows})
 fn filterSurface(@builtin(global_invocation_id) id: vec3u) {
   if (any(id.xy>=vec2u(cfg.size))) {return;}
   let index = id.y*u32(cfg.size.x)+id.x;
@@ -162,7 +178,7 @@ export function createModelGPUFilter(
   height: number,
   normalDepth: GPUBuffer,
   albedo: GPUBuffer,
-  original: GPUBuffer,
+  mean: GPUBuffer,
   keep: (buffer: GPUBuffer) => GPUBuffer,
 ) {
   const intermediate = (label: string) =>
@@ -175,8 +191,10 @@ export function createModelGPUFilter(
     );
   const scratch = intermediate('Assembly reconstruction scratch');
   const filtered = intermediate('Assembly reconstruction');
-  let input = original;
   const steps = Array.from({ length: 4 }, (_, index) => {
+    // The first pass reads only the mean. Later passes alternate the two
+    // packed buffers, keeping the read and write bindings disjoint.
+    const input = index % 2 === 0 ? filtered : scratch;
     const destination = index % 2 === 0 ? scratch : filtered;
     const uniforms = keep(
       device.createBuffer({
@@ -187,14 +205,11 @@ export function createModelGPUFilter(
     );
     const group = device.createBindGroup({
       layout: pipeline.getBindGroupLayout(0),
-      entries: [uniforms, normalDepth, albedo, original, input, destination].map(
-        (buffer, binding) => ({
-          binding,
-          resource: { buffer },
-        }),
-      ),
+      entries: [uniforms, normalDepth, albedo, mean, input, destination].map((buffer, binding) => ({
+        binding,
+        resource: { buffer },
+      })),
     });
-    input = destination;
     return { group, uniforms };
   });
   const packet = new Float32Array(24);
@@ -210,7 +225,7 @@ export function createModelGPUFilter(
         const pass = encoder.beginComputePass({ label: 'Assembly reconstruction ' + index });
         pass.setPipeline(pipeline);
         pass.setBindGroup(0, step.group);
-        pass.dispatchWorkgroups(Math.ceil(width / 8), Math.ceil(height / 8));
+        pass.dispatchWorkgroups(Math.ceil(width / filterColumns), Math.ceil(height / filterRows));
         pass.end();
       }
     },

@@ -61,14 +61,30 @@ This requires spare capacity, an uncached storefront page and a single
 part-number token outside category, package, price and inventory filters.
 The host cancels unused lookups. Only a validated storefront match can
 start a drawing read or supply a result.
-One CAD keyword lookup can serve multiple storefront rows. Unresolved order
-numbers use individual CAD searches with up to four concurrent lookups per
-request. Matches stream in storefront order while later lookups continue.
+One CAD keyword lookup can serve multiple storefront rows. While it runs,
+the host streams verified matches from the start of the batch. Unresolved
+order numbers use individual CAD searches with up to four concurrent lookups
+per request. Matches stream in storefront order while later lookups continue.
 After resolving the first candidate, the host starts new lookups for up to
 two more seconds, ending by second 15 of matching. It allows up to one more
 second for pending lookups. A short page resumes at the first unresolved
 storefront position, preserving skipped and out-of-order candidates in the
 cursor calculation. Only fast windows at a storefront boundary span two pages.
+
+While drawing checks are pending on a streamed append with no query or
+resource filters, the host can prepare up to four subsequent index lookups
+from the same HQ page. A verified category can restrict the page. Once the
+full 16-candidate window has been assigned, each free worker can prepare one
+lookup while the remaining matches finish. If matching stops with a short
+page, the host can instead retain up to four unfinished index reads for the
+next request to join. Only completed matches count towards the cursor.
+Neither operation starts additional storefront or drawing reads. Only one
+group can run. It releases its reads after two seconds, on cancellation or
+when the current request finishes. A new page that has joined a read can
+finish independently and still checks every candidate against the storefront.
+A failed group pauses further read-ahead for at least one minute and honours
+a longer retry delay.
+
 The host checks the first 50 CAD candidates per lookup. A match
 requires a unique complete order number and maker, including reviewed
 storefront labels such as ADI for Analog Devices and TI for Texas Instruments.
@@ -89,7 +105,9 @@ JSON and native responses each stop at 2 MB, with eight concurrent
 catalog operations and a 20-second operation deadline. Storefront search
 and NextPCB matching have independent deadlines. Symbol detail requests
 the symbol and linked footprint in parallel, bounded to at most 16 simultaneous
-native reads. A rejected footprint link or an unavailable package leaves an
+native reads. If the symbol fails to load or validate, the host releases its
+package read immediately. A separate preview sharing that read can finish.
+A rejected footprint link or an unavailable package leaves an
 independently valid symbol usable. Standalone footprint detail reads and
 validates the package on its own, including when the symbol is absent or
 invalid. Disconnect or close cancels work. Memory caches expire after
@@ -99,7 +117,9 @@ five minutes and retain one category tree, up to 16 storefront pages,
 verified symbol status records. Reusing a CAD match across queries requires
 an identical SKU, HQ number, order number, maker and package. Stock and
 pricing always come from their own storefront observations. Separate detail caches
-can hold both drawings for a complete checked page. Status checks can reuse successful validations beyond native
+can hold both drawings for a complete checked page. Each also protects
+the four most recently viewed details from background scans until their
+original expiry. Status checks can reuse successful validations beyond native
 detail eviction. A selected preview and background check share in-flight
 symbol work. Identical concurrent catalog and native reads share the same
 transfer and cancel it when the last caller leaves. Errors remain retryable.

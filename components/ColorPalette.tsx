@@ -41,7 +41,6 @@ export default function ColorPalette({
   anchor,
   value,
   green = '#26965a',
-  resetLabel,
   resetDisabled,
   onReset,
   onChange,
@@ -52,7 +51,6 @@ export default function ColorPalette({
   anchor: HTMLButtonElement;
   value: string;
   green?: string;
-  resetLabel: string;
   resetDisabled: boolean;
   onReset: () => void;
   onChange: (value: string) => void;
@@ -259,7 +257,7 @@ export default function ColorPalette({
         }}
       >
         <RotateCcw size={14} aria-hidden />
-        {resetLabel}
+        Reset
       </button>
     </div>
   );

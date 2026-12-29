@@ -94,7 +94,7 @@ export default function DesktopUpdateButton() {
   const title = downloading ? 'Downloading update' : ready ? 'Update ready' : 'Update available';
   let label = `Update to OpenPE ${update.version}`;
   if (restarting) label = 'Restarting OpenPE';
-  else if (downloading) label = progress === undefined ? title : `${title} · ${progress}%`;
+  else if (downloading) label = title;
   else if (ready) label = 'Restart to update';
   else if (error) label = 'Retry update';
   const Icon = error ? CircleAlert : ready || restarting ? RotateCw : Download;
@@ -148,8 +148,10 @@ export default function DesktopUpdateButton() {
             <strong>OpenPE {update.version}</strong>
             {downloading && (
               <span className="desktop-update-status" role="status" aria-label={label}>
-                <LoadingSignal />
-                {progress !== undefined && <span>{progress}%</span>}
+                <LoadingSignal
+                  label={label}
+                  progress={progress === undefined ? undefined : { completed: progress, total: 100 }}
+                />
               </span>
             )}
           </div>

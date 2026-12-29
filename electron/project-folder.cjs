@@ -259,7 +259,7 @@ function documentTexts() {
 async function queryFolder(
   query,
   folder,
-  { signal, hooksPath, git = 'git', milliseconds = queryMs, documents = documentTexts() },
+  { signal, hooksPath, git = 'git', milliseconds = queryMs, documents = documentTexts(), onProgress },
 ) {
   const deadline = Number(process.hrtime.bigint() / 1_000_000n) + milliseconds;
   const root = await fs.realpath(folder).catch(() => folder);
@@ -289,6 +289,7 @@ async function queryFolder(
         git,
         hooksPath,
         cancelled,
+        reportRead: query.kind === 'open' && !!onProgress,
         known: documents.known(root),
         // The worker reports by itself, a little before the main process stops waiting.
         deadline: deadline - Math.min(250, milliseconds / 10),
@@ -330,8 +331,15 @@ async function queryFolder(
       }
       worker.postMessage({ id, text });
     };
-    worker.on('message', ({ match, result, error, withheld, id, document }) => {
-      if (match) matches.push(match);
+    worker.on('message', ({ match, result, error, withheld, id, document, progress }) => {
+      if (ended) return;
+      if (progress) {
+        try {
+          onProgress(progress);
+        } catch (reason) {
+          end('cancelled', reject, reason);
+        }
+      } else if (match) matches.push(match);
       else if (document) void open(id, document);
       else if (error) end('answered', reject, Object.assign(new Error(error), { withheld }));
       else end('answered', resolve, query.kind === 'search' ? answer(result) : result);
@@ -343,6 +351,7 @@ async function queryFolder(
 
 function registerProjectFolder({
   ipcMain,
+  openProgress,
   dialog,
   shell,
   authorize,
@@ -412,7 +421,7 @@ function registerProjectFolder({
   }
 
   /** Answer one query from the project's current folder. An answer names the folder it relied on. */
-  async function ask(event, fileId, id, query, folderId) {
+  async function ask(event, fileId, id, query, folderId, onProgress) {
     const file = grants.location(fileId);
     const request = { file, control: new AbortController() };
     const { signal } = request.control;
@@ -426,7 +435,14 @@ function registerProjectFolder({
         throw new Error(
           'The Agent read this file in another project folder. Choose that folder again to open it.',
         );
-      const result = await queryFolder(query, folder, { signal, hooksPath, git, documents });
+      const result = await queryFolder(query, folder, {
+        signal, hooksPath, git, documents,
+        onProgress: onProgress && ((progress) => {
+          signal.throwIfAborted();
+          if (grants.location(fileId) !== file) throw new Error('The project folder changed. Try again.');
+          onProgress(progress);
+        }),
+      });
       signal.throwIfAborted();
       authorize(event);
       if (grants.location(fileId) !== file || (await index.get(file)) !== folder)
@@ -513,11 +529,12 @@ function registerProjectFolder({
     return query.kind === 'read' ? { ...result, folderId: idOf(folder) } : result;
   });
   // A file that an answer lists. Each request goes through the checks of a query again.
-  ipcMain.handle('openpe:open-project-folder-file', async (event, fileId, input) => {
+  ipcMain.handle('openpe:open-project-folder-file', async (event, fileId, input, requestId) => {
     authorize(event);
     const { folderId, name, sheet } = citedFile(input, ['folderId', 'name', 'sheet']);
     const query = { kind: 'open', name, sheet };
-    return (await ask(event, fileId, Symbol('open'), query, folderId)).result;
+    const report = requestId === undefined ? undefined : openProgress(event, requestId);
+    return (await ask(event, fileId, Symbol('open'), query, folderId, report)).result;
   });
   ipcMain.handle('openpe:show-project-folder-file', async (event, fileId, input) => {
     authorize(event);

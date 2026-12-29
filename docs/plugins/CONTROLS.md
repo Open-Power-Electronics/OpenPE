@@ -58,9 +58,11 @@ measurement windows and retention.
 
 ### SPICE settings and probes
 
+**Download SPICE models** sits directly after **Add component** on the Schematic toolbar and opens the [manufacturer browser](spice-simulation.md#download-spice-models). It preserves the current analysis panel, drawing, selection and settings. The browser uses a manufacturer list on wide layouts and a shared Select when the dialog is at most 640 px wide.
+
 SPICE Settings opens above the [editor disclosures](../design/panels.md#properties-visualization-and-selection) in the shared Schematic sidebar. Opening and closing preserve Interaction or Annotation mode and the drawing’s zoom and position. Keep the header and Run/Stop footer fixed as settings scroll. Wrap actionable errors above Run/Stop. Waveforms appear below the drawing beside the settings column. Duration defaults to ms and Max. time step to µs. Select compatible display units for positive finite timing values. The active simulation profile defines the fields shown.
 
-In a saved project, place the shared **Keep full waveforms** checkbox below the transient fields. Show a short explanation of compact storage, full output for Power Integrity or the pending replacement of a full record. Disable it during lookup, Run or pending Source edits.
+In a saved project, place the shared **Keep full waveforms** checkbox below the transient fields. Describe the storage mode in the checkbox’s accessible description. Show a warning only when Run would replace saved full waveforms with sampled curves. Disable it during lookup, Run or pending Source edits.
 
 Below the settings, show **Project models** only when the current deck uses a declared project library. Wrap long filenames and expose the SHA-256 digest on hover. Use a checkmark and **Saved result loaded** for a verified restore. Clear that status on a new run, a project change or a pending Source draft.
 

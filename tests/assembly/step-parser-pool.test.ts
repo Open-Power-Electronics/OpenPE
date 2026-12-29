@@ -9,6 +9,9 @@ const bytes = new Uint8Array([1, 2, 3]);
 const meshes = [{ attributes: { position: { array: [0, 1, 2] } }, index: { array: [0] } }];
 
 class FakeStepWorker extends EventEmitter {
+  constructor(readonly preloaded = false) {
+    super();
+  }
   pending: { requestId: number; bytes: Uint8Array } | null = null;
   terminated = false;
   postMessage(message: { requestId: number; bytes: Uint8Array }) {
@@ -31,8 +34,8 @@ function fixture(options: Parameters<typeof createStepParserPool>[0] = {}) {
   const workers: FakeStepWorker[] = [];
   const pool = createStepParserPool({
     idleMs: 10000,
-    createWorker: () => {
-      const worker = new FakeStepWorker();
+    createWorker: (preload = false) => {
+      const worker = new FakeStepWorker(preload);
       workers.push(worker);
       return worker as unknown as Worker;
     },
@@ -40,6 +43,35 @@ function fixture(options: Parameters<typeof createStepParserPool>[0] = {}) {
   });
   return { workers, pool };
 }
+
+test('a cold preview can prepare OCCT without reserving a slot or retaining cancelled work', async () => {
+  const { pool, workers } = fixture();
+  try {
+    const abandon = pool.prepare();
+    assert.ok(abandon);
+    assert.ok(workers[0].preloaded);
+    assert.equal(pool.prepare(), undefined);
+    abandon();
+    assert.ok(workers[0].terminated);
+    const release = pool.prepare();
+    assert.ok(release);
+    const board = pool.run(bytes);
+    assert.ok(workers[1].pending);
+    release();
+    assert.ok(!workers[1].terminated);
+    assert.equal(pool.prepare(), undefined);
+    const chooser = pool.run(bytes);
+    assert.ok(!workers[2].preloaded);
+    workers[1].complete();
+    workers[2].complete();
+    await Promise.all([board, chooser]);
+    assert.equal(pool.prepare(), undefined);
+    assert.equal(workers.length, 3);
+  } finally {
+    pool.close();
+  }
+  assert.equal(pool.prepare(), undefined);
+});
 
 test('31 serialized board conversions reuse one parser and return independent job results', async () => {
   const { pool, workers } = fixture();

@@ -4,9 +4,10 @@ const { randomUUID } = require('node:crypto');
 const { isUtf8 } = require('node:buffer');
 const { nativeName } = require('./native-project.cjs');
 const { designFile } = require('./project-locks.cjs');
+const { readFileBytes, sameFile } = require('./file-read.cjs');
 const { assertContainedPath, canonicalDirectory } = require('../server/host-path.cjs');
 const {
-  MAX_MODEL_BYTES,
+  modelByteLimit,
   inspectSpiceModelLibrary,
 } = require('../plugins/spice-simulation/host/spice-model-declarations.cjs');
 
@@ -20,8 +21,6 @@ const privateEntry = (name) =>
   /^(?:history\.git|node_modules|cache|simulation-cache)$/i.test(name) ||
   /(?:-backups|\.(?:pem|key|pfx|p12))$/i.test(name);
 const normalize = (file) => (process.platform === 'win32' ? file.toLowerCase() : file);
-const sameFile = (a, b) =>
-  a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.mtimeMs === b.mtimeMs;
 
 function createProjectDirectoryReader(grants) {
   const listings = new Map();
@@ -111,6 +110,7 @@ function createProjectDirectoryReader(grants) {
     limit = previewBytes,
     complete = false,
     limitError = 'PDF preview supports files up to 32 MiB.',
+    onProgress,
   ) {
     const state = listings.get(fileId);
     const entry = typeof id === 'string' && state?.paths.get(id);
@@ -148,14 +148,7 @@ function createProjectDirectoryReader(grants) {
       try {
         if (!sameFile(await handle.stat(), before))
           throw new Error('The file changed. Refresh project files.');
-        const buffer = Buffer.alloc(Math.min(limit, before.size));
-        let count = 0;
-        while (count < buffer.length) {
-          const chunk = await handle.read(buffer, count, buffer.length - count, null);
-          if (!chunk.bytesRead) break;
-          count += chunk.bytesRead;
-        }
-        bytes = buffer.subarray(0, count);
+        bytes = await readFileBytes(handle, Math.min(limit, before.size), onProgress);
         const after = await fs.lstat(target);
         if (
           !sameFile(await handle.stat(), before) ||
@@ -207,13 +200,13 @@ function createProjectDirectoryReader(grants) {
       readOnly: pdfFile || nativeName(entry.name) || grants.get(fileId) !== state.file,
     };
   }
-  async function pdf(fileId, id) {
+  async function pdf(fileId, id, onProgress) {
     const state = listings.get(fileId);
     const entry = typeof id === 'string' && state?.paths.get(id);
     if (!entry || location(fileId) !== state.file)
       throw new Error('This file observation expired. Refresh project files.');
     if (!/\.pdf$/i.test(entry.name)) throw new Error('Select a PDF project file.');
-    const { bytes } = await readBytes(fileId, id, pdfPreviewBytes, true);
+    const { bytes } = await readBytes(fileId, id, pdfPreviewBytes, true, undefined, onProgress);
     if (!bytes.subarray(0, 5).equals(Buffer.from('%PDF-')))
       throw new Error('This project file does not contain a PDF document.');
     return { base64: bytes.toString('base64'), bytes: bytes.length };
@@ -312,7 +305,7 @@ function createProjectDirectoryReader(grants) {
       const { bytes, entry } = await readBytes(
         fileId,
         id,
-        MAX_MODEL_BYTES,
+        modelByteLimit(listings.get(fileId)?.paths.get(id)?.name),
         true,
         'Choose a nonempty SPICE library up to 2 MiB.',
       );
@@ -325,7 +318,7 @@ function createProjectDirectoryReader(grants) {
   };
 }
 
-function registerProjectDirectory({ ipcMain, authorize, grants }) {
+function registerProjectDirectory({ ipcMain, authorize, grants, openProgress }) {
   const reader = createProjectDirectoryReader(grants);
   ipcMain.handle('openpe:project-directory', async (event, fileId) => {
     authorize(event);
@@ -353,7 +346,7 @@ function registerProjectDirectory({ ipcMain, authorize, grants }) {
     authorize(event);
     return result;
   });
-  ipcMain.handle('openpe:project-file-pdf', async (event, options) => {
+  ipcMain.handle('openpe:project-file-pdf', async (event, options, requestId) => {
     authorize(event);
     if (
       !options ||
@@ -365,7 +358,12 @@ function registerProjectDirectory({ ipcMain, authorize, grants }) {
     )
       throw new Error('Invalid project PDF observation.');
     const file = grants.location(options.fileId);
-    const result = await reader.pdf(options.fileId, options.id);
+    const report = requestId === undefined ? undefined : openProgress(event, requestId);
+    const result = await reader.pdf(options.fileId, options.id, report && ((progress) => {
+      if (grants.location(options.fileId) !== file)
+        throw new Error('The project location changed. Refresh project files.');
+      report(progress);
+    }));
     authorize(event);
     if (grants.location(options.fileId) !== file)
       throw new Error('The project location changed. Refresh project files.');

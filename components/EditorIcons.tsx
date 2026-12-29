@@ -29,6 +29,11 @@ export const RunIcon = createLucideIcon('Run', [
 // Attribution and source: public/licenses/kicad-icons.txt (CC BY-SA 4.0).
 export const WireIcon = createLucideIcon('Wire', [['path', { d: 'M21 3 3 21', key: 'wire' }]]);
 
+export const SpiceModelIcon = createLucideIcon('SpiceModel', [
+  ['circle', { cx: '12', cy: '12', r: '10', key: 'source' }],
+  ['path', { d: 'M6 12c2-5.3 4-5.3 6 0s4 5.3 6 0', key: 'sine' }],
+]);
+
 export const GroundIcon = createLucideIcon('Ground', [
   ['path', { d: 'M12 3v10M5 13h14l-7 8Z', key: 'ground' }],
 ]);

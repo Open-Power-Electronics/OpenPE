@@ -450,7 +450,11 @@ export default function Dialog({
           {children}
         </div>
       )}
-      {footer && <footer className="dialog-footer">{footer}</footer>}
+      {footer && (
+        <footer className="dialog-footer">
+          <div className="dialog-footer-actions">{footer}</div>
+        </footer>
+      )}
       {open && (
         <DialogResize
           target={ref}

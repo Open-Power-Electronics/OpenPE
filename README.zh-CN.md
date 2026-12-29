@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/Open-Power-Electronics/OpenPE/actions/workflows/ci.yml"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/actions/workflow/status/Open-Power-Electronics/OpenPE/ci.yml?branch=main&amp;style=flat-square&amp;label=CI&amp;labelColor=30363d"><img src="https://img.shields.io/github/actions/workflow/status/Open-Power-Electronics/OpenPE/ci.yml?branch=main&amp;style=flat-square&amp;label=CI" alt="CI status"></picture></a>
-  <a href="https://github.com/Open-Power-Electronics/OpenPE/releases"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/v/release/Open-Power-Electronics/OpenPE?include_prereleases&amp;style=flat-square&amp;label=release&amp;labelColor=30363d"><img src="https://img.shields.io/github/v/release/Open-Power-Electronics/OpenPE?include_prereleases&amp;style=flat-square&amp;label=release" alt="Latest release"></picture></a>
+  <a href="https://github.com/Open-Power-Electronics/OpenPE/releases"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/v/release/Open-Power-Electronics/OpenPE?style=flat-square&amp;label=release&amp;labelColor=30363d"><img src="https://img.shields.io/github/v/release/Open-Power-Electronics/OpenPE?style=flat-square&amp;label=release" alt="Latest release"></picture></a>
   <a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square&amp;labelColor=30363d"><img src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" alt="Apache-2.0 license"></picture></a>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS%20arm64%20%7C%20Linux%20x64-465363?style=flat-square&amp;labelColor=30363d">
@@ -48,9 +48,9 @@ OpenPE 是面向电力电子工程师的开源 AI 原生桌面工作台。原理
 
 ### 试用示例
 
-在 **Home → Examples** 选择[示例工程](docs/examples/README.md#catalog)。桌面版直接打开原文件。想保留原示例，请先用 **Save as** 另存。装有 Git 时，OpenPE 会为打开的示例准备[本地版本历史](docs/projects/version-history.md#per-project-opening-and-concurrency)。浏览器开发版打开的是可编辑副本。
+在 **Home → Examples** 选择[示例工程](docs/examples/README.md#catalog)。点击任意项目卡片左上角的星星，即可将项目收藏到 Examples 最前面。再次点击可取消收藏。首页默认显示 3 个最近项目和 6 张 Examples 卡片。左右滑动或点击箭头即可查看更多。在 **Settings → Appearance → Advanced → Home** 中可设置首页共用的列数。桌面版直接打开原文件。想保留原示例，请先用 **Save as** 另存。装有 Git 时，OpenPE 会为打开的示例准备[本地版本历史](docs/projects/version-history.md#per-project-opening-and-concurrency)。浏览器开发版打开的是可编辑副本。
 
-从 [EMC Flyback](docs/examples/emc-flyback.md#loop-tags) 的原边回路开始，在原理图和 Layout 中追踪同一组元件，再到 Assembly 中[查看外壳结构](docs/examples/emc-flyback.md#enclosure-cad)。九个精选工程中包括 LM5116 降压、ADP1074 正激和 LT8710 SEPIC。全部工程均配有可编辑外壳，并自带[瞬态仿真](docs/examples/TESTBENCHES.md#power-hardware-transients)所需的模型。点击 **Load more** 查看九个[控制器参考电路](docs/examples/README.md#reference-circuits)。
+从 [EMC Flyback](docs/examples/emc-flyback.md#loop-tags) 的原边回路开始，在原理图和 Layout 中追踪同一组元件，再到 Assembly 中[查看外壳结构](docs/examples/emc-flyback.md#enclosure-cad)。九个精选工程中包括 LM5116 降压、ADP1074 正激和 LT8710 SEPIC。全部工程均配有可编辑外壳，并自带[瞬态仿真](docs/examples/TESTBENCHES.md#power-hardware-transients)所需的模型。目录中还包括九个[控制器参考电路](docs/examples/README.md#reference-circuits)。
 
 制作实物前请阅读各工程的[验证范围及限制](docs/examples/README.md#verification-limits)。
 
@@ -123,6 +123,8 @@ OpenPE 自动检测本机的 Codex、Claude Code、DeepSeek Harness、Pi 和 Ant
 | [PE Layout Skill](docs/plugins/pe-layout-skill.md) | 为 Agent 提供电力电子 PCB 设计指导 | 不提供自动布线 |
 
 在 [Plugins](docs/plugins/README.md) 中可以启用或停用功能，管理受支持的 Agent 扩展。[本地插件 SDK](docs/plugins/SDK.md) 介绍了如何声明输入参数、按需申请工程读取权限，并注册只读命令。
+
+在原理图工具栏点击 **Add component** 旁的 **Download SPICE models**，将[厂商模型](docs/plugins/spice-simulation.md#download-spice-models)添加到本地库。在元件属性中可以选择本地模型或受支持的默认模型，也可以点击 **File** 旁的星光图标，起草请求，让 Agent 设计包含该元件模型的 `.lib` 文件。运行仿真需要受支持的电路和[经过验证的模型](docs/plugins/spice-simulation.md#reviewed-manufacturer-models)。
 
 新工程中的 SPICE 默认保存精简波形。如需将 SPICE 结果导入 Power Integrity，请在运行前勾选 **Keep full waveforms**。详见[分析工具与适用范围](docs/README.md#analysis)。
 

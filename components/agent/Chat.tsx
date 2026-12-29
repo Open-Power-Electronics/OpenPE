@@ -16,6 +16,7 @@ import { layoutAnnotationContext } from '@/lib/pcb/annotations';
 import type { AgentWorkspaceContext } from '@/context/agent-workspace-context';
 import { resolveDesignTargets, type ReferenceContext } from '@/context/agent-reference-context';
 import {
+  maxDraftLength,
   submittedReferences,
   type DesignReference,
   type DraftReference,
@@ -61,7 +62,7 @@ import {
 } from './agent-tool-activity';
 import AnnotationAttachments from './AnnotationAttachments';
 import { validateAgentFiles, type AgentFile } from '@/lib/agent/files';
-import { readAgentFiles } from './read-agent-files';
+import { useAgentFiles } from './useAgentFiles';
 import { validateAnnotations, type AgentAnnotation } from '@/lib/agent/annotations';
 import {
   readChatEvents,
@@ -154,7 +155,6 @@ const attentionActions = [
   '.agent-user-reference',
 ].join(', ');
 
-const maxDraftLength = 16000;
 const maxSteeringInputs = 32;
 const latestRevealDistance = 160;
 const transcriptEndTolerance = 2;
@@ -520,37 +520,11 @@ export default function Chat({
           ? reviewNotice
           : settled?.outcome,
   );
-  const [readingFiles, setReadingFiles] = useState(false);
+  const { attachFiles, readingFiles, fileReadPending } = useAgentFiles(files, setFiles, setSendError);
   const submitting = steering || readingFiles || !agentSettings.ready;
   const showRetry =
     presentationActive && !workbenchSuspended && !busy && (!queued.length || queuePaused);
-  const fileReadPending = useRef<AbortController | null>(null);
-  useLayoutEffect(() => () => fileReadPending.current?.abort(), []);
   const hasAttachments = !!(annotations.length || files.length);
-  async function attachFiles(selection: File[]) {
-    if (
-      !setFiles ||
-      !selection.length ||
-      !presentationActive ||
-      workbenchSuspended ||
-      fileReadPending.current ||
-      draftComposing.current
-    )
-      return;
-    const control = new AbortController();
-    fileReadPending.current = control;
-    setReadingFiles(true);
-    setSendError('');
-    try {
-      const next = await readAgentFiles(files, selection, control.signal);
-      if (mounted.current) setFiles(next);
-    } catch (error) {
-      if (mounted.current) setSendError((error as Error).message);
-    } finally {
-      fileReadPending.current = null;
-      if (mounted.current) setReadingFiles(false);
-    }
-  }
   const agentWorking = busy && questionState !== 'waiting';
   const [latestPlacement, setLatestPlacement] = useState<LatestPlacement>(0);
   const placeLatestControl = useCallback((element: HTMLElement, selection: Selection | null) => {
@@ -2278,7 +2252,14 @@ export default function Chat({
           followUpAction={canSteerDraft() ? 'steer' : busy || queued.length ? 'queue' : undefined}
           submitting={submitting}
           readingFiles={readingFiles}
-          onFiles={setFiles ? attachFiles : undefined}
+          onFiles={
+            setFiles
+              ? (selection) => {
+                  if (presentationActive && !workbenchSuspended && !draftComposing.current)
+                    void attachFiles(selection);
+                }
+              : undefined
+          }
           maxLength={maxDraftLength}
           onRecall={
             browsingHistory ||

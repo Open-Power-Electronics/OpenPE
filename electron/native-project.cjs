@@ -4,6 +4,7 @@ const fs = require('node:fs/promises');
 const { isUtf8 } = require('node:buffer');
 const { isPluginProjectData } = require('../server/generated/plugin-project-format.cjs');
 const { designFile } = require('./project-locks.cjs');
+const { readFileBytes, sameFile } = require('./file-read.cjs');
 const { canonicalGrantPath } = require('../server/host-path.cjs');
 
 // Only a validated native read can authorize this transition. A picker
@@ -58,7 +59,7 @@ async function projectDigest(bundle) {
 }
 // The bytes are enough to compare files. Importing an Assembly from FreeCAD can take seconds.
 async function readProjectDigest(file, locks) {
-  return projectDigest(await readNativeProject(file, undefined, locks, async () => ''));
+  return projectDigest(await readNativeProject(file, undefined, locks, { assemblySource: async () => '' }));
 }
 // A recovered project leads back to its files only while their digest is the same.
 async function checkRecovered(grants, bundle, checkOrigin) {
@@ -193,7 +194,9 @@ async function importAssembly(content, resourceRoot) {
 
 // A native picker grants the chosen project folder's bounded KiCad source files.
 // Names come from disk, never a renderer-provided directory or absolute path.
-async function readNativeProject(file, resourceRoot, locks, assemblySource = importAssembly) {
+async function readNativeProject(
+  file, resourceRoot, locks, { assemblySource = importAssembly, onProgress } = {},
+) {
   const directory = path.dirname(file);
   let entry = path.basename(file);
   if (!nativeName(entry) || !/\.kicad_(?:pro|sch|pcb)$/i.test(entry))
@@ -249,13 +252,26 @@ async function readNativeProject(file, resourceRoot, locks, assemblySource = imp
     checkSourceSize(name, info.size);
     bytes += info.size;
     if (bytes > maxProjectBytes) throw new Error('The KiCad project exceeds 96 MB.');
-    const content =
-      locks?.read(location, info) ??
-      (await fs.readFile(location).catch((error) => {
+    let content = locks?.read(location, info);
+    if (!content) {
+      try {
+        const handle = await fs.open(location, 'r');
+        try {
+          if (!sameFile(await handle.stat(), info))
+            throw new Error(`The KiCad source file ${name} changed during open.`);
+          content = await readFileBytes(handle, info.size, onProgress);
+          const current = await fs.lstat(location);
+          if (current.isSymbolicLink() || !sameFile(current, info) || !sameFile(await handle.stat(), info))
+            throw new Error(`The KiCad source file ${name} changed during open.`);
+        } finally {
+          await handle.close();
+        }
+      } catch (error) {
         if (error.code === 'EBUSY')
           throw new Error(`"${name}" is in use. Close it in the other editor and try again.`);
         throw error;
-      }));
+      }
+    }
     if (designFile(name)) designs.set(path.resolve(location), { info, hash: digest(content) });
     if (isAssembly(name)) {
       if (content.length !== info.size) throw new Error('The Assembly .FCStd changed during open.');

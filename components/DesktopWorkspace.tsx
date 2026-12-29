@@ -24,11 +24,12 @@ import type {
 import { useAppearance } from './AppearanceSettings';
 import DesktopTitlebar from './DesktopTitlebar';
 import AppHeader from './AppHeader';
-import { HomeSidebar } from './home/Home';
+import { HomeSidebar, type HomeBrief } from './home/Home';
 import { watchDesktopUpdates } from './DesktopUpdateButton';
 import { useAgentSettings } from './agent/AgentSettings';
 import { PrepareAgentNotification } from './agent/useAgentNotifications';
 import WorkspaceLoading, { type LoadingStatus } from './WorkspaceLoading';
+import { measuredBody, trackBytes } from '@/lib/loading-progress';
 import { projectDisplayName } from './project/project-display-name';
 import { paintLoading } from '@/lib/paint-loading';
 import RawKiCadChat from './agent/RawKiCadChat';
@@ -293,6 +294,7 @@ export default function DesktopWorkspace() {
   const revealing = useRef(new Set<string>());
   const openingExamples = useRef(new Map<string, {
     signal: AbortSignal;
+    report: ProjectOpening['report'];
     result: ReturnType<NonNullable<Window['openpe']>['openDefaultExample']>;
   }>());
   // Retain the queue through development refreshes as well as effect replays.
@@ -488,11 +490,22 @@ export default function DesktopWorkspace() {
       if (signal.aborted) return;
       try {
         const desktop = window.openpe;
-        if (desktop) report({ label: 'Checking for saved project drafts' });
-        const raw = desktop ? await (await api('state')).json() : null;
+        const label = 'Checking for saved project drafts';
+        let raw: unknown = null;
+        if (desktop) {
+          report({ label });
+          const response = await api('state', { signal });
+          const length = response.headers.get('content-length');
+          const measured = response.body && length && /^\d+$/.test(length) &&
+            !response.headers.has('content-encoding');
+          raw = await (measured && response.body
+            ? measuredBody(response.body, signal, trackBytes(Number(length), (progress) => report({ label, progress })))
+            : response).json();
+        }
         if (signal.aborted) return;
         if (desktop && raw) {
           // Validate every project before accepting any of a recovered workspace.
+          report({ label });
           await paintLoading(signal);
           const restored = restoreWorkspace(raw);
           const entries = recoveryPlan(restored);
@@ -509,11 +522,17 @@ export default function DesktopWorkspace() {
           );
 
           const opening = new Map<number, LoadingStatus>();
+          let settled = 0;
           const failures: string[] = [];
           const unclaimed = new Set<string>();
-          const showProgress = () => {
+          const showProgress = (progress?: LoadingStatus['progress']) => {
             const first = opening.values().next().value;
-            if (first && !signal.aborted) report(first);
+            // Reopens can finish out of order. An entry's index is not its progress.
+            if (first && !signal.aborted)
+              report({
+                ...first,
+                progress: entries.length > 1 ? { completed: settled, total: entries.length } : progress,
+              });
           };
           const reopen = async (index: number) => {
             const { state, key, detached, unsaved } = entries[index];
@@ -531,7 +550,7 @@ export default function DesktopWorkspace() {
             // Edits recovered from an example become a separate project without its location.
             const saved: SavedProject = detached ? {} : state;
             const opened = key
-              ? await desktop.openDefaultExample(key)
+              ? await desktop.openDefaultExample(key, entries.length === 1 ? showProgress : undefined)
               : saved.projectKey
                 ? await desktop.recoverFile(saved.projectKey, saved.savedDigest, unsaved)
                 : { fileId: await desktop.newFile() };
@@ -618,6 +637,7 @@ export default function DesktopWorkspace() {
                   if (!signal.aborted) failures.push((error as Error).message);
                 } finally {
                   opening.delete(index);
+                  settled++;
                   showProgress();
                 }
               }
@@ -642,7 +662,9 @@ export default function DesktopWorkspace() {
             const resumeId = documentsRef.current.some((item) => item.state.id === selected)
               ? selected
               : null;
-            setStartup((current) => (current && resumeId ? { ...current, resumeId } : null));
+            setStartup((current) =>
+              current && resumeId ? { ...current, resumeId, progress: undefined } : null,
+            );
           }
         } else setStartup(null);
         ready.current = true;
@@ -729,7 +751,7 @@ export default function DesktopWorkspace() {
       input: Project | (() => Promise<Project>),
       filename: string,
       unsaved: boolean,
-      brief = '',
+      brief?: HomeBrief,
       fileId?: string,
       openKey?: string,
       browserAssembly?: BrowserAssembly,
@@ -771,20 +793,24 @@ export default function DesktopWorkspace() {
           retry = [...pendingRecovery.current.values()].find(
             (state) => recoveryEntry(state).key === exampleKey,
           );
-        if (!canAdmit()) return;
+        if (!canAdmit()) return false;
         let local;
         let project: Project;
         if (bridge && exampleKey) {
           // A retry can take over the same in-flight native read. Only its
           // latest consumer may adopt or release the shared file grant.
           const result = openingExamples.current.get(exampleKey)?.result ??
-            bridge.openDefaultExample(exampleKey);
-          openingExamples.current.set(exampleKey, { signal, result });
+            bridge.openDefaultExample(exampleKey, (progress) => {
+              const current = openingExamples.current.get(exampleKey);
+              if (current?.result === result)
+                current.report({ label: progress ? 'Reading project files' : 'Opening project', progress });
+            });
+          openingExamples.current.set(exampleKey, { signal, report: opening.report, result });
           ownsExample = true;
           local = await result;
           grant = local.fileId;
           projectKey = local.projectKey;
-          if (!canAdmit()) return;
+          if (!canAdmit()) return false;
           opening.report({ label: 'Validating project' });
           await opening.ready();
           project = importDocumentForAdmission(local.source);
@@ -801,7 +827,7 @@ export default function DesktopWorkspace() {
             ? await bridge.openConversations(projectKey, grant)
             : undefined;
         await opening.ready();
-        if (!canAdmit()) return;
+        if (!canAdmit()) return false;
         // A Save as copy may still own the bundled project's original ID.
         const catalogId = local?.id;
         const id = retry?.id ?? (
@@ -811,7 +837,7 @@ export default function DesktopWorkspace() {
             ? catalogId
             : crypto.randomUUID()
         );
-        const session = createSession(brief);
+        const session = createSession(brief?.text.trim(), brief?.files);
         const conversations = joinConversations(
           retry,
           stored?.conversations ?? [],
@@ -852,6 +878,7 @@ export default function DesktopWorkspace() {
           },
         ]);
         selectDocument(id);
+        return true;
       } finally {
         const superseded = ownsExample && exampleKey &&
           openingExamples.current.get(exampleKey)?.signal !== signal;

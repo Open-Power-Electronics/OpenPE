@@ -70,6 +70,8 @@ NextPCB uses `library:'NextPCB'` with optional `query` and `category` filters. C
 
 The host reads up to 50 raw products per page and returns matched NextPCB CAD identities. A slow CAD lookup can end a batch early. Resume at the returned raw storefront offset.
 
+Searches with a pin count or linked pad count check up to four candidates per batch. If a temporary transfer failure prevents verification of a required footprint or model, retry the same offset.
+
 The footprint chooser requires an allowlisted native footprint URL, and symbol candidates can lack that URL. Detail validates standalone footprints independently of symbols. Detail IDs use `NextPCB:<manufacturer_id>_<percent-encoded MPN>`. [NextPCB online catalog](nextpcb.md)
 
 ### JLCPCB search and detail
@@ -78,7 +80,7 @@ JLCPCB uses `library:'JLCPCB'` with optional `query` and `category` filters. Cat
 
 Candidates with a missing package label remain eligible for CAD checks unless the query explicitly filters packages. Ordinary queries omit parts already known to lack a convertible footprint. With `includeAssetStatus`, the host confirms `footprintPreview` from the converted footprint and any readable linked STEP file.
 
-During an EasyEDA CAD or STEP pause, connection interruption, timeout, individual STEP denial or exhausted transient HTTP retry, browsing and storefront-only filters can return rows with unknown drawing status and an advancing cursor. Drawing-dependent filters report a retryable error with the part ID.
+During an EasyEDA CAD or STEP pause, connection interruption, timeout, individual STEP denial or exhausted transient HTTP retry, browsing and storefront-only filters can return rows with unknown drawing status and an advancing cursor. Drawing-dependent filters report a retryable error with the part ID. The [local limit on optional CAD checks](jlcpcb.md) also leaves unchecked rows unknown and does not apply to drawing-dependent filters.
 
 Detail verifies the exact EasyEDA CAD identity and validates footprint geometry independently of symbol artwork. Detail IDs use `JLCPCB:C<digits>`. Supported CAD detail includes `attribution:{source:string,homepages:string[],notice:string}`. [JLCPCB online catalog](jlcpcb.md)
 
@@ -137,3 +139,5 @@ the chooser readers. They accept a catalog identity of 1–500 characters and
 image content and keeps base64 out of the text result. Catalog pages are external
 reference material. [Component datasheets](catalog-data.md#component-datasheet-preview)
 owns source and worker bounds.
+The [HTTP preview stream](../api/http.md#library-preview-progress) carries
+optional file progress to the chooser. Agent queries return the final result.

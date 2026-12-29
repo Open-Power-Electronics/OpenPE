@@ -53,9 +53,24 @@ release across toggles. Its fixture checks floor grain, 1/4/8-pixel residuals
 on metal/translucent/PCB surfaces, authored colour-edge contrast and the
 contrast between the counter and fine strokes of a 1 mm silkscreen glyph;
 `--high-dpi` checks the same fixture at 2× device scale. Both variants check
-the bounded supersampled tracing target and unchanged export dimensions. Holding
-publication of the real linked shader verifies unchanged visible pixels and
-no repeated raster scene draws during preparation continuations.
+the bounded supersampled tracing target and unchanged export dimensions.
+The small fixture checks the total size of full-resolution storage buffers.
+It reads the unfiltered float32 means at the first and final sample to
+measure accumulation independently of the filter. Holding publication of
+the real linked shader verifies that scene uploads can finish before the
+first guide submission. The visible pixels stay unchanged and preparation
+continuations do not redraw the raster scene.
+Increasing the target from 8 to 128 must trace exactly 120 more samples per
+pixel and retain the guides. Pausing after the final trace submission
+must defer the four filter passes until reactivation, without tracing
+any pixels again or announcing completion early. Moving from 2.5× to 3×
+at the same capped size must preserve samples. Changing the working size
+retraces the entire grid.
+Resolution and lighting changes must retain the scene upload and cancel a
+pending export. Rotation redraws the shadow map
+without retracing surface guides. With all lights, ambient light and the
+background set to black, the non-emissive fixture must return zero linear
+radiance while retaining both shadows and guides.
 Delayed component/CAD fixtures verify import progress, no premature Render
 allocation, failed-import retry, hidden completion, export cancellation on view
 or document changes and successful export after import and convergence.
@@ -76,7 +91,7 @@ and no WebGL requests. The private profile starts with the default Render
 settings. Use `--samples=64 --scale=1.5` for a fixed 64-sample comparison
 at 1.5× resolution. Both options are independent. The script selects the
 requested values in Settings before opening the example and checks the
-actual target, completed samples and WebGPU resolve buffer size.
+actual target, completed samples and size of the filtered WebGPU image.
 `--unavailable` checks the message and manual retry.
 `--edit-loss` destroys the editing device and `--loss` destroys it during
 sampling. Each verifies WebGPU recovery on the original canvas and completion.
@@ -93,7 +108,11 @@ Run graphical checks individually and obtain authorization for desktop checks.
 `node scripts/ui/assembly/render-guides.mjs` separately checks real GPU guide
 depth/albedo through alpha-test apertures, preserved narrow HDR marks under
 first-surface optical guidance, coverage behind acrylic, synthetic-noise
-reduction and GPU release. A deterministic noisy signal tests reconstruction.
+reduction and GPU release. An eight-pixel shadow must retain more than 0.065
+of its original 0.09 linear contrast without a material or depth boundary.
+The same noisy signal on a uniform plane must
+reconstruct consistently before and after tilting it in an off-axis perspective
+view.
 An oblique view of a flat acrylic plate with a position-encoded surface behind
 it checks every centre ray against Snell's law. Float depth checks the refracted
 position independently of half-float colour quantization. The same check
@@ -103,7 +122,15 @@ least six total internal reflections. The fixture also measures the linear
 input to the denoiser for three coincident red, green
 and blue softboxes.
 It checks each channel against the expected floor illumination at eight
-and 64 samples to catch incorrect light selection weights.
+and 64 samples to catch incorrect light selection weights. A blocker above
+the camera tests opaque, culled, translucent and alpha-test shadows. Emissive
+strips and rectangles with one-eighth pixel coverage test the unfiltered
+camera samples at 8, 16, 32 and 64 samples, plus a distant perspective view.
+Shifting that view checks the linear guide depths of the strokes and floor
+at 2,000 mm and 2,001 mm with a 0.001 mm near plane. Two overlapping
+emissive planes in separate leaves exercise both BVH traversal orders.
+The guides and unfiltered samples must agree on the first face at equal
+depth and on the nearer face across a 0.01 mm gap from either side.
 
 `node scripts/ui/assembly/render-hmr.mjs` exercises real Next/Turbopack hot
 updates in a private source copy, including retired callbacks, Render toggles,

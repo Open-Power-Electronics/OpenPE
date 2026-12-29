@@ -1,4 +1,5 @@
 export const maxAgentReferences = 8;
+export const maxDraftLength = 16000;
 
 export type DesignReference = {
   kind: 'component' | 'net' | 'sheet';

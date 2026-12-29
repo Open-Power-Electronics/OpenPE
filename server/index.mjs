@@ -49,6 +49,7 @@ import {
 import { createLibraryService } from './library/service.mjs';
 import { libraryAssetFailure } from './library/asset-error.mjs';
 import { registerLibraryDatasheetPreview } from './library/datasheets.mjs';
+import { sendLibraryPreview } from './library/preview-response.mjs';
 import { isLibraryPriceRequest } from './library/prices.mjs';
 import {
   isOnlineLibrary,
@@ -59,6 +60,7 @@ import {
 import { registerAppearance } from './appearance.mjs';
 import { registerAgentSettings } from './agent/settings.mjs';
 import { createAgentCliSettings } from './agent/cli-settings.mjs';
+import { modelRequestPaths } from '../plugins/spice-simulation/host/model-service.mjs';
 import {
   registerSpice,
   runSimulation,
@@ -92,6 +94,7 @@ export async function startServer({
   packedLibraries = false,
   nextpcbFetcher = fetch,
   jlcpcbFetcher = fetch,
+  catalogConnections = {},
   libraryModelFetcher = fetch,
   priceFetcher = fetch,
   simulationRunner = runSimulation,
@@ -140,6 +143,7 @@ export async function startServer({
     dataDir,
     nextpcbFetcher,
     jlcpcbFetcher,
+    catalogConnections,
     modelFetcher: libraryModelFetcher,
     priceFetcher,
     datasheetFetcher,
@@ -276,7 +280,13 @@ export async function startServer({
     ],
     projectRequest,
   );
-  app.use(['/api/simulation/ti-model', '/api/simulation/ti-model-search'], express.json({ limit: '2kb' }));
+  app.use(modelRequestPaths, express.json({ limit: '2kb' }), (error, _req, res, next) => {
+    if (error.type === 'entity.too.large')
+      return res.status(413).json({ error: 'SPICE model requests are limited to 2 KiB.' });
+    if (error.type === 'entity.parse.failed')
+      return res.status(400).json({ error: 'Invalid SPICE model request.' });
+    next(error);
+  });
   app.use('/api/chat/tool-result', express.json({ limit: '40mb' }));
   app.use(['/api/chat/steer', '/api/agent-settings'], express.json({ limit: '128kb' }));
   app.use('/api/raw-kicad/chat', express.json({ limit: '256kb' }));
@@ -474,14 +484,9 @@ export async function startServer({
     const { id, index = '0' } = req.query;
     if (typeof id !== 'string' || id.length > 500 || !/^\d{1,2}$/.test(String(index)))
       return res.status(400).json({ error: 'Invalid model request.' });
-    const control = new AbortController();
-    res.on('close', () => control.abort());
-    try {
-      const result = await libraries.modelResponse(id, Number(index), control.signal);
-      if (!res.destroyed) res.type('application/json; charset=utf-8').send(result);
-    } catch (e) {
-      if (!res.destroyed) res.status(422).json(libraryAssetFailure(e));
-    }
+    return sendLibraryPreview(req, res, (signal, report) =>
+      libraries.modelResponse(id, Number(index), signal, report),
+    );
   });
   app.get('/api/agents', async (req, res) => {
     if (Object.keys(req.query).length)
@@ -912,6 +917,7 @@ export async function startServer({
   return {
     base,
     componentModels,
+    spiceModels: simulations.models,
     describeAgentCli: cli.describe,
     async configureAgentCli(id, file, authorize) {
       await cli.change(id, file, () => {
@@ -935,6 +941,7 @@ export async function startServer({
     setRawKiCadMode(value) {
       if (value === rawKiCad.active()) return;
       rawKiCad.setActive(value);
+      simulations.models.cancel();
       resetAgentSessions();
       for (const { control } of active.values()) control.abort();
       rawTurn?.abort();

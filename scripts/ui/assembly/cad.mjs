@@ -785,7 +785,9 @@ try {
     await canvas.press('Escape');
     assert.equal(await sidebar.getByRole('region', { name: 'CAD solids' }).count(), 0);
     await sidebar
-      .getByText('Select the board, a component or a CAD solid to inspect its properties.')
+      .getByRole('img', {
+        name: 'Select the board, a component or a CAD solid to inspect its properties.',
+      })
       .waitFor();
     await capture('idle');
     await clickSolid(box.id, { x: 0, y: 0, z: box.size.z / 2 });
@@ -1938,7 +1940,7 @@ try {
     const palette = page.getByRole('dialog', { name: 'Solder mask color', exact: true });
     const blue = palette.getByRole('option', { name: 'Blue', exact: true });
     const hex = properties.getByRole('textbox', { name: 'HEX color', exact: true });
-    const reset = palette.getByRole('button', { name: 'Reset to default', exact: true });
+    const reset = palette.getByRole('button', { name: 'Reset', exact: true });
     const swatchColor = () =>
       swatch.locator('span').evaluate(
         (node) =>
@@ -3283,8 +3285,8 @@ try {
   await sidebar.getByRole('region', { name: 'Assembly properties', exact: true }).waitFor();
   assert.equal(await componentProperties.isVisible(), false);
   await sidebar
-    .getByText('Select the board, a component or a CAD solid to inspect its properties.', {
-      exact: true,
+    .getByRole('img', {
+      name: 'Select the board, a component or a CAD solid to inspect its properties.',
     })
     .waitFor();
   assert.deepEqual(
@@ -4781,7 +4783,7 @@ try {
       const picker = inspector.getByRole('textbox', { name: 'Solid HEX color', exact: true });
       const trigger = inspector.getByRole('button', { name: 'Solid color', exact: true });
       const palette = page.getByRole('dialog', { name: 'Solid color', exact: true });
-      const resetColor = palette.getByRole('button', { name: 'Use material color', exact: true });
+      const resetColor = palette.getByRole('button', { name: 'Reset', exact: true });
       const defaultColor = `#${modelCadColor(target).toString(16).padStart(6, '0')}`;
       assert.equal(await picker.inputValue(), defaultColor);
       await trigger.click();

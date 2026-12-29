@@ -15,7 +15,7 @@ import { saveModelRenderSettings, useModelRenderSettings } from './useModelRende
 const parameters = {
   samples: { name: 'Samples per pixel', short: 'Samples', values: renderSampleCounts, unit: '' },
   scale: { name: 'Resolution scale', short: 'Scale', values: renderScales, unit: '×' },
-  rotation: { name: 'Light rotation', short: 'Rotation', values: lightRotations, unit: '°' },
+  rotation: { name: 'Light rotation', short: 'Light', values: lightRotations, unit: '°' },
 };
 
 type Field = keyof typeof parameters;

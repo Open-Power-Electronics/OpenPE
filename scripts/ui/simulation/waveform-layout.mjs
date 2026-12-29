@@ -774,9 +774,7 @@ try {
   const removeButtons = page.getByRole('button', { name: /^Remove (?:V|I)\(/ });
   while (await removeButtons.count()) await removeButtons.first().click();
   assert.equal(await page.locator('.simulation-plot').count(), 0);
-  await page
-    .getByText('Click a wire for voltage or a component for current.', { exact: true })
-    .waitFor();
+  await page.getByText('No waveforms selected.', { exact: true }).waitFor();
   const add = page.getByRole('combobox', { name: 'Add waveform', exact: true });
   await add.press('ArrowDown');
   await add.press('ArrowDown');

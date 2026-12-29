@@ -114,7 +114,7 @@ export async function fetchDatasheet(record, request, signal) {
   throw new Error('Invalid datasheet redirect.');
 }
 
-/** A cancellable worker keeps PDF parsing/rasterization off the service thread. */
+/** The worker can initialize while a catalog transfer is still being validated. */
 export function renderDatasheetPage(
   bytes, page, image, pageCount, signal,
   { includeText = true, operation = 'page', query = '' } = {},
@@ -122,30 +122,48 @@ export function renderDatasheetPage(
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./datasheet-worker.mjs', import.meta.url), {
-      workerData: { bytes: new Uint8Array(bytes), page, image, pageCount, includeText, operation, query },
+      workerData: { page, image, pageCount, includeText, operation, query },
       execArgv: [],
       ...(includeText && operation !== 'attachment'
         ? {}
         : { resourceLimits: { maxOldGenerationSizeMb: 160 } }),
     });
     let settled = false;
+    let response;
     const finish = (error, result) => {
       if (settled) return;
       settled = true;
       signal.removeEventListener('abort', abort);
-      void worker.terminate();
       error ? reject(error) : resolve(result);
     };
-    const abort = () => finish(signal.reason ?? new Error('Datasheet read cancelled.'));
+    const stop = (error) => {
+      if (settled) return;
+      void worker.terminate();
+      finish(error);
+    };
+    const abort = () => stop(signal.reason ?? new Error('Datasheet read cancelled.'));
     signal.addEventListener('abort', abort, { once: true });
-    worker.once('message', (result) =>
-      result.error ? finish(new Error(result.error)) : finish(null, result),
-    );
+    // The worker posts before PDF.js cleanup. Keep the preview slot and cancellation
+    // active until the one-shot worker has released its resources.
+    worker.once('message', (result) => {
+      response = result;
+    });
     worker.once('error', (error) => finish(error));
-    worker.once('exit', () =>
-      finish(new Error('The datasheet reader stopped before completing the page.')),
-    );
+    worker.once('exit', (code) => {
+      if (settled) return;
+      if (code !== 0 || !response)
+        return finish(new Error('The datasheet reader stopped before completing the page.'));
+      if (response.error) finish(new Error(response.error));
+      else finish(null, response);
+    });
     if (signal.aborted) abort();
+    // Transfer only a private copy. The verified source remains available for
+    // other pages, downloads and reviewed documents.
+    Promise.resolve(bytes).then((source) => {
+      if (settled) return;
+      const data = new Uint8Array(source);
+      worker.postMessage(data, [data.buffer]);
+    }).catch(stop);
   });
 }
 

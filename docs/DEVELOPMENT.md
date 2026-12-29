@@ -23,7 +23,7 @@ Run the unsigned Windows NSIS setup wizard, choose the installation folder, then
 offers **Launch OpenPE**. On macOS,
 drag the app from its disk image to Applications.
 
-The macOS beta has no Developer ID or Apple notarization. If macOS cannot verify
+The macOS app has no Developer ID signature or Apple notarization. If macOS cannot verify
 the developer, confirm the download and its published SHA-256 before choosing
 **Open Anyway** in System Settings → Privacy & Security. If macOS reports that
 the app is damaged, stop and report the installer version and checksum.

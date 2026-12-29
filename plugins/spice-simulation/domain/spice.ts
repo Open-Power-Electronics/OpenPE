@@ -17,6 +17,8 @@ import { child, children, val, type SExpr } from '../../../lib/kicad/sexpr';
 import { onWire, samePoint } from '../../../lib/schematic/wiring';
 import { edgeBounds, makeBoundsIndex, queryBoundsIndex } from '../../../lib/pcb/collision';
 import { validateTransientTiming } from './spice-timing';
+import { buildFollower, followerDefaults, isFollower } from './spice-follower';
+import { reviewedComponent, type ReviewedComponent } from './reviewed-components';
 import { powerGrounds } from './power-circuit';
 import { powerProfile, powerSupportError, powerTransient, buildPowerSpice } from './spice-power';
 import {
@@ -174,6 +176,14 @@ export function simulationSupportError(d: SpiceCircuit): string {
   const power = powerProfile(d);
   if (power) return powerSupportError(d, power);
   if (exampleSimulationProfile(d)) return exampleSimulationSupportError(d);
+  if (isFollower(d)) {
+    try {
+      buildFollower(d, followerDefaults());
+      return '';
+    } catch (error) {
+      return (error as Error).message;
+    }
+  }
   for (const p of simulationParts(d)) {
     const fields = partFields(p);
     const passive = activePassiveModel(fields);
@@ -183,8 +193,14 @@ export function simulationSupportError(d: SpiceCircuit): string {
     )
       return `${p.ref}: the selected model requires supported terminals 1 and 2.`;
     const model = effectiveSimulationModelFields(p, fields, {})['Sim.Library'];
-    if (model)
+    if (model) {
+      try {
+        if (reviewedComponent(p, spiceLibrary(d, p))) continue;
+      } catch (error) {
+        return (error as Error).message;
+      }
       return `${p.ref}: external model "${model}" is not included or supported. This schematic cannot be simulated here. Use a supported OpenPE simulation circuit.`;
+    }
     if (!supported.has(p.libId) && !(passive && p.libId === passiveConnectorSymbol))
       return `${p.ref}: no simulation model for ${p.libId}. Use the supported symbols listed in the simulation model documentation.`;
   }
@@ -196,6 +212,7 @@ export function defaultTransient(d: Circuit): TransientConfig {
   const power = powerProfile(d);
   if (power) return powerTransient(power);
   if (exampleSimulationProfile(d)) return exampleTransient(d);
+  if (isFollower(d)) return followerDefaults();
   const parts = simulationParts(d);
   const ports = parts.filter((p) => p.libId === SPICE_PORT);
   const find = (pattern: RegExp) => ports.find((p) => pattern.test(p.value))?.id || '';
@@ -423,6 +440,7 @@ export function buildSpiceDeck(d: SpiceCircuit, input: unknown): SpiceDeck {
   const power = powerProfile(d);
   if (power) return buildPowerSpice(d, c, power);
   if (exampleSimulationProfile(d)) return buildExampleSpice(d, c);
+  if (isFollower(d)) return buildFollower(d, c);
   for (const [key, lo, hi] of [
     ['voltage', 0.01, 1000],
     ['duty', 1, 99],
@@ -446,6 +464,7 @@ export function buildSpiceDeck(d: SpiceCircuit, input: unknown): SpiceDeck {
   // Imported KiCad demos are not automatically executable simulation projects.
   const unsupported = simulationSupportError(d);
   if (unsupported) throw new Error(unsupported);
+  const external = new Map<string, ReviewedComponent>();
   for (const p of simulationParts(d)) {
     // A matching library ID alone cannot establish an electrical pin mapping.
     const pinSignature = (lib: SExpr) => spicePinSignature(unitPins(lib, p.unit || 1));
@@ -460,6 +479,11 @@ export function buildSpiceDeck(d: SpiceCircuit, input: unknown): SpiceDeck {
       throw new Error(
         `${p.ref}: modified pin definitions are not supported by this simulation model.`,
       );
+    const reviewed = reviewedComponent(p, spiceLibrary(d, p));
+    if (reviewed) {
+      external.set(p.id, reviewed);
+      continue;
+    }
     if (
       [
         ...Object.keys(effectiveSimulationModelFields(p, partFields(p), {})).filter(
@@ -500,7 +524,12 @@ export function buildSpiceDeck(d: SpiceCircuit, input: unknown): SpiceDeck {
     throw new Error(
       'For a high-side Buck, connect input to switch pin 2 (drain), PWM to pin 1 (gate), and keep output, ground and pin 3 (source) on separate nets.',
     );
-  const lines = ['OpenPE ideal switching transient', '.options reltol=0.001 abstol=1e-9'];
+  const modelIds = [...new Set([...external.values()].map(({ id }) => id))];
+  const lines = [
+    external.size ? 'OpenPE high-side Buck transient' : 'OpenPE ideal switching transient',
+    '.options reltol=0.001 abstol=1e-9',
+    ...modelIds.map((_, i) => `.include example-model-${i}.lib`),
+  ];
   const initialConditions: SpiceInitialCondition[] = [];
   const adjacency = new Map<string, Set<string>>();
   const connect = (a: string, b: string) => {
@@ -535,6 +564,27 @@ export function buildSpiceDeck(d: SpiceCircuit, input: unknown): SpiceDeck {
           `${p.ref}: the ideal gate drive must connect only to the switch gate and PWM terminal.`,
         );
       connect(a, b);
+      const reviewed = external.get(p.id);
+      if (reviewed) {
+        // A series 0 V source measures total terminal current, including
+        // shunt capacitance, independently of the library's internal names.
+        const sense = `VSENSE${i + 1}`;
+        const internal = `terminal${i + 1}`;
+        const [positive, negative] = reviewed.pins.map((pin) => node(p, pin));
+        const prefix = reviewed.device === 'SUBCKT' ? 'X' : 'D';
+        lines.push(
+          `${sense} ${positive} ${internal} 0`,
+          `${prefix}${i + 1} ${internal} ${negative} ${reviewed.name}`,
+        );
+        identifiers.set(p.id, sense);
+        currentTraces.push({
+          label: `I(${p.ref}) · pin ${reviewed.pins.join(' → ')}`,
+          unit: 'A',
+          vector: `i(${sense.toLowerCase()})`,
+          targets: [{ kind: 'current', id: p.id }],
+        });
+        return;
+      }
       const name = `${kind || 'D'}${i + 1}`;
       identifiers.set(p.id, name);
       const positive = kind ? a : b;
@@ -592,13 +642,22 @@ export function buildSpiceDeck(d: SpiceCircuit, input: unknown): SpiceDeck {
           `${p.ref}: disconnected circuit island. Connect it or remove it before simulating.`,
         );
     }
+  const transistor = external.get(sw.id);
+  const drive = transistor?.source === 'vishay' ? 4.5 : 10;
+  const genericDiodes = simulationParts(d).some(
+    (p) => p.libId === 'Device:D_Schottky' && !external.has(p.id),
+  );
   lines.push(
     `VINPUT ${vin} 0 DC ${c.voltage}`,
-    `VPWM ${gate} ${switching} PULSE(0 10 ${period / 10} ${edge} ${edge} ${pulseWidth} ${period})`,
+    `VPWM ${gate} ${switching} PULSE(0 ${drive} ${period / 10} ${edge} ${edge} ${pulseWidth} ${period})`,
     `VSENSESW ${drain} sensesw 0`,
-    `SMAIN sensesw ${switching} ${gate} ${switching} OPENPE_SWITCH`,
-    '.model OPENPE_SWITCH SW(Ron=0.02 Roff=1e9 Vt=5 Vh=0)',
-    '.model OPENPE_DIODE D(Is=1e-6 N=1.05 Rs=0.02 Cjo=0 Tt=0)',
+    ...(transistor
+      ? [`XMAIN sensesw ${gate} ${switching} ${transistor.name}`]
+      : [
+          `SMAIN sensesw ${switching} ${gate} ${switching} OPENPE_SWITCH`,
+          '.model OPENPE_SWITCH SW(Ron=0.02 Roff=1e9 Vt=5 Vh=0)',
+        ]),
+    ...(genericDiodes ? ['.model OPENPE_DIODE D(Is=1e-6 N=1.05 Rs=0.02 Cjo=0 Tt=0)'] : []),
   );
   const traces: SpiceTrace[] = [
     { label: `V(${output.ref})`, unit: 'V', vector: `v(${out})` },
@@ -633,13 +692,15 @@ export function buildSpiceDeck(d: SpiceCircuit, input: unknown): SpiceDeck {
       unit: 'A',
       vector: 'i(vsensesw)',
       targets: [{ kind: 'current', id: sw.id }],
-      dissipation: {
-        positivePin: '2',
-        negativePin: '3',
-        positiveNode: drain,
-        negativeNode: switching,
-        method: 'switch',
-      },
+      ...(!transistor && {
+        dissipation: {
+          positivePin: '2',
+          negativePin: '3',
+          positiveNode: drain,
+          negativeNode: switching,
+          method: 'switch' as const,
+        },
+      }),
     },
     {
       label: `I(${pwm.ref}) · into PWM source`,
@@ -671,11 +732,28 @@ export function buildSpiceDeck(d: SpiceCircuit, input: unknown): SpiceDeck {
     netlist: lines.join('\n'),
     traces,
     stop: c.stop,
+    ...(modelIds.length && { modelIds, compatibility: 'ps' as const }),
     assumptions: [
-      `${sw.ref}: ideal voltage-controlled switch, Ron 20 mΩ / Roff 1 GΩ; no MOSFET body diode or switching losses.`,
-      'Diodes: generic model, Is 1 µA, N 1.05, Rs 20 mΩ; no charge storage or junction capacitance.',
-      'R, L and C use schematic values; ratings after / are ignored. No ESR, winding resistance, saturation or thermal model.',
-      'PWM is a 0–10 V source referenced to the switch source. DC operating point precedes the transient; this is open-loop operation.',
+      ...simulationParts(d).flatMap((p) => {
+        const model = external.get(p.id);
+        return model
+          ? [
+              `${p.ref} uses ${model.name} from ${model.file}. The file fixes the component parameters.`,
+            ]
+          : [];
+      }),
+      ...(!transistor
+        ? [
+            `${sw.ref}: ideal voltage-controlled switch, Ron 20 mΩ / Roff 1 GΩ; no MOSFET body diode or switching losses.`,
+          ]
+        : []),
+      ...(genericDiodes
+        ? [
+            'Diodes without a library use Is 1 µA, N 1.05, Rs 20 mΩ and no charge storage or junction capacitance.',
+          ]
+        : []),
+      'Passives without a library use schematic values. Ratings after / are ignored. No ESR, winding resistance, saturation or thermal model is added.',
+      `PWM is a 0–${drive} V source referenced to the switch source. DC operating point precedes the transient. Operation is open-loop.`,
     ],
   };
 }

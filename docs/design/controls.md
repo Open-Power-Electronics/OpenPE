@@ -24,7 +24,7 @@ The lower rules align when the right dock starts with Properties and the toolbar
 
 Schematic and Layout start their toolbars with Place/connect on the left with 2 px gaps. All six editor and drawing modes place History after the other left-side controls. In the project editors, an 18 px vertical rule sits at the center height of the first control in each following group, with 8 px clearance on each side. Below 471 px of drawing width, Layout uses a 4 px left inset, no gaps between adjacent buttons and 2 px of clearance on either side of each rule, increasing to 4 px for Plugins.
 
-The full 13-button row fits at 417 px with the same 30 px targets. List, Git, Rule and dock visibility belong to the shared mode-row actions. Project closure belongs to the application header above. Order plugin actions and plugin-specific Properties tabs alphabetically by display name. Schematic shows Pulsim then SPICE. Layout shows EMC Analysis, Layout Parasitics, Layout Thermal and Power Integrity. The Plugins group follows History in the scrollable row with the shared separator and clearance. Omit empty plugin groups.
+The full 13-button row fits at 417 px with the same 30 px targets. List, Git, Rule and dock visibility belong to the shared mode-row actions. Project closure belongs to the application header above. Order plugin actions and plugin-specific Properties tabs alphabetically by display name. Schematic places [Download SPICE models](../plugins/spice-simulation.md#download-spice-models) immediately after Add component in Place and connect. A sine wave inside a circle identifies SPICE models on both the toolbar and the model dialog. The Plugins group contains Pulsim and SPICE. Layout shows EMC Analysis, Layout Parasitics, Layout Thermal and Power Integrity. The Plugins group follows History in the scrollable row with the shared separator and clearance. Omit empty plugin groups.
 
 No standalone Properties button. Git adapts the VS Code source-control structure across editor actions, its window header and Worktree row. Use three round nodes, a balanced curved branch and the shared 2-unit stroke in a centered 20 × 20-unit optical area within the 24-unit viewBox. Adjust the geometry directly; keep node circles round. Wire follows KiCad 10’s Draw Wires diagonal and round caps. Both inherit the surrounding text color and icon size.
 
@@ -75,12 +75,13 @@ Arrow keys resize by 16 px, Home/double-click resets the original size and place
 Shared headers and footers use secondary surfaces and soft rules. Each single-row band matches the editor mode bar height (`--workspace-header-height`, normally 44 px including the outer frame pixel). Center controls with 12 px horizontal and at least 4 px vertical padding. Allow extra height for wrapped actions and titles. Headers use the heading typography token and 20 px command icons in a 28 px framed slot. Empty states use bounded, padded secondary surfaces.
 
 Right-aligned dialog footer actions use visible labels, including secondary
-actions such as Cancel and Reset to default. The local plugin command dialog
-pairs its Run label with the [shared Run icon](../plugins/CONTROLS.md#analysis-dock). Buttons share the
-30 px minimum control height and grow to fit their labels. The row can wrap in
-narrow windows.
-Compact headers use an unframed 20 px icon. Compact text actions share a
-seven-em minimum width, including while busy. Editing footers use text for the
+actions such as Cancel and Reset. The local plugin command dialog
+pairs its Run label with the [shared Run icon](../plugins/CONTROLS.md#analysis-dock).
+Size all text actions in the right-hand group equally, including Refresh and
+Place, disabled actions and busy actions. Use the same seven-em minimum width
+and 30 px control height. Let the longest label size the group. In narrow
+windows wrap the group below feedback and share the available width equally.
+Compact headers use an unframed 20 px icon. Editing footers use text for the
 rightmost action and 30 × 30 px icon buttons for the other actions. Analysis
 footers follow the [analysis dock](../plugins/CONTROLS.md#analysis-dock) rules. Give each action a short
 native `title` and an accessible name.

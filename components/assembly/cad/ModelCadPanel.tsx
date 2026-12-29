@@ -762,7 +762,11 @@ export default function ModelCadPanel({
       }));
     };
     return (
-      <section className="layout-property-section" aria-label="Panel labels">
+      <section
+        className="layout-property-section"
+        aria-label="Panel labels"
+        aria-description="Labels print on the top face. X and Y start at its centre."
+      >
         <div className={styles.geometryHeader}>
           <h3>Panel labels</h3>
           <button
@@ -788,11 +792,6 @@ export default function ModelCadPanel({
             <Plus size={16} aria-hidden />
           </button>
         </div>
-        <p className={styles.labelHint}>
-          {pickingLabel
-            ? 'Click the top face to place the label. Esc cancels.'
-            : 'Print on the top face. X and Y start at its centre.'}
-        </p>
         {draft.labels.length > 1 && (
           <PropertySelect
             label="Panel label"

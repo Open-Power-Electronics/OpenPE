@@ -10,7 +10,7 @@ Choose a project from **Home → Examples**. Each guide below links to the origi
 
 ## Catalog
 
-Home starts with nine featured projects. Select **Load more** for the nine controller references. The **File** menu separates **Examples** and **Reference circuits**. The tables follow the [Home catalog](../../resources/example-catalog/home-manifest.json) in that order.
+Home shows six cards by default. Starred projects come first, followed by featured examples and controller references. Swipe horizontally or use the arrows to see the rest. The **File** menu separates **Examples** and **Reference circuits**. The tables follow the [Home catalog](../../resources/example-catalog/home-manifest.json) in that order.
 
 ### Examples
 
@@ -30,7 +30,7 @@ All nine featured projects include routed boards, [editable enclosures](#enclosu
 
 ### Reference circuits
 
-All nine reference circuits have [reviewed controller data](../components/datasheets.md#coverage) and [SPICE profiles](TESTBENCHES.md#home-profiles-and-verification-scope). Desktop installers omit TI libraries and vendor PDFs. Use **Choose SPICE model** to obtain a required library.
+All nine reference circuits have [reviewed controller data](../components/datasheets.md#coverage) and [SPICE profiles](TESTBENCHES.md#home-profiles-and-verification-scope). Desktop installers omit TI libraries and vendor PDFs. Use [Download SPICE models](../plugins/spice-simulation.md#download-spice-models) on the Schematic toolbar to obtain a required library.
 
 Each controller guide gives the target range for the time-weighted mean over the final 20% of the run. Use the [output checks](TESTBENCHES.md#output-checks) to interpret ripple and drift.
 

@@ -81,6 +81,30 @@ function fixture(
   return { service: createNextPcbLibrary({ fetcher }), calls, fetcher };
 }
 
+test('HQ rechecks connections on validated drawing searches including cached pages', async () => {
+  const { fetcher } = fixture();
+  const hints: string[] = [];
+  const service = createLibraryService({
+    nextpcbFetcher: fetcher,
+    catalogConnections: { NextPCB: () => hints.push('HQ'), JLCPCB: () => hints.push('JLC') },
+  });
+  const input = {
+    action: 'search', library: 'NextPCB', kind: 'symbols', query: 'LM358', includeAssetStatus: true,
+  };
+  try {
+    await service.request({ action: 'categories', source: 'NextPCB', kind: 'symbols' });
+    await assert.rejects(service.request({ ...input, category: '234' }), /category/);
+    await assert.rejects(service.request({ ...input, signal: AbortSignal.abort() }));
+    await service.request({ ...input, query: 'LM', includeAssetStatus: false });
+    assert.deepEqual(hints, []);
+    await service.request(input);
+    await service.request(input);
+    assert.deepEqual(hints, ['HQ', 'HQ']);
+  } finally {
+    service.close();
+  }
+});
+
 test('HQ Online starts search and validates complete order numbers before joining NextPCB CAD', async () => {
   const part = 'AD8368ACPZ-REEL7';
   const { service, calls } = fixture((url, options) => {
@@ -225,6 +249,45 @@ test('HQ applies price, stock and package before resolving CAD, then checks the 
   }
 });
 
+test('HQ opens a checked PDF without a second product read and refreshes on retry or expiry', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const base = 'https://file.elecfans.com/web2/M00/';
+  const input = { id, kind: 'symbols', source: 'huaqiu', page: 1 };
+  for (const expired of [false, true]) {
+    let records = 0;
+    const downloads: string[] = [];
+    const { fetcher } = fixture((url) => {
+      if (url.endsWith('/productDetail'))
+        return json({ ...product, datasheet: base + ++records + '.pdf?ignored=1#anchor' });
+    });
+    const service = createLibraryService({
+      nextpcbFetcher: fetcher,
+      datasheetFetcher: async (url) => {
+        downloads.push(String(url));
+        return new Response(null, { status: 404 });
+      },
+    });
+    try {
+      const detail = await service.request({ action: 'detail', kind: 'symbols', id });
+      assert.equal(detail.hasDatasheet, true);
+      assert.ok(!JSON.stringify(detail).includes(base));
+      await assert.rejects(service.datasheet(input, AbortSignal.abort()));
+      assert.deepEqual(downloads, []);
+      assert.equal(records, 1);
+      if (expired) t.mock.timers.tick(300_001);
+      const first = expired ? 2 : 1;
+      for (const expected of [first, first + 1]) {
+        await assert.rejects(service.datasheet(input, new AbortController().signal), /Could not load/);
+        assert.equal(records, expected);
+        assert.equal(downloads.at(-1), base + expected + '.pdf');
+      }
+      assert.equal(downloads.length, 2);
+    } finally {
+      service.close();
+    }
+  }
+});
+
 test('HQ reuses a verified SKU match across search scopes but rechecks new product identities', async () => {
   const { service, calls } = fixture((url) => {
     if (url === hqSearch) return shopPage([shopRow(), shopRow('LM359', 'MSKSEMI', 43)]);
@@ -246,6 +309,82 @@ test('HQ reuses a verified SKU match across search scopes but rechecks new produ
     assert.deepEqual(calls.filter(({ url }) => url.endsWith('/queryPage'))
       .map(({ options }) => JSON.parse(String(options.body)).desc), ['LM', 'LM359']);
   } finally {
+    service.close();
+  }
+});
+
+test('HQ streams a verified prefix while the shared keyword index is still loading', async () => {
+  const index = Promise.withResolvers<Response>();
+  const { fetcher, calls } = fixture((url, options) => {
+    if (url === hqSearch) {
+      if (JSON.parse(String(options.body)).keyword === 'LM358') return shopPage([shopRow()]);
+      return shopPage([shopRow(), shopRow('LM359', 'MSKSEMI', 43), shopRow('LM360', 'MSKSEMI', 44)]);
+    }
+    if (url.endsWith('/queryPage') && JSON.parse(String(options.body)).desc === 'LM')
+      return index.promise;
+    if (url.endsWith('/productDetail'))
+      return json({ ...product, mpn: JSON.parse(String(options.body)).mpn });
+  });
+  const library = createLibraryService({ nextpcbFetcher: fetcher });
+  const search = { action: 'search', kind: 'symbols', library: 'NextPCB' };
+  try {
+    await library.request({ ...search, query: 'LM358' });
+    const streamed = new Set<string>();
+    const page = library.request({
+      ...search, query: 'LM', includeAssetStatus: true, onEntry: (entry) => streamed.add(entry.id),
+    });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const prefix = [...streamed];
+    index.resolve(json([{ ...row, mpn: 'LM359' }, { ...row, mpn: 'LM360' }], { total: 2 }));
+    const result = await page;
+    assert.deepEqual(prefix, [id]);
+    assert.deepEqual([...streamed], [id, 'NextPCB:9728_LM359', 'NextPCB:9728_LM360']);
+    assert.equal(result.nextOffset, null);
+    assert.equal(calls.filter(({ url }) => url.endsWith('/queryPage')).length, 2);
+  } finally {
+    index.resolve(json([], { total: 0 }));
+    library.close();
+  }
+});
+
+test('HQ releases a stalled speculative index and resumes at the first unverified product', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const held = Promise.withResolvers<Response>();
+  const parts = ['LM358A', 'LM358B', 'LM358C'];
+  let slow: AbortSignal | undefined;
+  const { service, calls } = fixture((url, options) => {
+    const body = JSON.parse(String(options.body));
+    if (url === hqSearch) {
+      const names = body.keyword === 'LM358' ? parts : parts.slice(0, 1);
+      return shopPage(names.map((name, i) => shopRow(name, 'MSKSEMI', 42 + i)));
+    }
+    if (url.endsWith('/queryPage')) {
+      if (body.desc === 'LM358' && !slow) {
+        slow = options.signal!;
+        return held.promise;
+      }
+      const names = body.desc === 'LM358' ? parts : [body.desc];
+      return json(names.map((mpn) => ({ ...row, mpn })), { total: names.length });
+    }
+  });
+  const input = { action: 'search', kind: 'symbols', query: 'LM358', includeAssetStatus: true };
+  try {
+    await service.request({ ...input, query: parts[0] });
+    const waiting = service.request(input);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    t.mock.timers.tick(3_100);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const released = slow?.aborted;
+    held.resolve(json([], { total: 0 }));
+    const first = await waiting;
+    assert.equal(released, true);
+    assert.equal(first.nextOffset, 1);
+    const rest = await service.request({ ...input, offset: first.nextOffset });
+    assert.deepEqual([...first.entries, ...rest.entries].map((e) => e.name), parts);
+    assert.equal(rest.nextOffset, null);
+    assert.equal(calls.filter(({ url }) => url === hqSearch).length, 2);
+  } finally {
+    held.resolve(json([], { total: 0 }));
     service.close();
   }
 });
@@ -309,6 +448,28 @@ test('HQ exact refresh updates an existing page and cannot be overwritten by old
     assert.equal(quote.offers[0].stock, 0);
     assert.equal((await service.request(query)).entries[0].inStock, false);
     assert.equal((await service.request({ ...query, requireStock: true })).entries.length, 0);
+    assert.equal(calls.length, 3);
+  } finally {
+    service.close();
+  }
+});
+
+test('A positive HQ refresh can restore a matching product on an older out-of-stock page', async () => {
+  const { service, calls } = fixture((url, options) => {
+    if (url === hqSearch && JSON.parse(String(options.body)).keyword === 'LM358')
+      return shopPage([{ ...shopRow(), price: [], spotNumber: 0 }]);
+  });
+  const query = { action: 'search', kind: 'symbols', query: 'LM358' };
+  const filtered = { ...query, requirePrice: true, requireStock: true };
+  try {
+    assert.equal((await service.request(query)).entries[0].inStock, false);
+    assert.deepEqual((await service.request(filtered)).entries, []);
+    const refreshed = await service.price(id, new AbortController().signal);
+    const result = await service.request(filtered);
+    assert.equal(result.entries[0].id, id);
+    assert.equal(result.entries[0].inStock, true);
+    assert.equal(result.entries[0].hasPrice, true);
+    assert.equal(result.entries[0].supplyCheckedAt, refreshed.checkedAt);
     assert.equal(calls.length, 3);
   } finally {
     service.close();
@@ -403,6 +564,68 @@ test('HQ storefront and NextPCB matching have independent deadlines and cancel s
     assert.equal(reads.length, 2);
     assert.ok(reads.every(({ options }) => options.signal!.aborted));
   } finally {
+    service.close();
+  }
+});
+
+test('NextPCB shares a single retry when index or product metadata stalls before headers', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const endpoint of ['/queryPage', '/productDetail']) {
+    const sent = Promise.withResolvers<AbortSignal>();
+    let attempts = 0;
+    const { service, calls } = fixture((url, options) => {
+      if (!url.endsWith(endpoint) || ++attempts > 1) return;
+      const { signal } = options;
+      sent.resolve(signal!);
+      return new Promise<Response>((_, reject) => {
+        signal!.addEventListener('abort', () => reject(new TypeError('cancelled')), { once: true });
+      });
+    });
+    const request = endpoint === '/queryPage'
+      ? { action: 'search', kind: 'symbols', query: 'LM358', includeAssetStatus: true }
+      : { action: 'detail', kind: 'symbols', id };
+    const reads = [service.request(request), service.request(request)];
+    try {
+      const first = await sent.promise;
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      t.mock.timers.tick(9_999);
+      assert.equal(first.aborted, false);
+      t.mock.timers.tick(1);
+      assert.equal(first.aborted, true, endpoint);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      t.mock.timers.tick(500);
+      for (const result of await Promise.all(reads))
+        assert.equal(request.action === 'search' ? result.entries[0].id : result.id, id);
+      const sentBodies = calls.filter(({ url }) => url.endsWith(endpoint)).map(({ options }) => options.body);
+      assert.equal(sentBodies.length, 2);
+      assert.equal(sentBodies[0], sentBodies[1]);
+    } finally {
+      service.close();
+      await Promise.allSettled(reads);
+    }
+  }
+});
+
+test('NextPCB native drawing transfers retain their full deadline before headers', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const sent = Promise.withResolvers<AbortSignal>();
+  const reply = Promise.withResolvers<Response>();
+  const { service, calls } = fixture((url, options) => {
+    if (url !== symbolUrl) return;
+    sent.resolve(options.signal!);
+    return reply.promise;
+  });
+  try {
+    const reading = service.request({ action: 'detail', kind: 'symbols', id });
+    const first = await sent.promise;
+    t.mock.timers.tick(12_000);
+    const interrupted = first.aborted;
+    reply.resolve(new Response(symbol));
+    assert.equal((await reading).id, id);
+    assert.equal(interrupted, false);
+    assert.equal(calls.filter(({ url }) => url === symbolUrl).length, 1);
+  } finally {
+    reply.resolve(new Response(symbol));
     service.close();
   }
 });
@@ -572,18 +795,72 @@ test('NextPCB retries a required drawing at the same cursor after a failed nativ
   }
 });
 
+test('NextPCB pad matching alone checks four candidates and resumes without repeating reads', async () => {
+  const parts = Array.from({ length: 6 }, (_, index) => 'LM' + (100 + index));
+  const checked: string[] = [];
+  const { fetcher } = fixture((url, options) => {
+    if (url === hqSearch) return shopPage(parts.map((part, i) => shopRow(part, 'MSKSEMI', i + 1)));
+    if (url.endsWith('/queryPage')) return json(parts.map((mpn) => ({ ...row, mpn })), { total: 6 });
+    if (url.endsWith('/productDetail')) {
+      const { mpn } = JSON.parse(String(options.body));
+      checked.push(mpn);
+      return json({ ...product, mpn });
+    }
+  });
+  const library = createLibraryService({ nextpcbFetcher: fetcher });
+  const input = {
+    action: 'search', kind: 'symbols', library: 'NextPCB', query: 'LM', matchFootprintPads: true,
+  };
+  try {
+    const first = await library.request(input);
+    assert.equal(first.nextOffset, 4);
+    assert.deepEqual(checked, parts.slice(0, 4));
+    const second = await library.request({ ...input, offset: first.nextOffset });
+    assert.equal(second.nextOffset, null);
+    assert.deepEqual([...first.entries, ...second.entries].map((entry) => entry.name), parts);
+    assert.deepEqual(checked, parts);
+  } finally {
+    library.close();
+  }
+});
+
+test('NextPCB pin filters retain the cursor on package failure and use the validated PDF status', async () => {
+  let interrupted = true;
+  const { fetcher } = fixture((url) => {
+    if (url === footprintUrl && interrupted)
+      return new Response(null, { status: 503, headers: { 'Retry-After': '1' } });
+    if (url.endsWith('/productDetail'))
+      return json({ ...product, datasheet: '//file.elecfans.com/web2/M00/a.pdf' });
+  });
+  const library = createLibraryService({ nextpcbFetcher: fetcher });
+  const input = {
+    action: 'search', kind: 'symbols', library: 'NextPCB', query: 'LM358',
+    terminalCount: 2, requireFootprint: true, requireDatasheet: true,
+  };
+  try {
+    await assert.rejects(library.request(input), /NextPCB:9728_LM358.*verify the footprint/);
+    interrupted = false;
+    const retry = await library.request(input);
+    assert.equal(retry.entries[0].id, id);
+    assert.equal(retry.entries[0].hasDatasheet, true);
+    assert.equal(retry.entries[0].footprintPreview, '2d');
+  } finally {
+    library.close();
+  }
+});
+
 test('NextPCB gives slow optional drawings time to finish without starting another wave after ten seconds', async (t) => {
   let now = 0;
   t.mock.method(performance, 'now', () => now);
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const release = Promise.withResolvers<void>();
   const parts = Array.from({ length: 5 }, (_, i) => 'LM' + i);
-  let reads = 0;
+  const reads: AbortSignal[] = [];
   const { fetcher } = fixture((url, options) => {
     if (url === hqSearch) return shopPage(parts.map((part, i) => shopRow(part, 'MSKSEMI', i + 1)));
     if (url.endsWith('/queryPage')) return json(parts.map((mpn) => ({ ...row, mpn })), { total: 5 });
     if (url.endsWith('/productDetail')) {
-      reads++;
+      reads.push(options.signal!);
       return release.promise.then(() => json({ ...product, mpn: JSON.parse(String(options.body)).mpn }));
     }
   });
@@ -594,20 +871,51 @@ test('NextPCB gives slow optional drawings time to finish without starting anoth
   try {
     const pending = service.request(input);
     await new Promise<void>((resolve) => setImmediate(resolve));
-    assert.equal(reads, 4);
+    assert.equal(reads.length, 4);
+    const selected = service.request({ action: 'detail', kind: 'symbols', id: 'NextPCB:9728_LM0' });
     now = 12_000;
     t.mock.timers.tick(now);
+    const interrupted = reads.some((signal) => signal.aborted);
     release.resolve();
-    const page = await pending;
+    const [page, drawing] = await Promise.all([pending, selected]);
+    assert.equal(interrupted, false);
+    assert.equal(drawing.id, page.entries[0].id);
     assert.deepEqual(page.entries.map((entry: LibraryEntry) => entry.footprintPreview),
       ['2d', '2d', '2d', '2d', undefined]);
-    assert.equal(reads, 4);
+    assert.equal(reads.length, 4);
     const again = await service.request(input);
     assert.ok(again.entries.every((entry: LibraryEntry) => entry.footprintPreview === '2d'));
-    assert.equal(reads, 5);
+    assert.equal(reads.length, 5);
   } finally {
     release.resolve();
     service.close();
+  }
+});
+
+test('A disconnected NextPCB host stops optional waves without blocking cached HQ rows', async () => {
+  const parts = Array.from({ length: 17 }, (_, i) => 'LM' + i);
+  let reads = 0;
+  const { fetcher } = fixture((url) => {
+    if (url === hqSearch) return shopPage(parts.map((part, i) => shopRow(part, 'MSKSEMI', i + 1)));
+    if (url.endsWith('/queryPage')) return json(parts.map((mpn) => ({ ...row, mpn })), { total: 17 });
+    if (url.endsWith('/productDetail')) {
+      reads++;
+      throw new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } });
+    }
+  });
+  const library = createLibraryService({ nextpcbFetcher: fetcher });
+  const input = {
+    action: 'search', kind: 'symbols', library: 'NextPCB', query: 'LM', includeAssetStatus: true,
+  };
+  try {
+    const result = await library.request(input);
+    assert.equal(result.entries.length, 16);
+    assert.equal(result.nextOffset, 16);
+    assert.ok(result.entries.every((entry: LibraryEntry) => entry.footprintPreview === undefined));
+    assert.ok(reads > 0 && reads <= 4, 'Only the initial wave should reach the offline host.');
+    await assert.rejects(library.request({ ...input, requireFootprint: true }), /NextPCB:.*retry/i);
+  } finally {
+    library.close();
   }
 });
 
@@ -651,6 +959,164 @@ test('Two HQ pages share four native slots without blocking the next search or a
   } finally {
     release.resolve();
     service.close();
+  }
+});
+
+test('HQ paging prepares only the next four index lookups and releases unused work with the page', async () => {
+  const release = Promise.withResolvers<void>();
+  const lastLookup = Promise.withResolvers<void>();
+  const finishLookup = Promise.withResolvers<void>();
+  const cursor = Promise.withResolvers<number>();
+  let published = false;
+  const lookups: string[] = [];
+  const products: string[] = [];
+  let slow: AbortSignal | undefined;
+  const { fetcher } = fixture((url, options) => {
+    if (url === hqList)
+      return shopPage(Array.from({ length: 38 }, (_, i) => shopRow('LM' + i, 'MSKSEMI', i + 1)));
+    if (url.endsWith('/queryPage')) {
+      const { desc } = JSON.parse(String(options.body));
+      lookups.push(desc);
+      if (desc === 'LM31') {
+        lastLookup.resolve();
+        return finishLookup.promise.then(() => json([{ ...row, mpn: desc }], { total: 1 }));
+      }
+      if (desc === 'LM35' && !slow) {
+        slow = options.signal!;
+        return new Promise<Response>((_, reject) => {
+          options.signal!.addEventListener('abort', () => reject(options.signal!.reason), { once: true });
+        });
+      }
+      const candidate = { ...row, mpn: desc };
+      if (desc === 'LM34') candidate.manufacturer = 'Different';
+      return json([candidate], { total: 1 });
+    }
+    if (url.endsWith('/productDetail')) {
+      const { mpn } = JSON.parse(String(options.body));
+      products.push(mpn);
+      return release.promise.then(() => json({ ...product, mpn }));
+    }
+  });
+  const service = createLibraryService({ nextpcbFetcher: fetcher });
+  const browse = {
+    action: 'search', kind: 'symbols', library: 'NextPCB', includeAssetStatus: true, offset: 16,
+  };
+  const reading = service.request({
+    ...browse, onEntry: () => {}, onCatalog: ({ nextOffset }) => {
+      published = true;
+      cursor.resolve(nextOffset);
+    },
+  });
+  try {
+    await Promise.race([lastLookup.promise, reading]);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(published, false, 'An unfinished match cannot advance the cursor.');
+    assert.deepEqual(lookups.slice(16), ['LM32', 'LM33', 'LM34'], 'Only three index slots are free.');
+    assert.equal(products.length, 4);
+    finishLookup.resolve();
+    assert.equal(await Promise.race([cursor.promise, reading]), 32);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.deepEqual(lookups.slice(16), ['LM32', 'LM33', 'LM34', 'LM35']);
+    assert.equal(slow?.aborted, false);
+    assert.equal(products.length, 4);
+    release.resolve();
+    const page = await reading;
+    assert.equal(page.entries.length, 16);
+    assert.equal(page.nextOffset, 32);
+    assert.equal(slow?.aborted, true);
+    assert.ok(products.every((name) => Number(name.slice(2)) < 32));
+    const next = await service.request({ ...browse, offset: page.nextOffset });
+    assert.deepEqual(
+      next.entries.map((entry: LibraryEntry) => entry.name),
+      ['LM32', 'LM33', 'LM35', 'LM36', 'LM37'],
+    );
+    assert.deepEqual(lookups.slice(20).sort(), ['LM35', 'LM36', 'LM37']);
+  } finally {
+    finishLookup.resolve();
+    release.resolve();
+    service.close();
+    await Promise.allSettled([reading]);
+  }
+});
+
+test('A short HQ append can share unfinished index reads for at most two seconds', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const budgets: AbortController[] = [];
+  t.mock.method(AbortSignal, 'timeout', (ms: number) => {
+    const timer = new AbortController();
+    if (ms === 2_000) budgets.push(timer);
+    else assert.equal(ms, 20_000);
+    return timer.signal;
+  });
+  for (const action of ['cancel', 'expire', 'resume']) {
+    const index = Promise.withResolvers<void>();
+    const drawings = Promise.withResolvers<void>();
+    const cursor = Promise.withResolvers<number>();
+    const slow: AbortSignal[] = [];
+    const lookups: string[] = [];
+    const { fetcher } = fixture((url, options) => {
+      if (url === hqList)
+        return shopPage(Array.from({ length: 21 }, (_, i) => shopRow('LM' + i, 'MSKSEMI', i + 1)));
+      if (url.endsWith('/queryPage')) {
+        const { desc } = JSON.parse(String(options.body));
+        lookups.push(desc);
+        const result = () => json([{ ...row, mpn: desc }], { total: 1 });
+        if (desc !== 'LM17') return result();
+        slow.push(options.signal!);
+        return index.promise.then(result);
+      }
+      if (url.endsWith('/productDetail')) {
+        const { mpn } = JSON.parse(String(options.body));
+        return drawings.promise.then(() => json({ ...product, mpn }));
+      }
+    });
+    const service = createLibraryService({ nextpcbFetcher: fetcher });
+    const control = new AbortController();
+    const input = {
+      action: 'search', kind: 'symbols', library: 'NextPCB', includeAssetStatus: true,
+    };
+    const first = service.request({
+      ...input, offset: 16, signal: control.signal, onEntry: () => {},
+      onCatalog: ({ nextOffset }) => cursor.resolve(nextOffset),
+    });
+    const started = [first];
+    try {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      t.mock.timers.tick(3100);
+      assert.equal(await Promise.race([cursor.promise, first]), 17);
+      assert.equal(slow[0].aborted, false);
+      assert.equal(budgets.length, 1);
+      const deadline = budgets.pop()!;
+      const next = action === 'resume' ? service.request({ ...input, offset: 17 }) : undefined;
+      if (next) started.push(next);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      if (action !== 'cancel') {
+        deadline.abort();
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        assert.equal(slow[0].aborted, action === 'expire');
+      }
+      control.abort(new Error('Left previous page'));
+      await assert.rejects(first, /Left previous page/);
+      assert.equal(slow[0].aborted, action !== 'resume');
+      assert.equal(slow.length, 1, 'No duplicate transfer at the short-page cursor.');
+      assert.deepEqual(lookups, ['LM16', 'LM17', 'LM18', 'LM19', 'LM20']);
+      index.resolve();
+      drawings.resolve();
+      if (next) {
+        const page = await next;
+        assert.deepEqual(
+          page.entries.map((entry: LibraryEntry) => entry.name),
+          ['LM17', 'LM18', 'LM19', 'LM20'],
+        );
+        assert.equal(page.nextOffset, null);
+      }
+    } finally {
+      index.resolve();
+      drawings.resolve();
+      control.abort();
+      service.close();
+      await Promise.allSettled(started);
+    }
   }
 });
 
@@ -907,6 +1373,89 @@ test('NextPCB starts both native reads together and a failed footprint retains i
       for (const release of releases.values()) release(new Response(null, { status: 499 }));
       await pending.catch(() => {});
     }
+  }
+});
+
+test('NextPCB fails a broken symbol immediately and releases its unused package transfer', async () => {
+  const stalled = Promise.withResolvers<Response>();
+  let broken = true;
+  const { service, calls } = fixture((url) => {
+    if (broken && url === symbolUrl) return new Response(null, { status: 404 });
+    if (broken && url === footprintUrl) return stalled.promise;
+  });
+  const request = { action: 'detail', kind: 'symbols', id };
+  try {
+    const failure = assert.rejects(service.request(request), /404/);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const released = calls.find(({ url }) => url === footprintUrl)?.options.signal?.aborted;
+    stalled.resolve(new Response(footprint));
+    await failure;
+    assert.equal(released, true);
+    broken = false;
+    assert.equal((await service.request(request)).footprintPreview, '2d');
+  } finally {
+    stalled.resolve(new Response(footprint));
+    service.close();
+  }
+});
+
+test('A malformed NextPCB symbol leaves an independent footprint preview on the same transfer', async () => {
+  const symbolResponse = Promise.withResolvers<Response>();
+  const packageResponse = Promise.withResolvers<Response>();
+  const { service, calls } = fixture((url) => {
+    if (url === symbolUrl) return symbolResponse.promise;
+    if (url === footprintUrl) return packageResponse.promise;
+  });
+  try {
+    const failure = assert.rejects(
+      service.request({ action: 'detail', kind: 'symbols', id }),
+      /exactly one component/,
+    );
+    const preview = service.request({ action: 'detail', kind: 'footprints', id });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    symbolResponse.resolve(new Response('(kicad_symbol_lib (version 20231120))'));
+    await failure;
+    const reads = calls.filter(({ url }) => url === footprintUrl);
+    assert.equal(reads.length, 1);
+    assert.equal(reads[0].options.signal?.aborted, false);
+    packageResponse.resolve(new Response(footprint));
+    assert.deepEqual((await preview).pads, ['1', '2']);
+  } finally {
+    symbolResponse.resolve(new Response(symbol));
+    packageResponse.resolve(new Response(footprint));
+    service.close();
+  }
+});
+
+test('NextPCB retains four viewed drawing pairs across status scans without extending their expiry', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const { service, calls } = fixture((url, options) => {
+    if (url.endsWith('/productDetail'))
+      return json({ ...product, mpn: JSON.parse(String(options.body)).mpn });
+  });
+  const lookup = (i: number, kind = 'symbols') =>
+    service.request({ action: 'detail', kind, id: 'NextPCB:9728_LM' + i });
+  const reads = () => calls.filter(({ url }) => url === symbolUrl || url === footprintUrl).length;
+  try {
+    for (let i = 0; i < 5; i++) await lookup(i);
+    for (let i = 10; i < 30; i++)
+      await service.assetStatus('NextPCB:9728_LM' + i, new AbortController().signal);
+    const before = reads();
+    t.mock.timers.tick(299_000);
+    for (let i = 1; i < 5; i++) {
+      (await lookup(i)).symbol.length = 0;
+      (await lookup(i, 'footprints')).pads.length = 0;
+    }
+    assert.ok((await lookup(1)).symbol.length);
+    assert.deepEqual((await lookup(1, 'footprints')).pads, ['1', '2']);
+    assert.equal(reads(), before);
+    await lookup(0);
+    assert.equal(reads(), before + 2, 'The oldest selection must be evicted.');
+    t.mock.timers.tick(1_001);
+    await lookup(1);
+    assert.equal(reads(), before + 4, 'Viewing must not renew the five-minute lifetime.');
+  } finally {
+    service.close();
   }
 });
 
@@ -1273,6 +1822,72 @@ test('NextPCB foreign and malformed model paths warn on symbols and reject packa
     } finally {
       service.close();
     }
+  }
+});
+
+test('NextPCB shares encoded previews until the provider record expires and always rechecks adoption', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const modelUrl = 'https://file.eda.cn/web1/M00/05/6B/provider.step';
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  let downloads = 0;
+  let parses = 0;
+  let available = true;
+  const { fetcher } = fixture((url) => {
+    if (url.endsWith('/productDetail'))
+      return json({
+        ...product,
+        cadUrlList: [...product.cadUrlList, { type: '3d', fileUrl: modelUrl }],
+      });
+    if (url === footprintUrl) {
+      t.mock.timers.tick(10_000);
+      return new Response(
+        footprint.replace(/\)$/, ' (model "${KICAD6_3DMODEL_DIR}/Diode_THT.3dshapes/D_DO35.wrl"))'),
+      );
+    }
+    if (url === modelUrl) {
+      downloads++;
+      return available ? new Response('ISO-10303-21;\nDATA;') : new Response(null, { status: 404 });
+    }
+  });
+  const service = createLibraryService({
+    nextpcbFetcher: fetcher,
+    stepParserPool: {
+      prepare: () => assert.fail('NextPCB may have a prepared mesh.'),
+      run: async (_bytes, signal) => {
+        parses++;
+        started.resolve();
+        await finish.promise;
+        signal?.throwIfAborted();
+        return Buffer.from('{"meshes":[]}');
+      },
+      close() {},
+    },
+  });
+  const read = (signal?: AbortSignal) => service.modelResponse(id, 0, signal);
+  try {
+    const control = new AbortController();
+    const first = read(control.signal);
+    await started.promise;
+    const other = read();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    control.abort();
+    finish.resolve();
+    await assert.rejects(first);
+    const body = await other;
+    assert.equal(downloads, 1);
+    assert.equal(parses, 1);
+    available = false;
+    assert.deepEqual(await read(), body);
+    assert.equal(downloads, 1);
+    await assert.rejects(service.componentModelBytes(id, 0), /404/);
+    assert.equal(downloads, 2);
+    t.mock.timers.tick(290_001);
+    await assert.rejects(read(), /404/);
+    assert.equal(downloads, 3);
+  } finally {
+    finish.resolve();
+    service.close();
   }
 });
 

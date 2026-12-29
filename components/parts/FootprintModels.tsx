@@ -338,8 +338,8 @@ export default function FootprintModels({
                 {!models.length && (
                   <p className="component-model-empty">
                     {footprint.models === undefined
-                      ? 'Using models from the footprint library. Add a file to set an explicit model.'
-                      : 'No models assigned. Add a STEP file or choose from the library.'}
+                      ? 'Using footprint library models.'
+                      : 'No models assigned.'}
                   </p>
                 )}
                 <div className="property-actions">
@@ -384,9 +384,8 @@ export default function FootprintModels({
                     )}
                   </Suspense>
                 ) : (
-                  <div className="component-model-preview-empty">
+                  <div className="component-model-preview-empty" role="img" aria-label="No model">
                     <ModelIcon size={36} strokeWidth={1} />
-                    <p>Add a model to preview its geometry.</p>
                   </div>
                 )}
               </div>

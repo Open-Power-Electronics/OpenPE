@@ -25,7 +25,7 @@ Releases API over the system network, omitting credentials and rejecting
 redirects. The request has an eight-second deadline and a 1 MiB response cap.
 The host selects the highest eligible `vN.N.N` version newer than the installed
 app with an uploaded, size- and SHA-256-described artifact for its installer.
-Public Beta releases with numeric tags qualify. Explicit Update starts the
+The updater also accepts published prereleases with numeric tags. Explicit Update starts the
 download over HTTPS from the fixed release route with one permitted redirect to
 GitHub's release-asset origin. The host streams to a private temporary file,
 bounds the download by the declared size and GitHub's 2 GiB asset limit, and

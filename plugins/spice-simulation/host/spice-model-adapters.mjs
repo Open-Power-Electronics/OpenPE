@@ -1,6 +1,42 @@
 import { createHash } from 'node:crypto';
+import reviewedLibraries from '../resources/reviewed-libraries.json' with { type: 'json' };
 import { adaptLm2596Adjustable } from './spice-lm2596-adj.mjs';
 import { adaptLm25017 } from './spice-lm25017.mjs';
+
+// Multi-part catalogs contain unrelated dialects and duplicate internal names.
+// Keep their complete original bytes in storage and the result identity. Feed
+// only the audited definition and its fixed dependencies to the private solver.
+export function prepareComponentLibrary(id, bytes) {
+  const entry = reviewedLibraries.find((item) => item.id === id);
+  if (!entry) return bytes;
+  if (!Buffer.isBuffer(bytes) || createHash('sha256').update(bytes).digest('hex') !== entry.sha256)
+    throw new Error(`The original ${entry.file} failed its integrity check.`);
+  const names = entry.source === 'coilcraft' ? [entry.name, 'Model1D'] : [entry.name];
+  if (!['infineon', 'wurth', 'coilcraft', 'st'].includes(entry.source)) return bytes;
+  const lines = bytes.toString('latin1').split(/\r\n?|\n/);
+  const parts = names.map((name) => {
+    const subcircuit = entry.device === 'SUBCKT';
+    const directive = subcircuit ? '.subckt' : '.model';
+    const starts = [];
+    for (const [i, line] of lines.entries()) {
+      if (!line.trimStart().startsWith('.')) continue;
+      const [type, identifier] = line.trim().split(/\s+/, 2);
+      if (type.toLowerCase() === directive && identifier === name) starts.push(i);
+    }
+    if (starts.length !== 1) throw new Error(`Missing unique verified definition for ${name}.`);
+    const start = starts[0];
+    let end = start + 1;
+    if (subcircuit) {
+      while (end < lines.length && !/^\s*\.ends\b/i.test(lines[end])) end++;
+      if (end === lines.length) throw new Error(`Incomplete verified subcircuit ${name}.`);
+      end++;
+    } else {
+      while (end < lines.length && /^\s*\+/.test(lines[end])) end++;
+    }
+    return lines.slice(start, end).join('\n') + '\n';
+  });
+  return Buffer.from(parts.join('\n'), 'latin1');
+}
 
 const modelId = 'reference-lmr70503';
 const modelSha256 = '1d661a243a8a44cab8f6e67448dfdafcc96249dea54f35927b25283e01e7aba9';

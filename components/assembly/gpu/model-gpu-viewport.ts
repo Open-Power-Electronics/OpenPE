@@ -114,6 +114,10 @@ export async function requestModelGPUViewport(
         return painted;
       },
       invalidate,
+      invalidateShadows() {
+        // Moving the key light does not change any material pipelines.
+        shadowed = painted = false;
+      },
       warm(scene: THREE.Scene, camera: THREE.Camera, bounds: THREE.Box3) {
         if (failure) throw failure;
         if (linkFailure) throw linkFailure;

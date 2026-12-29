@@ -580,7 +580,7 @@ try {
       'Layout',
       'Assembly',
     ]);
-    const severityCounts = { Schematic: 14, Layout: 8, Assembly: 1 };
+    const severityCounts = { Schematic: 15, Layout: 8, Assembly: 1 };
     assert.equal(await checks.getByRole('combobox').count(), severityCounts[category]);
     assert.equal(await checks.getByRole('spinbutton').count(), 0);
     await assertRuleHeadingIcon(checks, 'Severity levels', 'list-checks');
@@ -655,8 +655,7 @@ try {
       .locator('xpath=ancestor::*[contains(@class, "status-bar")]')
       .first()
       .boundingBox();
-    const trigger = await action.boundingBox();
-    assert.ok(Math.abs(bounds.x - trigger.x) <= 1);
+    assert.ok(Math.abs(bounds.x - footer.x - 4) <= 1, 'Rule uses the leading status-bar inset.');
     assert.ok(bounds.width <= 385 && bounds.width <= drawing.width - 8);
     assert.ok(bounds.y > drawing.y);
     assert.ok(Math.abs(bounds.y + bounds.height + 8 - footer.y) <= 2);
@@ -1346,7 +1345,7 @@ try {
     for (const [name, count] of [
       ['Pin & net checks', 6],
       ['Wiring & markers', 5],
-      ['Symbols & pins', 3],
+      ['Symbols & pins', 4],
     ]) {
       const group = ruleGroup(checks, name);
       assert.equal(await group.getByRole('combobox').count(), count);
@@ -1453,7 +1452,7 @@ try {
       exact: true,
     });
     const done = settings.getByRole('button', { name: 'Done', exact: true });
-    const reset = settings.getByRole('button', { name: 'Reset to default', exact: true });
+    const reset = settings.getByRole('button', { name: 'Reset', exact: true });
     await annular.fill('1000.1');
     await checks.getByRole('combobox', { name: 'Board outline severity', exact: true }).focus();
     await numericalLimits
@@ -1880,7 +1879,7 @@ try {
       await ruleSettings.locator('.dialog-header .dialog-icon svg.lucide-clipboard-check').count(),
       1,
     );
-    await assertFooterActions(ruleSettings.locator('.dialog-footer'), ['Reset to default', 'Done']);
+    await assertFooterActions(ruleSettings.locator('.dialog-footer'), ['Reset', 'Done']);
     const bounds = await ruleSettings.boundingBox();
     assert.ok(Math.abs(bounds.width - settingsBounds.width) <= 1);
     assert.ok(Math.abs(bounds.height - settingsBounds.height) <= 1);
@@ -2086,7 +2085,10 @@ try {
   assert.equal(await assignments.count(), 3);
   await assignment.check();
   await button('Edit tag Power stage').click();
-  await setupPanel.getByText('Changes apply to all components with this tag.').waitFor();
+  assert.equal(
+    await button('Apply tag').getAttribute('aria-description'),
+    'Changes apply to all components with this tag.',
+  );
   await tagName.fill('Switches');
   await button('Apply tag').click();
   await button('Edit tag Switches').waitFor();

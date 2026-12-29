@@ -43,6 +43,7 @@ import LoadingSignal from '../LoadingSignal';
 import { SidebarIcon } from '../SidebarToggle';
 import { guardButtonActivation } from '../button-activation';
 import WorkspaceLoading from '../WorkspaceLoading';
+import type { LoadingProgress } from '@/lib/loading-progress';
 
 const inset = 8;
 const pageGap = 12;
@@ -144,6 +145,7 @@ function usePdfDocument(
   }>({ count: 0, pages: [], sizes: {} });
   const { count, pages, sizes } = pdf;
   const [failedPages, setFailedPages] = useState(() => new Set<number>());
+  const [transfer, setTransfer] = useState<{ page: number; progress: LoadingProgress }>();
   const needed = Array.from(
     { length: range.end - range.current + 1 },
     (_, index) => range.current + index,
@@ -154,6 +156,7 @@ function usePdfDocument(
   );
 
   useEffect(() => {
+    setTransfer(undefined);
     if (!active || pending === undefined) return;
     const control = new AbortController();
     void (async () => {
@@ -161,6 +164,7 @@ function usePdfDocument(
         const value = await readLibraryDatasheet(
           { id, kind, source, page: pending },
           control.signal,
+          (progress) => setTransfer(progress && { page: pending, progress }),
         );
         if (control.signal.aborted) return;
         if (value === null) {
@@ -201,6 +205,7 @@ function usePdfDocument(
     setRange,
     retry,
     loadingPage: pending !== undefined,
+    transfer: transfer?.page === pending ? transfer : undefined,
   };
 }
 
@@ -266,7 +271,7 @@ export default function LibraryDatasheet({
   const search = useLibraryPdfSearch(identity, active && searchOpen && !output.task);
   const selectedMatch = selection?.query === search.query ? selection.index : -1;
   const position = useRef<ReadingPosition>({ page: 1, x: 0.5, y: 0 });
-  const { count, pages, sizes, failedPages, range, setRange, retry, loadingPage } = usePdfDocument(
+  const { count, pages, sizes, failedPages, range, setRange, retry, loadingPage, transfer } = usePdfDocument(
     id,
     kind,
     source,
@@ -656,6 +661,7 @@ export default function LibraryDatasheet({
           pages={pages}
           sizes={sizes}
           failedPages={failedPages}
+          transfer={transfer}
           onRetry={retryPage}
           name={name}
           zoom={zoom}
@@ -751,7 +757,12 @@ export default function LibraryDatasheet({
         )}
       </div>
     ) : (
-      <PdfPageStatus label="Loading PDF" failed={failedPages.has(1)} onRetry={() => retryPage(1)} />
+      <PdfPageStatus
+        label="Loading PDF"
+        progress={transfer?.progress}
+        failed={failedPages.has(1)}
+        onRetry={() => retryPage(1)}
+      />
     );
   if (!active) return null;
   return (
@@ -805,14 +816,17 @@ export default function LibraryDatasheet({
 
 function PdfPageStatus({
   label,
+  progress,
   failed,
   onRetry,
 }: {
   label: string;
+  progress?: LoadingProgress;
   failed: boolean;
   onRetry: () => void;
 }) {
-  if (!failed) return <WorkspaceLoading panel label={label} />;
+  if (!failed)
+    return <WorkspaceLoading panel label={label} progress={progress} detail={progress && 'Downloading PDF'} />;
   return (
     <div className="library-pdf-status">
       <p className="dialog-error" role="alert">
@@ -835,6 +849,7 @@ function PdfDocumentViewport({
   pages,
   sizes,
   failedPages,
+  transfer,
   onRetry,
   name,
   zoom,
@@ -851,6 +866,7 @@ function PdfDocumentViewport({
   pages: DatasheetPage[];
   sizes: Record<number, PageSize>;
   failedPages: ReadonlySet<number>;
+  transfer?: { page: number; progress: LoadingProgress };
   onRetry: (page: number) => void;
   name: string;
   zoom: PdfZoom;
@@ -1026,6 +1042,7 @@ function PdfDocumentViewport({
               ) : (
                 <PdfPageStatus
                   label={`Loading PDF page ${page}`}
+                  progress={transfer?.page === page ? transfer.progress : undefined}
                   failed={failedPages.has(page)}
                   onRetry={() => onRetry(page)}
                 />

@@ -8,6 +8,69 @@ import { atomicWrite } from '../../server/atomic-write.mjs';
 
 const { RecentProjects } = createRequire(import.meta.url)('../../electron/recent-projects.cjs');
 
+test('Starred survives removal, history churn and rename independently of pins', async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'openpe-stars-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const open = () => new RecentProjects(dir, atomicWrite);
+  const store = open();
+  const catalog = new Set(['example:demo', 'example:reference']);
+  const file = path.join(dir, 'Personal.kicad_pro');
+  await store.remember(file);
+  const [entry] = (await store.list()).entries;
+  assert.equal(await store.listStarred(), undefined);
+  await Promise.all([
+    store.setStarred(entry.id, true, catalog),
+    store.setStarred('demo', true, catalog),
+    store.setStarred('reference', true, catalog),
+    store.setStarred('demo', false, catalog),
+    store.setStarred(entry.id, true, catalog),
+  ]);
+  assert.deepEqual((await store.list()).entries, [entry]);
+  await store.remove(entry.id);
+  assert.equal(await open().resolve(entry.id), file);
+  await store.remember(file);
+  for (let i = 0; i < 33; i++) await store.remember(path.join(dir, i + '.kicad_pro'));
+  assert.ok(!(await store.list()).entries.some((item: { id: string }) => item.id === entry.id));
+  assert.equal(await open().resolve(entry.id), file);
+  const next = path.join(dir, 'Renamed.kicad_pro');
+  await store.remember(next, file);
+  await assert.rejects(open().resolve(entry.id), /no longer listed/);
+  const { entries, examples } = await open().listStarred();
+  assert.deepEqual(examples, ['reference']);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].description, next);
+  await store.setStarred('reference', false, catalog);
+  await store.remove(entries[0].id);
+  await store.setStarred(entries[0].id, false, catalog);
+  assert.deepEqual(await open().listStarred(), { entries: [], examples: [] });
+  await assert.rejects(store.resolve(entries[0].id), /no longer listed/);
+});
+
+test('Starred preserves damaged preferences and rejects unlisted or foreign targets', async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'openpe-stars-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = new RecentProjects(dir, atomicWrite);
+  const catalog = new Set(['example:demo']);
+  await assert.rejects(store.setStarred(path.join(dir, 'file.kicad_pro'), true, catalog));
+  await assert.rejects(store.setStarred('recent:' + '0'.repeat(64), true, catalog));
+  await assert.rejects(store.setStarred('demo', 'yes', catalog));
+  await assert.rejects(store.setStarred('unknown', true, catalog));
+  for (const data of [
+    { version: 1, files: ['../bad.kicad_pro'], examples: [] },
+    { version: 1, files: [], examples: ['demo', 'demo'] },
+    { version: 1, files: [], examples: [], extra: true },
+    { version: 2, files: [], examples: [] },
+  ]) {
+    const raw = JSON.stringify(data);
+    await writeFile(store.starsFile, raw);
+    await assert.rejects(store.listStarred());
+    await assert.rejects(store.setStarred('demo', true, catalog));
+    await store.remember(path.join(dir, 'valid.kicad_pro'));
+    assert.equal((await store.list()).entries.length, 1);
+    assert.equal(await readFile(store.starsFile, 'utf8'), raw);
+  }
+});
+
 test('Rename moves a Recent pin and retires the previous opaque location', async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), 'openpe-recent-rename-'));
   const store = new RecentProjects(dir, atomicWrite);

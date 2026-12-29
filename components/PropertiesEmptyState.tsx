@@ -13,12 +13,11 @@ export default function PropertiesEmptyState({
   children,
 }: {
   icon: LucideIcon;
-  children: React.ReactNode;
+  children: string;
 }) {
   return (
-    <div className="properties-empty-state">
+    <div className="properties-empty-state" role="img" aria-label={children}>
       <Icon size={28} aria-hidden="true" />
-      <p>{children}</p>
     </div>
   );
 }

@@ -330,7 +330,7 @@ export default function RuleSettings({
       footer={
         <div className="dialog-footer-toolbar">
           <FooterAction
-            label="Reset to default"
+            label="Reset"
             variant="secondary"
             disabled={!!blockedReason}
             onPointerDown={(event) => {

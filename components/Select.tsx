@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { Check, ChevronDown, ChevronRight } from 'lucide-react';
+import { isCommandModifier } from '@/lib/command-modifier';
 import { scrollMovesAnchor } from '@/lib/popup-scroll';
 
 export type SelectOption = {
@@ -17,6 +18,7 @@ export type SelectOption = {
   label: string;
   keyShortcuts?: string;
   description?: ReactNode;
+  ariaDescription?: string;
   icon?: ReactNode;
   muted?: boolean;
   disabled?: boolean;
@@ -396,6 +398,7 @@ export default function Select({
         key={option.value}
         id={`${menuId(level)}-${index}`}
         role="option"
+        aria-description={option.ariaDescription}
         aria-selected={value === option.value}
         aria-disabled={option.disabled || undefined}
         aria-keyshortcuts={option.keyShortcuts}
@@ -453,6 +456,18 @@ export default function Select({
         onBlur={() => setOpen(false)}
         onKeyDown={(e) => {
           if (!enabled) return;
+          // A completed selection returns focus to the trigger. Keep the
+          // workbench's Save and Save as shortcuts available after dismissal.
+          if (
+            !open &&
+            !e.repeat &&
+            !e.altKey &&
+            !e.nativeEvent.isComposing &&
+            e.nativeEvent.keyCode !== 229 &&
+            isCommandModifier(e) &&
+            e.key.toLowerCase() === 's'
+          )
+            return;
           e.stopPropagation();
           if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) {
             if (e.key === 'Enter' || e.key === 'Escape' || e.key === ' ') e.preventDefault();
@@ -521,7 +536,7 @@ export default function Select({
           }
         }}
       >
-        {icon}
+        {icon && !iconOnly ? <span className="select-leading-icon">{icon}</span> : icon}
         {!iconOnly &&
           (displayValue ??
             (fitLabels ? (
@@ -539,7 +554,7 @@ export default function Select({
               <span className="select-value">{selectionLabel}</span>
             )))}
         {suffix}
-        {showChevron && <ChevronDown size={14} />}
+        {showChevron && <ChevronDown className="select-chevron" size={14} aria-hidden />}
       </button>
       {open &&
         enabled &&

@@ -48,8 +48,10 @@ export type ModelPathTracer = {
   readonly compiling: boolean;
   setScene(scene: THREE.Scene, camera: THREE.Camera): void;
   updateCamera(camera: THREE.Camera): void;
+  setSampleTarget(samples: number): void;
+  updateLighting(): void;
   resize(width: number, height: number): void;
-  reset(): void;
+  reset(keepGuides?: boolean): void;
   pause(): void;
   renderSample(): void;
   present(camera: THREE.Camera, selected: THREE.Object3D[]): void;
@@ -126,7 +128,7 @@ export function createModelStudioRenderer(
   settings: ModelRenderSettings,
   dependencies: ModelStudioRendererDependencies = defaults,
 ) {
-  const target = settings.samples;
+  let target = settings.samples;
   const physical = dependencies.createScene(content, undefined, settings);
   const preview = renderer.createLivePreview(originalScene, helpers);
   const createTracer = () =>
@@ -137,7 +139,7 @@ export function createModelStudioRenderer(
       target,
       MODEL_RENDER_COMPILE_TIMEOUT_MS,
     );
-  let tracer: ModelPathTracer | undefined, camera: THREE.Camera | undefined;
+  let retainedTracer: ModelPathTracer | undefined, camera: THREE.Camera | undefined;
   let retainedCameraBasis = '',
     retainedSceneBasis = '';
   let presentedSamples = -1;
@@ -147,30 +149,59 @@ export function createModelStudioRenderer(
   const presentedDrawingSize = new THREE.Vector2();
   let needsSync = true,
     needsSceneUpload = true,
+    needsLighting = false,
     moved = false,
     disposed = false,
     width = 0,
     height = 0;
   return {
     get backend() {
-      return tracer && 'webgpu';
+      return retainedTracer && 'webgpu';
     },
     get samples() {
-      return tracer?.samples ?? 0;
+      return retainedTracer?.samples ?? 0;
+    },
+    updateSettings(next: ModelRenderSettings) {
+      if (next.rotation !== settings.rotation) preview.invalidateShadows();
+      for (const key of Object.keys(settings) as (keyof ModelRenderSettings)[]) {
+        if (key !== 'samples' && key !== 'scale' && settings[key] !== next[key]) {
+          needsLighting = true;
+          break;
+        }
+      }
+      // Supported targets fall on presentation boundaries. No submitted
+      // batch can overshoot a target that is still ahead of the current ray.
+      const passedTarget = next.samples < target && (retainedTracer?.samples ?? 0) >= next.samples;
+      // Several scale settings can reach the same pixel or dimension limit.
+      // Compare against the last traced grid. The next draw also checks the
+      // live viewport, including any resize while this view was hidden.
+      const grid =
+        next.scale !== settings.scale && modelRenderWorkingSize(drawing, css, next.scale);
+      const resized = grid && (grid.width !== width || grid.height !== height);
+      if (needsLighting || resized || passedTarget) {
+        retainedTracer?.reset(!resized && next.floor === settings.floor);
+        presentedSamples = -1;
+      }
+      settings = next;
+      target = next.samples;
+      retainedTracer?.setSampleTarget(target);
     },
     invalidate() {
       if (!disposed) {
-        tracer?.pause();
+        retainedTracer?.pause();
         physical.cancelSync();
         needsSync = true;
       }
     },
     pause() {
-      tracer?.pause();
+      retainedTracer?.pause();
     },
     render(sourceCamera: THREE.Camera, options: ModelStudioRenderOptions): ModelRenderProgress {
       if (disposed) throw new Error('The path tracer has been disposed.');
       const started = performance.now();
+      // Link scene-independent programs while the physical scene is copied.
+      // A moving first view still needs only the live preview.
+      const tracer = options.moving ? undefined : (retainedTracer ??= createTracer());
       const sceneBasis = JSON.stringify([
         options.dark,
         ...options.bounds.min.toArray(),
@@ -198,28 +229,35 @@ export function createModelStudioRenderer(
           return { samples: 0, complete: false, preparing: true };
         }
       }
+      if (needsLighting) {
+        physical.updateLighting(settings, options.bounds, options.dark);
+        if (!needsSceneUpload) retainedTracer?.updateLighting();
+        needsLighting = false;
+      }
       const nextCameraBasis = cameraBasis(sourceCamera),
         changedCamera = boundsChanged || nextCameraBasis !== retainedCameraBasis;
       if (changedCamera || !camera) {
         camera = copyRenderCamera(sourceCamera, camera, options.bounds);
         retainedCameraBasis = nextCameraBasis;
+        // A preview or shadow refresh can take several ticks. Carry a
+        // projection change through them even when the new pose stays put.
+        if (!preview.ready && !needsSceneUpload) moved = true;
       }
       if (!preview.ready && !preview.warm(physical.scene, camera!, options.bounds)) {
         // Give input a turn after preparing a large set of preview shaders.
-        if (!options.moving && performance.now() - started < 12 && needsSceneUpload) {
+        if (tracer && performance.now() - started < 12 && needsSceneUpload) {
           // The worker can bake the tree while the live shaders link.
           // Paint and environment uploads wait for prepareImages().
-          tracer ??= createTracer();
           tracer.setScene(physical.scene, camera!);
           needsSceneUpload = false;
           moved = true;
         }
         return { samples: 0, complete: false, preparing: true };
       }
-      if (options.moving) {
+      if (!tracer) {
         // Invalidate the accumulated samples once when motion starts.
         // Later changes to the pose only redraw the responsive preview.
-        if (!moved) tracer?.reset();
+        if (!moved) retainedTracer?.reset();
         moved = true;
         presentedSamples = -1;
         preview.render(physical.scene, camera!, options.bounds, options.selected);
@@ -227,15 +265,13 @@ export function createModelStudioRenderer(
       }
       // Show the studio preview before starting the first trace batch.
       if (!preview.ready) {
-        tracer?.reset();
+        if (moved || needsSceneUpload) tracer.reset();
         preview.render(physical.scene, camera!, options.bounds, options.selected);
         presentedSamples = 0;
         renderer.getDrawingBufferSize(presentedDrawingSize);
         return { samples: 0, complete: false };
       }
-      tracer ??= createTracer();
-      // Pipeline creation may overlap the texture worker. Keep the live
-      // scene interactive while waiting for the exact copper and light maps.
+      // Keep the live scene interactive until the copper and light maps are ready.
       if (!physical.prepareImages()) {
         if (changedCamera || !options.continuation) {
           preview.render(physical.scene, camera!, options.bounds, options.selected);
@@ -266,7 +302,6 @@ export function createModelStudioRenderer(
         width = nextWidth;
         height = nextHeight;
       }
-      if (tracer.samples < target) tracer.renderSample();
       const completed = modelRenderPresentationSample(tracer.samples, target);
       const selected = options.selected ?? [];
       if (
@@ -282,16 +317,19 @@ export function createModelStudioRenderer(
         presentedDrawingSize.copy(drawing);
         presentedSelection = [...selected];
       }
+      // Presentation and tracing share one ordered queue. Let a finished
+      // image reach the canvas before submitting another batch of rays.
+      if (tracer.samples < target) tracer.renderSample();
       return {
         samples: tracer.samples,
-        complete: tracer.samples >= target && !tracer.compiling,
+        complete: completed === target && !tracer.compiling,
       };
     },
     dispose() {
       if (disposed) return;
       disposed = true;
       try {
-        tracer?.dispose();
+        retainedTracer?.dispose();
       } finally {
         preview.dispose();
         physical.dispose();

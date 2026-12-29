@@ -464,7 +464,7 @@ try {
   );
   await page.waitForFunction(
     (count) => document.querySelectorAll('.home-example-preview > svg > defs').length === count,
-    homeManifest.examples.length,
+    6,
   );
   assert.ok(
     requested.has(previewChunk),
@@ -503,13 +503,13 @@ try {
     { buck, source: exampleWorkspaceSource(buck), emcSource, nativeId },
   );
   const examples = page.getByRole('region', { name: 'Examples', exact: true });
-  const more = examples.getByRole('button', { name: 'Load more', exact: true });
+  const next = examples.getByRole('button', { name: 'Next Examples page', exact: true });
   assert.equal(await page.getByRole('heading', { name: 'Reference circuits' }).count(), 0);
-  await more.focus();
+  await next.focus();
   for (const type of ['keydown', 'keyup']) {
     for (const guard of [{ isComposing: true }, { keyCode: 229 }, { repeat: true }]) {
       assert.equal(
-        await more.evaluate(
+        await next.evaluate(
           (element, { type, guard }) =>
             element.dispatchEvent(
               new KeyboardEvent(type, { key: 'Enter', bubbles: true, cancelable: true, ...guard }),
@@ -520,36 +520,36 @@ try {
       );
     }
   }
-  const titles = examples.locator('.home-example h3');
-  assert.equal(await titles.count(), 9);
+  const titles = examples.locator('.home-example-list:not([inert]) h3');
+  assert.equal(await titles.count(), 6);
   await page.keyboard.press('Enter');
+  await examples.getByText('2 / 3', { exact: true }).waitFor();
   assert.deepEqual(
     await titles.allTextContents(),
-    homeCatalog.map((entry) => entry.title),
+    homeCatalog.slice(6, 12).map((entry) => entry.title),
   );
-  await page.waitForFunction(
-    () => document.querySelectorAll('.home-example-preview > svg > defs').length === 18,
+  await next.press('Enter');
+  await examples.getByText('3 / 3', { exact: true }).waitFor();
+  assert.deepEqual(
+    await titles.allTextContents(),
+    homeCatalog.slice(12).map((entry) => entry.title),
   );
-  assert.equal(await examples.locator('.home-example:focus h3').textContent(), 'LM2596 Buck');
-  const viewport = await page.locator('.home-scroll').boundingBox();
-  const added = await examples
-    .locator('.home-example')
-    .evaluateAll((cards) => cards.slice(9).map((card) => card.getBoundingClientRect().toJSON()));
-  assert.ok(
-    added.every(({ top, bottom }) => top >= viewport.y && bottom <= viewport.y + viewport.height),
-  );
-  assert.equal(await more.count(), 0);
+  assert.equal(await next.isDisabled(), true);
   const toggle = examples.getByRole('button', { name: 'Examples', exact: true });
   await toggle.click();
   assert.equal(await titles.first().isVisible(), false);
   await toggle.click();
-  assert.deepEqual(
-    await titles.allTextContents(),
-    homeCatalog.map((entry) => entry.title),
+  await examples.getByText('3 / 3', { exact: true }).waitFor();
+  await examples.getByRole('button', { name: 'Previous Examples page' }).click();
+  await examples.getByText('2 / 3', { exact: true }).waitFor();
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll(
+        '.home-example-list:not([inert]) .home-example-preview > svg > defs',
+      ).length === 6,
   );
-  assert.equal(await more.count(), 0);
   assert.ok(await page.locator('.home-scroll').evaluate((el) => el.scrollWidth <= el.clientWidth));
-  console.log('Home Load more passed for 9 and 18 cards, focus, folding and IME.');
+  console.log('Home paging passed for all 18 examples, folding and IME.');
   await button('Open LM2596 Buck example').click();
   await page.getByTestId('schematic-canvas').waitFor();
   assert.equal(
@@ -559,7 +559,7 @@ try {
   );
   await button('Home').click();
   await examples.waitFor();
-  assert.equal(await titles.count(), homeManifest.examples.length);
+  assert.equal(await titles.count(), 6);
   await button('Open EMC Flyback example').click();
   await page.locator(`[data-project-id="${nativeId}"]`).waitFor();
   await page.getByTestId('schematic-canvas').waitFor();

@@ -7,7 +7,13 @@ import { packAttribute, unpackAttribute, type PackedAttribute } from './model-re
 // Only static, single-material meshes from the private physical scene cross this boundary.
 // The worker never receives the scene, camera, textures, materials or editable documents.
 type Geometry = { attributes: Record<string, PackedAttribute>; index?: PackedAttribute };
-type Instance = { geometry: Geometry; matrix: number[]; material: number };
+type Instance = {
+  geometry: Geometry;
+  matrix: number[];
+  material: number;
+  blockerSide: number;
+  acrylic: boolean;
+};
 export type ModelGeometryInput = Instance[];
 
 export type ModelGeometryReply = StudioTriangles | { error: string };
@@ -44,7 +50,22 @@ export function describeModelGeometry(scene: THREE.Object3D, skip?: THREE.Object
       material = materials.push(paint) - 1;
       slots.set(paint, material);
     }
-    instances.push({ geometry, matrix: object.matrixWorld.toArray(), material });
+    // An untextured, fully opaque side blocks a shadow ray regardless of
+    // any closer layers. All other surfaces need ordered paint evaluation.
+    const opaque =
+      paint instanceof THREE.MeshPhysicalMaterial &&
+      !paint.map &&
+      !paint.vertexColors &&
+      paint.opacity === 1 &&
+      paint.alphaTest <= 1 &&
+      paint.transmission === 0;
+    instances.push({
+      geometry,
+      matrix: object.matrixWorld.toArray(),
+      material,
+      blockerSide: opaque ? paint.side : -1,
+      acrylic: !!paint.userData.modelRenderAcrylic,
+    });
   });
   if (!instances.length) throw new Error('Render requires a visible surface.');
   return { instances, materials, lights };
@@ -110,7 +131,7 @@ export function packStudioGeometry(instances: ModelGeometryInput) {
     value = new THREE.Vector3();
   let first = 0,
     cursor = 0;
-  for (const { matrix, geometry, material } of instances) {
+  for (const { matrix, geometry, material, blockerSide, acrylic } of instances) {
     const { position, normal, uv, color, indices, count } = sources.get(geometry)!;
     world.fromArray(matrix);
     normals.getNormalMatrix(world);
@@ -131,6 +152,10 @@ export function packStudioGeometry(instances: ModelGeometryInput) {
         vertices[at + 8] = uv.getX(i);
         vertices[at + 9] = uv.getY(i);
       }
+      // Fill the two spare words in the aligned 48-byte record. Traversal
+      // can decide both cases without an indirect material buffer lookup.
+      vertices[at + 10] = blockerSide;
+      vertices[at + 11] = Number(acrylic);
     }
     // Reflecting a mesh reverses winding. Keep the vertex normals and
     // front-face convention aligned for acrylic entry and exit rays.

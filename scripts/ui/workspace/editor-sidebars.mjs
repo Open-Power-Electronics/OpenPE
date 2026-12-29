@@ -687,7 +687,7 @@ try {
   await button('Schematic').click();
   const schematicSidebar = page.getByTestId('schematic-properties-panel');
   await schematicSidebar
-    .getByText('Select a component or label to inspect its properties.', { exact: true })
+    .getByRole('img', { name: 'Select a component or label to inspect its properties.' })
     .waitFor();
   const emptyPropertiesStyle = (placeholder) =>
     placeholder.evaluate((element) => {

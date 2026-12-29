@@ -39,6 +39,15 @@ The local STEP asset store resolves fixed example identities, official footprint
 
 Official reads try bundled resources first, then the private library model directory used for [manual setup](README.md#add-the-official-step-library) and on-demand caching. A download must match the bundled versioned footprint or a validated NextPCB or EasyEDA reference. The host enforces each provider’s byte limit and source, rejects redirects, checks STEP data, shares concurrent requests and publishes verified cache entries atomically. For official library files, the [download service](../../server/library/service.mjs) can retry a transport error once within a single 60-second deadline. A 404 leaves the 2D geometry usable with the model unavailable. Unsupported custom pad previews report their limits.
 
+For EasyEDA and NextPCB provider STEP files, concurrent HTTP previews of
+the same validated model can share the download and conversion. Together
+the two sources keep the four most recently used successful responses of
+at most 4 MiB each in private memory. A hit requires the same live drawing
+and model index. NextPCB also requires the same live product record with
+one provider asset and one native model. Expiry, replacement or eviction
+prevents reuse. Each caller gets a separate buffer. Placement, STEP import
+and Assembly continue to resolve their own bytes.
+
 ## Local STEP files
 
 Select a file through [Component models](properties.md#footprint-and-model-assignment). The desktop [STEP picker](../assembly/API.md#desktop-step-picker-and-model-requests) checks the selected file and tessellates it before accepting a choice. The host stages approved bytes in an immutable content-addressed cache. Only an accepted assignment changes the PCB.
@@ -128,7 +137,14 @@ mesh, including signed coordinates, face ranges and colours, with fresh OCCT
 output. Only regenerate the lock with `--refresh-lock` after reviewing changes
 to the pinned models, parser or tessellation rules.
 
-The library-model route resolves the actual STEP bytes first. Its existing
+The selected online model preview requests its WebGPU device on a detached
+canvas during the transfer. Geometry, controls and drawing wait for the requested
+model. Changing the selection or closing the view cancels pending device work.
+On an uncached EasyEDA preview, an empty parser pool starts OCCT alongside the
+download. The worker remains available for other conversions and retires on idle
+timeout or an abandoned read if still unused. A cached response skips this work.
+
+The library-model route resolves the actual STEP bytes before conversion. Its
 worker may reuse a display mesh only for a matching source length and SHA-256.
 It limits decompression to the locked size and checks the decoded SHA-256
 before parsing. For desktop HTTP delivery, the worker transfers a complete

@@ -1,6 +1,11 @@
+import { trackBytes, type LoadingProgress } from './loading-progress';
+
 /** A pack is a gzip stream of native bytes. Bound the inflated size before
  * decoding any text or accepting any file boundaries. */
-export async function inflateHomeBytes(data: { bytes: number; hash: string; gzip: string }) {
+export async function inflateHomeBytes(
+  data: { bytes: number; hash: string; gzip: string },
+  onProgress?: (progress: LoadingProgress) => void,
+) {
   if (
     !Number.isSafeInteger(data.bytes) ||
     data.bytes < 1 ||
@@ -14,6 +19,7 @@ export async function inflateHomeBytes(data: { bytes: number; hash: string; gzip
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
   const reader = stream.getReader();
   const raw = new Uint8Array(data.bytes);
+  const advance = onProgress && trackBytes(data.bytes, onProgress);
   let length = 0;
   while (true) {
     const { value, done } = await reader.read();
@@ -24,6 +30,7 @@ export async function inflateHomeBytes(data: { bytes: number; hash: string; gzip
     }
     raw.set(value, length);
     length += value.byteLength;
+    advance?.(value.byteLength);
   }
   if (length !== data.bytes) throw new Error('Incomplete bundled example.');
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', raw));

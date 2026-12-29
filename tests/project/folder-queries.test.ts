@@ -686,6 +686,27 @@ test('a search that waits for Git too long returns what it has', { skip: windows
   );
 });
 
+test('only the window receives intermediate read positions for a large cited PDF', async (t) => {
+  const { at, write } = await workspace(t);
+  const bytes = Buffer.concat([documents['docs/rules.pdf'], Buffer.alloc(1024 * 1024, 32)]);
+  write({ 'docs/rules.pdf': bytes });
+  const updates: unknown[] = [];
+  const options = {
+    signal: new AbortController().signal,
+    hooksPath: at('no-hooks'),
+    onProgress: (value: unknown) => updates.push(value),
+  };
+  const { pdf } = await queryFolder({ kind: 'open', name: 'rules.pdf' }, at('docs'), options);
+  assert.deepEqual(Buffer.from(pdf.base64, 'base64'), bytes);
+  assert.deepEqual(updates, [
+    { completed: 512 * 1024, total: bytes.length },
+    { completed: 1024 * 1024, total: bytes.length },
+  ]);
+  updates.length = 0;
+  await queryFolder({ kind: 'list' }, at('docs'), options);
+  assert.deepEqual(updates, []);
+});
+
 test('a whole file opens with its lines, rows or pages where the Agent counted them', async (t) => {
   const { at, write, query } = await workspace(t);
   const lone = 'one\r\ntwo\rstill two\r\nthree\r\n';

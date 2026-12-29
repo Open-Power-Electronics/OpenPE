@@ -23,7 +23,7 @@ async function convert(bytes) {
   return { meshes: result.meshes, heapBytes: occt.HEAPU8.buffer.byteLength };
 }
 
-if (workerData) {
+if (workerData && !workerData.preload) {
   // Existing isolated placement checks use a one-shot worker directly.
   try {
     const { meshes } = await convert(workerData);
@@ -32,6 +32,11 @@ if (workerData) {
     parentPort.postMessage({ error: error.message });
   }
 } else {
+  if (workerData?.preload) {
+    parser = occtImport();
+    // A speculative initialization failure must not poison the first conversion.
+    void parser.catch(() => { parser = undefined; });
+  }
   let busy = false;
   parentPort.on('message', async ({ requestId, bytes, usePrepared, responseModel }) => {
     if (busy) {

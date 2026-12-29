@@ -12,7 +12,7 @@ Start with [component libraries](README.md) for the available catalogs, then use
 
 Choosers use the [shared centered dialog dimensions](../design/controls.md#dialogs-and-native-actions): search/results left on a secondary surface, actual symbol/footprint/3D preview right. Keep both independently scrollable and stack them when the dialog content width falls below 620 px. Symbol choosers use a 44:56 results-to-detail split. Footprint and Model use a 40:60 split. In the stacked view, the results list has a bounded scroll area and the main dialog body scrolls through the preview and details.
 
-Library source and category controls appear above the search row, with 12 px of space below the header. In the symbol chooser, join the input and Search button in one outline spanning the first two category-row columns. Align the resource icons and Pin filters trigger with the last column. A short divider separates the icons from Pin filters.
+Library source and category controls appear above the search row, with 12 px of space below the header. In the symbol chooser, join the input and Search button in one outline spanning the first two category-row columns. Align the resource icons and Pin filters trigger with the last column. A short divider separates the icons from Pin filters. Line up the Pin filters chevron with the [category chevron](../design/foundation.md#dropdowns-and-menu-sizing) above it. In compact mode, an active filter count takes the chevron's place.
 
 Show the number of applied pin conditions on the trigger and their values on hover. Open a compact panel below the trigger, keeping it inside the viewport. The [catalog filters](search.md) apply to the whole search.
 
@@ -46,11 +46,11 @@ All categories remains selected initially. HQ Online blank All browsing loads st
 
 Submitted requests start immediately. Initial loading uses the Signal E; loaded rows remain during paging, and awaiting text shows no loader. New searches clear the previous count.
 
-With no rows, the browser spans both panes and centres one empty state without column headers. A finished search gives a short prompt to adjust the filters. Keep the loader visible through empty pages until matches arrive or the catalog ends.
+With no rows, the browser spans both panes and centres one empty state without column headers. A finished search shows a single heading naming the type of item with no matches. Keep the loader visible through empty pages until matches arrive or the catalog ends.
 
-An initial-page failure shows Unavailable. An append failure retains the accepted rows, count and preview for retry. Search, category and detail request failures appear at the left of the footer.
+An initial-page failure shows Unavailable. An append failure retains the accepted rows, count and preview for retry. Search, category and detail request failures appear at the left of the footer. The Categories label identifies a separate category failure even when a new search succeeds.
 
-Confirmed unsupported footprints show the reason in the preview. The Symbol chooser also exposes reasons in its disabled preview tabs’ tooltips. A failed search page, selected preview or category request offers Retry beside the error at the left of the footer.
+Confirmed unsupported footprints show the reason in the preview. The Symbol chooser also exposes reasons in its disabled preview tabs’ tooltips. Refresh immediately to the left of Place restarts the submitted search from the first page with the applied filters and preserves any unsubmitted text. If a search page, selected preview or category request fails, the same button retries that request. Other chooser actions keep Retry beside the footer error. A preview or category retry can start while the list is still loading.
 
 ### Result columns and sorting
 
@@ -88,9 +88,11 @@ When results arrive without a selection, the first row is selected automatically
 
 Symbol previews across all sources share one preview area. While the selected component detail loads, show the preview loader.
 
+The symbol heading keeps the name and library ID together, wrapping when space is tight. Multi-unit symbols have a borderless selector at the right of the heading. The muted caption and matching chevron keep a 30 px hit area and show the shared hover and focus fill. Switching units updates the symbol and placement choice. The Datasheet tab hides the selector and retains the chosen unit.
+
 Present **Symbol**, **Footprint**, **Model** and **Datasheet** together when the detail request finishes. When catalog drawings fail, the Datasheet tab still follows its own availability. A linked footprint is read on demand by its catalog ID.
 
-Grey out confirmed unavailable previews and keep the usable Symbol or Footprint selected. Unsupported linked packages retain the symbol assignment and valid placement. The Model tab loads its mesh only when opened.
+Grey out confirmed unavailable previews and keep the usable Symbol or Footprint selected. Unsupported linked packages retain the symbol assignment and valid placement. Opening Model starts the mesh request and loads the [3D viewer](../../components/assembly/model-preview-scene.ts) in parallel. Changing selections cancels the previous request and prevents late results from creating a canvas.
 
 Standalone Footprint results show name and library on separate lines. The detail shows the full ID and 2D footprint preview.
 
@@ -119,8 +121,10 @@ Prefetch the next page automatically as the list approaches its end. When the ca
 Footprint rows remain at least 34 px. Close or Escape dismisses the chooser. The rightmost action is Place for symbol or footprint placement, Assign for footprint assignment, and Update for component models. Loading and composition block repeat retry actions.
 
 The symbol chooser uses the shared loader for initial catalog loading and
-component previews. Show the verified batch count as `completed / total` below
-the status when the catalog supplies a total. During an append, the compact scan,
+component previews. The [middle waveform](../design/foundation.md#brand-signal-e)
+tracks checked rows or measured STEP and PDF downloads. Show the verified
+batch count as `completed / total` below the status when the catalog supplies
+a total. During an append, the compact mark,
 status and count share one row at the end of the results list.
 
 Search/list arrows highlight. Input Enter submits search; result Enter or double-click confirms only loaded current valid detail. Composition/repeats/pending/stale entries cannot search or confirm. Place prepares the selected symbol’s linked online assets before arming placement. A left click commits the preview and the prepared native assets as one edit. Assign rechecks current unplaced target and rejects unavailable targets without stale previews. Keep unit/2D/3D tabs; licenses belong to About.

@@ -114,7 +114,7 @@ export function observeModelViewport({ capture = false } = {}) {
       const snapshot =
         capture &&
         [
-          'Assembly resolve',
+          'Assembly HDR',
           'Test radiance',
           'Assembly guide normals',
           'Assembly guide colours',
@@ -123,8 +123,8 @@ export function observeModelViewport({ capture = false } = {}) {
       const item = create(
         snapshot ? { ...desc, usage: desc.usage | GPUBufferUsage.COPY_SRC } : desc,
       );
-      // The half-float RGBA resolve buffer has eight bytes per working pixel.
-      if (desc.label === 'Assembly resolve') stats.resolvePixels = item.size / 8;
+      // The final filtered image has eight bytes per working pixel.
+      if (desc.label === 'Assembly reconstruction') stats.resolvePixels = item.size / 8;
       if (snapshot) paints.set(desc.label, item);
       if (capture) tracked(buffers, item, desc.label);
       if (desc.usage & GPUBufferUsage.MAP_READ) {

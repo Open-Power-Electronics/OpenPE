@@ -181,6 +181,31 @@ function fixture(cadResponse?: (partNumber: string) => Response | undefined) {
   return { fetcher, requests, cad, catalogRow };
 }
 
+test('JLCPCB rechecks connections for cached symbol searches but skips price and category reads', async () => {
+  const { fetcher } = fixture();
+  const hints: string[] = [];
+  const service = createLibraryService({
+    jlcpcbFetcher: fetcher,
+    catalogConnections: { NextPCB: () => hints.push('HQ'), JLCPCB: () => hints.push('JLC') },
+  });
+  const input = {
+    action: 'search', library: 'JLCPCB', kind: 'symbols', query: code, includeAssetStatus: true,
+  };
+  try {
+    await service.request({ action: 'categories', source: 'JLCPCB', kind: 'symbols' });
+    await service.price({ id, kind: 'symbols', source: 'jlcpcb' });
+    await assert.rejects(service.request({ ...input, category: '234' }), /category/);
+    await assert.rejects(service.request({ ...input, signal: AbortSignal.abort() }));
+    await service.request({ ...input, query: 'plain', includeAssetStatus: false });
+    assert.deepEqual(hints, []);
+    await service.request(input);
+    await service.request(input);
+    assert.deepEqual(hints, ['JLC', 'JLC']);
+  } finally {
+    service.close();
+  }
+});
+
 test('JLCPCB checked symbol searches use the exact signed document locator and numeric stock', async () => {
   for (const [stockCount, expected] of [
     [0, false],
@@ -216,6 +241,86 @@ test('JLCPCB checked symbol searches use the exact signed document locator and n
     }
   }
 });
+
+test('JLCPCB consumes only a recent verified PDF locator from the same price lookup once', async (t) => {
+  const at = Date.UTC(2026, 11, 29, 8);
+  let now = at;
+  t.mock.method(Date, 'now', () => now);
+  const { fetcher, requests, catalogRow } = fixture();
+  const library = createJlcpcbLibrary({ fetcher });
+  const pdf = 'https://jlc-prod-smt.oss-eu-central-1.aliyuncs.com/smtDataManualFile/123-';
+  const dated = pdf + code + '.pdf?x-oss-date=20261229T080000Z&x-oss-expires=3600&token=private%2Btest';
+  const fresh = pdf + code + '.pdf?token=fresh';
+  const read = () => library.datasheetReference({ id });
+  catalogRow.dataManualFileAccessIdUrl = dated;
+  try {
+    const list = await library.request({ action: 'search', kind: 'symbols', query: code });
+    const price = await library.price(id);
+    assert.doesNotMatch(JSON.stringify({ list, price }), /private|aliyuncs|x-oss/);
+    assert.equal(requests.length, 2);
+    catalogRow.dataManualFileAccessIdUrl = fresh;
+    assert.deepEqual(await read(), { value: dated, code });
+    assert.equal(requests.length, 2);
+    assert.deepEqual(await read(), { value: fresh, code });
+    assert.equal(requests.length, 3, 'A failed first download must not replay an old signed URL.');
+    for (const [value, age] of [
+      [dated, 30_000],
+      [dated, -1],
+      [dated.replace(code, 'C1001'), 0],
+      [dated.replace('3600', '50'), 6000],
+      [dated.replace('080000Z', '080005Z'), 0],
+      [dated.replace('20261229', '20260230'), 0],
+      [dated + '&x-oss-expires=60', 0],
+      [dated + '&x-oss-date=20261229T080000Z', 0],
+      [pdf + code + '.pdf?token=untimed', 0],
+    ] as const) {
+      now = at;
+      catalogRow.dataManualFileAccessIdUrl = value;
+      await library.price(id);
+      catalogRow.dataManualFileAccessIdUrl = fresh;
+      now += age;
+      assert.deepEqual(await read(), { value: fresh, code });
+    }
+  } finally {
+    library.close();
+  }
+});
+
+for (const first of ['PDF', 'quote']) {
+  test(`A shared JLCPCB lookup starting with the ${first} consumes the signed locator once`, async () => {
+    const { fetcher, catalogRow, requests } = fixture();
+    const at = new Date(Date.now() - 3_000).toISOString().replaceAll(/[-:]/g, '').slice(0, 15);
+    const url = 'https://jlc-prod-smt.oss-eu-central-1.aliyuncs.com/smtDataManualFile/123-' +
+      code + '.pdf?x-oss-date=' + at + 'Z&x-oss-expires=3600';
+    const gate = Promise.withResolvers<void>();
+    const entered = Promise.withResolvers<void>();
+    const library = createJlcpcbLibrary({
+      fetcher: async (input, init) => {
+        if (requests.length === 1) {
+          entered.resolve();
+          await gate.promise;
+        }
+        return fetcher(input, init);
+      },
+    });
+    try {
+      catalogRow.dataManualFileAccessIdUrl = url;
+      await library.request({ action: 'search', kind: 'symbols', query: code });
+      const pending = first === 'quote' ? library.price(id) : library.datasheetReference({ id });
+      await entered.promise;
+      const second = first === 'quote' ? library.datasheetReference({ id }) : library.price(id);
+      gate.resolve();
+      const results = await Promise.all([pending, second]);
+      assert.deepEqual(results[first === 'quote' ? 1 : 0], { value: url, code });
+      assert.equal(requests.length, 2);
+      await library.datasheetReference({ id });
+      assert.equal(requests.length, 3);
+    } finally {
+      gate.resolve();
+      library.close();
+    }
+  });
+}
 
 test('JLCPCB scans the native catalog for prices and streams matches before CAD finishes', async () => {
   const { fetcher } = fixture();
@@ -398,6 +503,27 @@ test('JLCPCB publishes more than 16 price matches before any drawing finishes', 
   }
 });
 
+test('JLCPCB identifies a reset after the final retry and allows a fresh search', async () => {
+  const { fetcher } = fixture();
+  let requests = 0;
+  const library = createJlcpcbLibrary({
+    fetcher: async (url, options) => {
+      if (++requests === 1) throw new Error('net::ERR_CONNECTION_CLOSED');
+      if (requests === 2) throw new Error('net::ERR_CONNECTION_RESET');
+      return fetcher(url, options);
+    },
+  });
+  const search = { action: 'search', kind: 'symbols', query: '' };
+  try {
+    await assert.rejects(library.request(search), /JLCPCB connection failed.*ERR_CONNECTION_RESET.*retry/);
+    assert.equal(requests, 2);
+    assert.ok((await library.request(search)).entries.length);
+    assert.equal(requests, 3);
+  } finally {
+    library.close();
+  }
+});
+
 test('JLCPCB shares concurrent catalog reads, isolates cancellation and retries transient failures once', async () => {
   const { fetcher } = fixture();
   const first = Promise.withResolvers<void>();
@@ -427,6 +553,74 @@ test('JLCPCB shares concurrent catalog reads, isolates cancellation and retries 
     assert.equal(attempts, 2);
   } finally {
     release.resolve();
+    library.close();
+  }
+});
+
+test('A stalled JLCPCB storefront attempt leaves time for one shared retry before the original deadline', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { fetcher } = fixture();
+  const sent = Promise.withResolvers<AbortSignal>();
+  let attempts = 0;
+  const library = createJlcpcbLibrary({
+    fetcher: async (url, init) => {
+      if (++attempts > 1) return fetcher(url, init);
+      sent.resolve(init!.signal!);
+      return new Promise<Response>((_, reject) => {
+        init!.signal!.addEventListener('abort', () => reject(new TypeError('cancelled')), { once: true });
+      });
+    },
+  });
+  const search = { action: 'search', kind: 'symbols', query: code };
+  const reads = [library.request(search), library.request(search)];
+  try {
+    const first = await sent.promise;
+    t.mock.timers.tick(9_999);
+    assert.equal(first.aborted, false);
+    t.mock.timers.tick(1);
+    assert.equal(first.aborted, true);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    t.mock.timers.tick(500);
+    for (const result of await Promise.all(reads)) assert.equal(result.entries[0].id, id);
+    assert.equal(attempts, 2);
+  } finally {
+    library.close();
+    await Promise.allSettled(reads);
+  }
+});
+
+test('The storefront header deadline cannot interrupt a valid streaming response', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { fetcher } = fixture();
+  const opened = Promise.withResolvers<AbortSignal>();
+  let finish!: () => void;
+  let attempts = 0;
+  const library = createJlcpcbLibrary({
+    fetcher: async (url, init) => {
+      attempts++;
+      const body = await (await fetcher(url, init)).bytes();
+      return new Response(new ReadableStream({
+        start(controller) {
+          finish = () => {
+            controller.enqueue(body);
+            controller.close();
+          };
+          opened.resolve(init!.signal!);
+        },
+      }));
+    },
+  });
+  try {
+    const reading = library.request({ action: 'categories', kind: 'symbols' });
+    const signal = await opened.promise;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    t.mock.timers.tick(12_000);
+    const interrupted = signal.aborted;
+    finish();
+    assert.deepEqual((await reading).categories, categories);
+    assert.equal(interrupted, false);
+    assert.equal(attempts, 1);
+  } finally {
     library.close();
   }
 });
@@ -492,6 +686,40 @@ test('JLCPCB shows only validated assembly tiers for the exact code, including a
       /identity changed/,
     );
   } finally {
+    library.close();
+  }
+});
+
+test('A delayed JLCPCB search cannot undo a newer stock refresh or re-admit a filtered row', async () => {
+  const delayed = Promise.withResolvers<Response>();
+  const page = (stockCount: number) => Response.json({
+    code: 200, data: { componentPageInfo: {
+      pageNum: 1, total: 1, pageSize: 100,
+      list: [{ ...row, stockCount, componentPrices: [{ startNumber: 1, productPrice: 0.1 }] }],
+    } },
+  });
+  let requests = 0;
+  const library = createJlcpcbLibrary({
+    fetcher: async (url, init) => {
+      assert.equal(String(url), catalogUrl);
+      requests++;
+      return JSON.parse(String(init?.body)).keyword === code ? page(0) : delayed.promise;
+    },
+  });
+  const browse = { action: 'search', kind: 'symbols', query: 'Fixture', includeAssetStatus: true };
+  try {
+    const loading = library.request(browse);
+    const quote = await library.price(id, new AbortController().signal);
+    assert.equal(quote.inStock, false);
+    delayed.resolve(page(100));
+    const result = await loading;
+    assert.equal(result.entries[0].inStock, false);
+    assert.equal(result.entries[0].supplyCheckedAt, quote.checkedAt);
+    assert.deepEqual((await library.request({ ...browse, requireStock: true })).entries, []);
+    assert.doesNotMatch(JSON.stringify(result), /sequence|unitPrice|productPrice/);
+    assert.equal(requests, 2);
+  } finally {
+    delayed.resolve(page(100));
     library.close();
   }
 });
@@ -1206,21 +1434,16 @@ test('JLCPCB keeps metadata paging independent of CAD and omits known absent pac
   }
 });
 
-test('A transient EasyEDA 403 retries while JLCPCB metadata stays available', async () => {
+test('An EasyEDA 403 stops CAD immediately while JLCPCB metadata stays available', async () => {
   let blocked = 'catalog';
-  let deniedAt = 0;
-  const { fetcher } = fixture(() => {
-    assert.ok(performance.now() - deniedAt >= 1990);
-    return undefined;
-  });
+  let attempts = 0;
+  const { fetcher } = fixture();
   const library = createJlcpcbLibrary({
     fetcher: async (url: RequestInfo | URL, init?: RequestInit) => {
       const endpoint = String(url) === catalogUrl ? 'catalog' : 'cad';
+      if (endpoint === 'cad') attempts++;
       if (endpoint === blocked) {
-        if (endpoint === 'cad') {
-          deniedAt = performance.now();
-          blocked = '';
-        }
+        if (endpoint === 'cad') blocked = '';
         return new Response(null, { status: 403 });
       }
       return fetcher(url, init);
@@ -1232,9 +1455,15 @@ test('A transient EasyEDA 403 retries while JLCPCB metadata stays available', as
     blocked = 'cad';
     const page = await library.request(search);
     assert.equal(page.entries[0].id, id);
-    const preview = library.request({ action: 'detail', kind: 'symbols', id });
+    const preview = { action: 'detail', kind: 'symbols', id };
+    const first = library.request(preview);
+    const joined = library.request({ ...preview, kind: 'footprints' });
+    await Promise.all([first, joined].map((read) =>
+      assert.rejects(read, /EasyEDA CAD denied the request \(HTTP 403\).*Retry in 60 seconds/),
+    ));
     assert.deepEqual(await library.request(search), page);
-    assert.equal((await preview).id, id);
+    await assert.rejects(library.request(preview), /paused \(HTTP 403\)/);
+    assert.equal(attempts, 1);
   } finally {
     library.close();
   }
@@ -1273,6 +1502,295 @@ test('JLCPCB gives a selected preview the next CAD slot before queued row checks
     assert.deepEqual(order, ['C1000', 'C1002', 'C1001']);
     await library.assetStatus('JLCPCB:C1002', signal);
     assert.equal(order.length, 3);
+  } finally {
+    release.resolve();
+    library.close();
+  }
+});
+
+test('A selected EasyEDA preview keeps the active drawing when the catalog page is cancelled', async (t) => {
+  let now = 10_000;
+  t.mock.method(performance, 'now', () => now);
+  const { fetcher } = fixture();
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const transfers: AbortSignal[] = [];
+  const library = createLibraryService({
+    jlcpcbFetcher: async (url, init) => {
+      if (String(url) === cadUrl) {
+        transfers.push(init!.signal!);
+        started.resolve();
+        await release.promise;
+        now += 1_000;
+      }
+      return fetcher(url, init);
+    },
+  });
+  const control = new AbortController();
+  try {
+    const browse = library.request({
+      action: 'search', kind: 'symbols', library: 'JLCPCB', query: code,
+      includeAssetStatus: true, signal: control.signal,
+    });
+    await started.promise;
+    const preview = library.request({ action: 'detail', kind: 'symbols', id });
+    const stopped = assert.rejects(browse, /Page cancelled/);
+    control.abort(new Error('Page cancelled'));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const aborted = transfers[0].aborted;
+    release.resolve();
+    await stopped;
+    assert.equal((await preview).id, id);
+    assert.equal(aborted, false);
+    assert.equal(transfers.length, 1);
+    assert.equal((await library.request({ action: 'detail', kind: 'footprints', id })).id, id);
+    assert.equal(transfers.length, 1);
+  } finally {
+    release.resolve();
+    library.close();
+  }
+});
+
+test('EasyEDA stops a shared transfer only after both previews leave and can retry the same ID', async (t) => {
+  let now = 10_000;
+  t.mock.method(performance, 'now', () => now);
+  const { fetcher } = fixture();
+  const started = Promise.withResolvers<AbortSignal>();
+  let count = 0;
+  const library = createJlcpcbLibrary({
+    fetcher: async (url, init) => {
+      if (String(url) === cadUrl && ++count === 1) {
+        const signal = init!.signal!;
+        started.resolve(signal);
+        return new Promise<Response>((_, reject) =>
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+        );
+      }
+      return fetcher(url, init);
+    },
+  });
+  const symbol = new AbortController();
+  const footprint = new AbortController();
+  const request = { action: 'detail', kind: 'symbols', id };
+  try {
+    const first = library.request({ ...request, signal: symbol.signal });
+    const transfer = await started.promise;
+    const second = library.request({ ...request, kind: 'footprints', signal: footprint.signal });
+    symbol.abort();
+    await assert.rejects(first, /cancelled/);
+    assert.equal(transfer.aborted, false);
+    footprint.abort();
+    await assert.rejects(second, /cancelled/);
+    assert.equal(transfer.aborted, true);
+    now += 1_000;
+    assert.equal((await library.request(request)).id, id);
+    assert.equal(count, 2);
+  } finally {
+    library.close();
+  }
+});
+
+test('An EasyEDA drawing joined from a status check survives later scans until its original expiry', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  let now = 10_000;
+  t.mock.method(performance, 'now', () => now);
+  const { fetcher, requests } = fixture(() => {
+    now += 1_000;
+    return undefined;
+  });
+  const library = createJlcpcbLibrary({ fetcher });
+  const read = (kind: string) => library.request({ action: 'detail', id, kind });
+  const cadReads = () => requests.filter(({ url }) => url === cadUrl).length;
+  try {
+    await library.assetStatus(id, new AbortController().signal);
+    (await read('symbols')).symbol.length = 0;
+    await library.request({ action: 'search', kind: 'symbols', query: 'other' });
+    for (let i = 0; i < 20; i++)
+      await library.assetStatus('JLCPCB:C' + (1000 + i), new AbortController().signal);
+    t.mock.timers.tick(299_000);
+    assert.ok((await read('symbols')).symbol.length);
+    assert.equal((await read('footprints')).id, id);
+    assert.equal(cadReads(), 1);
+    t.mock.timers.tick(1_001);
+    await read('symbols');
+    assert.equal(cadReads(), 2);
+  } finally {
+    library.close();
+  }
+});
+
+test('JLCPCB leaves unchecked rows selectable when recent CAD reads fill the optional budget', async (t) => {
+  let now = 10_000;
+  t.mock.method(performance, 'now', () => now);
+  const { fetcher, requests } = fixture(() => {
+    now += 1_000;
+    return undefined;
+  });
+  const service = createLibraryService({ jlcpcbFetcher: fetcher });
+  const browse = {
+    action: 'search', kind: 'symbols', library: 'JLCPCB', includeAssetStatus: true,
+  };
+  const view = (id: string) => service.request({ action: 'detail', kind: 'symbols', id });
+  const transfers = () => requests.filter(({ url }) => url.startsWith('https://easyeda.com/')).length;
+  try {
+    const first = await service.request(browse);
+    assert.equal(first.nextOffset, 16);
+    assert.equal(transfers(), 4);
+    assert.equal(first.entries.filter((entry: LibraryEntry) => entry.footprintPreview).length, 4);
+    const second = await service.request({ ...browse, offset: first.nextOffset });
+    assert.equal(second.nextOffset, 32);
+    assert.equal(second.entries.length, 16);
+    assert.ok(second.entries.every((entry: LibraryEntry) => entry.footprintPreview === undefined));
+    assert.equal(transfers(), 4);
+    const selected = second.entries[1].id;
+    assert.equal((await view(selected)).id, selected);
+    const again = await service.request({ ...browse, offset: 16 });
+    assert.equal(again.entries[1].footprintPreview, '2d');
+    assert.equal(transfers(), 5);
+    const required = await service.request({ ...browse, query: code, requireFootprint: true });
+    assert.equal(required.entries[0].footprintPreview, '2d');
+    assert.equal(transfers(), 6);
+    for (const verified of [5, 9, 13, 16]) {
+      now += 60_000;
+      const resumed = await service.request({ ...browse, offset: 16 });
+      assert.equal(
+        resumed.entries.filter((entry: LibraryEntry) => entry.footprintPreview === '2d').length,
+        verified,
+      );
+      assert.equal(transfers(), 5 + verified);
+    }
+  } finally {
+    service.close();
+  }
+});
+
+test('A queued EasyEDA check respects the optional budget after yielding to a selection', async (t) => {
+  let now = 10_000;
+  t.mock.method(performance, 'now', () => now);
+  for (const join of ['none', 'preview', 'filter']) {
+    const third = Promise.withResolvers<void>();
+    const fourth = Promise.withResolvers<void>();
+    const releaseThird = Promise.withResolvers<void>();
+    const releaseFourth = Promise.withResolvers<void>();
+    const order: string[] = [];
+    const { fetcher } = fixture();
+    const library = createJlcpcbLibrary({
+      fetcher: async (url, init) => {
+        const part = /products\/(C\d+)\/components$/.exec(String(url))?.[1];
+        if (part) {
+          order.push(part);
+          now += 1_000;
+          if (part === 'C1002') {
+            third.resolve();
+            await releaseThird.promise;
+          } else if (part === 'C1004') {
+            fourth.resolve();
+            await releaseFourth.promise;
+          }
+        }
+        return fetcher(url, init);
+      },
+    });
+    const read = (part: string, checking = false) => library.request(
+      { action: 'detail', kind: 'symbols', id: 'JLCPCB:' + part }, { checking },
+    );
+    try {
+      await library.request({ action: 'search', kind: 'symbols', query: '' });
+      await read('C1000');
+      await read('C1001');
+      const active = read('C1002');
+      await third.promise;
+      const queued = library.assetStatus('JLCPCB:C1003', new AbortController().signal, true);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const selected = read('C1004');
+      releaseThird.resolve();
+      await fourth.promise;
+      const joined = join === 'none' ? undefined : read('C1003', join === 'filter');
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      releaseFourth.resolve();
+      const [, preview, status, needed] = await Promise.all([active, selected, queued, joined]);
+      assert.equal(preview.id, 'JLCPCB:C1004');
+      assert.deepEqual(order.slice(0, 4), ['C1000', 'C1001', 'C1002', 'C1004']);
+      if (join === 'none') {
+        assert.equal(status, undefined);
+        assert.equal(order.length, 4);
+        assert.equal((await read('C1003')).id, 'JLCPCB:C1003');
+      } else {
+        assert.equal(needed.id, 'JLCPCB:C1003');
+        if (join === 'preview') assert.equal(status, '2d');
+      }
+      assert.deepEqual(order.slice(4), ['C1003']);
+    } finally {
+      releaseThird.resolve();
+      releaseFourth.resolve();
+      library.close();
+    }
+  }
+});
+
+test('JLCPCB pin count scans preserve a viewed part even during a subsequent CAD pause', async (t) => {
+  let now = 10_000;
+  t.mock.method(performance, 'now', () => now);
+  let paused = false;
+  const { fetcher, requests } = fixture(() => {
+    now += 1_000;
+    if (paused) return new Response(null, { status: 429 });
+  });
+  const service = createLibraryService({ jlcpcbFetcher: fetcher });
+  const view = (id: string) => service.request({ action: 'detail', kind: 'symbols', id });
+  try {
+    await view(id);
+    for (let offset = 0; offset < 20; offset += 4) {
+      const page = await service.request({
+        action: 'search', kind: 'symbols', library: 'JLCPCB', terminalCount: 2, offset,
+      });
+      assert.equal(page.entries.length, 4);
+    }
+    paused = true;
+    await assert.rejects(view('JLCPCB:C1050'), /429/);
+    assert.equal((await view(id)).id, id);
+    assert.equal(requests.filter(({ url }) => url === cadUrl).length, 1);
+  } finally {
+    service.close();
+  }
+});
+
+test('JLCPCB streams a page tail while waiting for the next storefront page', async (t) => {
+  let now = 10_000;
+  t.mock.method(performance, 'now', () => now);
+  const second = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const { fetcher } = fixture(() => {
+    now += 1_000;
+    return undefined;
+  });
+  const library = createLibraryService({
+    jlcpcbFetcher: async (url, init) => {
+      if (String(url) === catalogUrl && JSON.parse(String(init?.body)).currentPage === 2) {
+        second.resolve();
+        await release.promise;
+      }
+      return fetcher(url, init);
+    },
+  });
+  try {
+    const rows = new Set<string>();
+    const cursors: number[] = [];
+    const page = library.request({
+      action: 'search', kind: 'symbols', library: 'JLCPCB', offset: 98, includeAssetStatus: true,
+      onEntry: (entry) => rows.add(entry.id),
+      onCatalog: ({ nextOffset }) => cursors.push(nextOffset),
+    });
+    await second.promise;
+    const initial = [...rows];
+    assert.deepEqual(cursors, []);
+    release.resolve();
+    const result = await page;
+    assert.deepEqual(initial, ['JLCPCB:C1098', 'JLCPCB:C1099']);
+    assert.equal(result.nextOffset, 114);
+    assert.equal(rows.size, 16);
+    assert.deepEqual([...rows], result.entries.map((entry: LibraryEntry) => entry.id));
+    assert.deepEqual(cursors, [114]);
   } finally {
     release.resolve();
     library.close();
@@ -1356,36 +1874,47 @@ test('JLCPCB spaces concurrent CAD reads and skips cancelled reads waiting for a
 });
 
 test('Repeated EasyEDA denials back off and early refreshes leave the deadline unchanged', async (t) => {
-  const monotonicNow = performance.now.bind(performance);
-  let now: number | undefined;
-  t.mock.method(performance, 'now', () => now ?? monotonicNow());
+  let now = 10_000;
+  t.mock.method(performance, 'now', () => now);
   let blocked = true;
   let cadReads = 0;
   const { fetcher } = fixture(() => {
     cadReads++;
-    if (cadReads === 2) now = performance.now();
     if (blocked) return new Response(null, { status: 403 });
   });
   const library = createJlcpcbLibrary({ fetcher });
   const preview = { action: 'detail', kind: 'symbols', id };
   try {
     await assert.rejects(library.request(preview), /Retry in 60 seconds/);
-    const deadline = now! + 60_000;
+    const deadline = now + 60_000;
     for (const seconds of [54, 30, 1]) {
       now = deadline - seconds * 1000;
       await assert.rejects(library.request(preview), new RegExp(`Retry in ${seconds} second`));
     }
-    assert.equal(cadReads, 2);
+    assert.equal(cadReads, 1);
     const search = await library.request({ action: 'search', kind: 'symbols', query: code });
     assert.equal(search.entries[0].id, id);
     assert.equal(search.entries[0].footprintPreview, undefined);
     now = deadline;
+    assert.equal(await library.assetStatus(id, new AbortController().signal, true), undefined);
+    assert.equal(cadReads, 1, 'Optional checks must not probe after a denial.');
     await assert.rejects(library.request(preview), /Retry in 120 seconds/);
-    assert.equal(cadReads, 3);
+    assert.equal(cadReads, 2);
     now += 120_000;
+    await assert.rejects(library.request(preview), /Retry in 240 seconds/);
+    now += 240_000;
+    await assert.rejects(library.request(preview), /Retry in 300 seconds/);
+    now += 300_000;
     blocked = false;
     assert.equal((await library.request(preview)).id, id);
-    assert.equal(cadReads, 4);
+    assert.equal(cadReads, 5);
+    now += 2_000;
+    blocked = true;
+    await assert.rejects(
+      library.request({ ...preview, id: 'JLCPCB:C1000' }),
+      /Retry in 60 seconds/,
+    );
+    assert.equal(cadReads, 6);
   } finally {
     library.close();
   }
@@ -1577,6 +2106,42 @@ test('EasyEDA cooldown preserves JLCPCB price matches and the scroll cursor with
   }
 });
 
+test('An offline CAD host stops optional work, retains the JLCPCB cursor and allows retry', async (t) => {
+  let now = 10_000;
+  t.mock.method(performance, 'now', () => now);
+  const { fetcher } = fixture();
+  let offline = true;
+  const attempts: string[] = [];
+  const service = createLibraryService({
+    jlcpcbFetcher: async (url, init) => {
+      if (String(url) !== catalogUrl) {
+        attempts.push(String(url));
+        now += 1_000;
+        if (offline) throw new Error('net::ERR_INTERNET_DISCONNECTED');
+      }
+      return fetcher(url, init);
+    },
+  });
+  const input = {
+    action: 'search', kind: 'symbols', library: 'JLCPCB', includeAssetStatus: true,
+  };
+  try {
+    const page = await service.request(input);
+    assert.equal(page.entries.length, 16);
+    assert.equal(page.nextOffset, 16);
+    assert.ok(page.entries.every((entry: LibraryEntry) => entry.footprintPreview === undefined));
+    assert.equal(attempts.length, 1);
+    const required = { ...input, requireFootprint: true };
+    await assert.rejects(service.request(required), /JLCPCB:C1000.*DISCONNECTED/);
+    offline = false;
+    const retry = await service.request(required);
+    assert.equal(retry.entries[0].id, page.entries[0].id);
+    assert.equal(retry.entries[0].footprintPreview, '2d');
+  } finally {
+    service.close();
+  }
+});
+
 test('A CAD deadline preserves the JLCPCB storefront and leaves required drawings retryable', async (t) => {
   let now = 10_000;
   t.mock.method(performance, 'now', () => now);
@@ -1678,6 +2243,10 @@ test('JLCPCB keeps verified rows on a CAD pause and retries required drawings at
     await libraries.request(browse);
     assert.deepEqual(cadReads, []);
     assert.deepEqual(stepReads, []);
+    // Keep an older verified row in this five-row window. The next four
+    // checks can reach the denial without consuming a foreground slot.
+    await libraries.request({ action: 'detail', kind: 'symbols', id: 'JLCPCB:C3045' });
+    now += 60_000;
     const progress: Array<{ completed: number; total: number }> = [];
     const checkedBrowse = { ...browse, includeAssetStatus: true };
     const partial = await libraries.request({
@@ -1714,6 +2283,11 @@ test('JLCPCB keeps verified rows on a CAD pause and retries required drawings at
     denied = false;
     now += 3_000;
     assert.deepEqual(await libraries.request(checkedBrowse), partial);
+    assert.equal(cadReads.length, 5, 'The optional budget still applies after the CAD pause.');
+    await assert.rejects(
+      libraries.request({ ...checkedBrowse, requireModel: true }),
+      /JLCPCB:C3049.*EasyEDA STEP.*429/,
+    );
     await assert.rejects(
       libraries.request({ ...checkedBrowse, requireModel: true }),
       /JLCPCB:C3049.*EasyEDA STEP.*429/,
@@ -1840,6 +2414,240 @@ test('EasyEDA slots retain their tool centreline when the redundant centre diffe
   }
 });
 
+function addPreviewModel(cad: ReturnType<typeof document>, uuid: string) {
+  cad.result.packageDetail.dataStr.shape.push(
+    'SVGNODE~' +
+      JSON.stringify({
+        layerid: '19',
+        attrs: {
+          c_etype: 'outline3D',
+          uuid,
+          c_origin: '3998, 3003',
+          c_rotation: '10, -15, 90',
+          z: '2.5',
+          transform: 'scale(1) translate(0, 0)',
+        },
+      }),
+  );
+}
+
+test('a refused STEP download cannot trigger an automatic probe while the user is waiting', async (t) => {
+  let now = 1_000;
+  t.mock.method(performance, 'now', () => now);
+  for (const [status, seconds] of [[403, 0], [403, 4], [429, 0], [429, 6]]) {
+    const { fetcher, cad } = fixture();
+    const uuid = 'd'.repeat(32);
+    const reference = 'JLCPCB:' + uuid + '.step';
+    addPreviewModel(cad, uuid);
+    const denied = Promise.withResolvers<Response>();
+    let reads = 0;
+    const library = createJlcpcbLibrary({
+      fetcher: async (url, options) => {
+        if (!String(url).startsWith('https://modules.easyeda.com/')) return fetcher(url, options);
+        assert.equal(new Headers(options?.headers).get('Range'), null);
+        return ++reads === 1 ? denied.promise : new Response('ISO-10303-21;\nDATA;');
+      },
+    });
+    const signal = AbortSignal.timeout(2_000);
+    try {
+      await library.request({ action: 'detail', kind: 'symbols', id });
+      now += 1_000;
+      const download = library.modelBytes(reference, signal);
+      const waiting = library.assetStatus(id, signal, true);
+      denied.resolve(new Response(null, {
+        status, headers: seconds ? { 'Retry-After': String(seconds) } : {},
+      }));
+      await assert.rejects(download, new RegExp(`EasyEDA STEP.*${status}`));
+      if (seconds || status === 429) {
+        await assert.rejects(waiting, /STEP requests are paused/);
+        now += 1_000 * (seconds || 60) - 1;
+        await assert.rejects(library.modelBytes(reference, signal), /STEP requests are paused/);
+        now++;
+      } else {
+        assert.equal(await waiting, undefined);
+        assert.equal(await library.assetStatus(id, signal, true), undefined);
+      }
+      assert.equal(reads, 1);
+      await library.modelBytes(reference, signal);
+      assert.equal(await library.assetStatus(id, signal, true), '2d-and-3d');
+      assert.equal(reads, 2);
+    } finally {
+      library.close();
+    }
+  }
+});
+
+test('a newly selected symbol can open its model before an optional STEP probe starts', async () => {
+  for (const optional of [true, false]) {
+    const { fetcher, cad } = fixture();
+    const uuid = 'd'.repeat(32);
+    addPreviewModel(cad, uuid);
+    const requests: string[] = [];
+    const library = createJlcpcbLibrary({
+      fetcher: async (url, options) => {
+        if (!String(url).startsWith('https://modules.easyeda.com/')) return fetcher(url, options);
+        requests.push(new Headers(options?.headers).get('Range') || 'full');
+        return new Response('ISO-10303-21;\nDATA;');
+      },
+    });
+    const signal = AbortSignal.timeout(2_000);
+    try {
+      await library.request({ action: 'detail', kind: 'symbols', id });
+      const status = library.assetStatus(id, signal, optional);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      if (optional) await library.modelBytes('JLCPCB:' + uuid + '.step', signal);
+      assert.equal(await status, '2d-and-3d');
+      assert.deepEqual(requests, optional ? ['full'] : ['bytes=0-99']);
+    } finally {
+      library.close();
+    }
+  }
+});
+
+test('Optional EasyEDA header checks yield to full STEP reads and reuse a verified header', async () => {
+  for (const same of [true, false]) {
+    const { fetcher, cad } = fixture();
+    const uuid = 'd'.repeat(32);
+    addPreviewModel(cad, uuid);
+    const release = Promise.withResolvers<void>();
+    let checks = 0;
+    const library = createJlcpcbLibrary({
+      fetcher: async (url, options) => {
+        if (!String(url).startsWith('https://modules.easyeda.com/')) return fetcher(url, options);
+        if (new Headers(options?.headers).get('Range')) checks++;
+        else await release.promise;
+        return new Response('ISO-10303-21;\nDATA;');
+      },
+    });
+    const control = new AbortController();
+    const reference = 'JLCPCB:' + (same ? uuid : 'e'.repeat(32)) + '.step';
+    try {
+      await library.request({ action: 'detail', kind: 'symbols', id });
+      const download = library.modelBytes(reference, control.signal);
+      const status = library.assetStatus(id, control.signal, true);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const during = checks;
+      release.resolve();
+      await download;
+      assert.equal(await status, '2d-and-3d');
+      assert.equal(during, 0);
+      assert.equal(checks, same ? 0 : 1);
+    } finally {
+      release.resolve();
+      control.abort();
+      library.close();
+    }
+  }
+});
+
+test('An encoded EasyEDA preview is private to the checked drawing and model index', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  let now = 10_000;
+  t.mock.method(performance, 'now', () => now);
+  const { fetcher, cad } = fixture(() => {
+    now += 1_000;
+    return undefined;
+  });
+  for (const uuid of ['d'.repeat(32), 'e'.repeat(32)]) addPreviewModel(cad, uuid);
+  let downloads = 0;
+  let parses = 0;
+  let prepared = 0;
+  const step = 'ISO-10303-21;\nEND-ISO-10303-21;\n';
+  const service = createLibraryService({
+    jlcpcbFetcher: async (url, options) => {
+      if (!String(url).startsWith('https://modules.easyeda.com/')) return fetcher(url, options);
+      downloads++;
+      return new Response(step, { headers: { 'content-length': String(step.length) } });
+    },
+    stepParserPool: {
+      prepare: () => { prepared++; return undefined; },
+      run: async (_bytes, _signal, options) => {
+        parses++;
+        if (parses === 1) throw new Error('Conversion failed');
+        if (!options?.responseModel) return { meshes: [] };
+        return Buffer.from(JSON.stringify({ meshes: [parses], model: options.responseModel }));
+      },
+      close() {},
+    },
+  });
+  const updates: unknown[] = [];
+  const read = (index = 0, signal?: AbortSignal) =>
+    service.modelResponse(id, index, signal, (value: unknown) => updates.push(value));
+  try {
+    await assert.rejects(read(), /Conversion failed/);
+    const transfer = [{ completed: 0, total: step.length }, { completed: step.length, total: step.length }, undefined];
+    assert.deepEqual(updates.splice(0), transfer);
+    const first = await read();
+    assert.deepEqual(updates.splice(0), transfer);
+    const expected = Buffer.from(first);
+    first.fill(0);
+    assert.deepEqual(await read(), expected);
+    await assert.rejects(read(0, AbortSignal.abort()), /cancelled/);
+    assert.deepEqual(updates, [], 'Cached previews need no download.');
+    assert.equal(prepared, 2);
+    assert.equal(downloads, 2);
+    assert.notDeepEqual(await read(1), expected);
+    assert.equal(downloads, 3);
+    assert.equal(parses, 3);
+    await service.componentModelBytes(id, 0);
+    assert.equal(downloads, 4);
+    assert.equal(parses, 3);
+    assert.deepEqual((await service.model(id, 0)).meshes, []);
+    assert.equal(downloads, 5);
+    assert.deepEqual(await read(), expected);
+    t.mock.timers.tick(300_001);
+    assert.notDeepEqual(await read(), expected);
+    assert.equal(downloads, 6);
+  } finally {
+    service.close();
+  }
+  await assert.rejects(read(), /cancelled/);
+});
+
+test('Online previews bound encoded responses by recency and size across different drawings', async (t) => {
+  let now = 10_000;
+  t.mock.method(performance, 'now', () => now);
+  const { fetcher, cad } = fixture(() => {
+    now += 1_000;
+    return undefined;
+  });
+  addPreviewModel(cad, 'd'.repeat(32));
+  let parses = 0;
+  let oversized = false;
+  const service = createLibraryService({
+    jlcpcbFetcher: async (url, options) => String(url).startsWith('https://modules.easyeda.com/')
+      ? new Response('ISO-10303-21;\nDATA;')
+      : fetcher(url, options),
+    stepParserPool: {
+      prepare: () => undefined,
+      run: async () => {
+        parses++;
+        return oversized ? Buffer.alloc(4 * 1024 * 1024 + 1) : Buffer.from(String(parses));
+      },
+      close() {},
+    },
+  });
+  const read = (part: number) => service.modelResponse('JLCPCB:C' + part, 0);
+  try {
+    await service.request({ action: 'search', kind: 'symbols', library: 'JLCPCB' });
+    const first = await read(1000);
+    for (const part of [1001, 1002, 1003]) await read(part);
+    assert.deepEqual(await read(1000), first);
+    await read(1004);
+    assert.deepEqual(await read(1000), first);
+    assert.equal(parses, 5);
+    await read(1001);
+    assert.equal(parses, 6);
+    oversized = true;
+    await read(1005);
+    await read(1005);
+    assert.equal(parses, 8);
+    assert.deepEqual(await read(1000), first);
+  } finally {
+    service.close();
+  }
+});
+
 test('JLCPCB opens supported STEP previews on demand and materializes portable references on use', async () => {
   const { fetcher, cad } = fixture();
   const [uuid, alternate] = ['d'.repeat(32), 'f'.repeat(32)];
@@ -1892,6 +2700,7 @@ test('JLCPCB opens supported STEP previews on demand and materializes portable r
         : new Response(null, { status: modelStatus });
     },
     stepParserPool: {
+      prepare: () => undefined,
       run: async (bytes: Buffer) => {
         assert.equal(bytes.toString(), step);
         return { meshes: [] };
@@ -2043,7 +2852,9 @@ test('JLCPCB uses the authenticated Agent and GUI catalog and adopts a portable 
   let now = 10_000;
   t.mock.method(performance, 'now', () => now);
   const { fetcher, requests, cad } = fixture(() => {
-    now += 1_000;
+    // At one check per 15 s the oldest of four starts leaves the window
+    // exactly as the next row is admitted. Exercise two complete batches.
+    now += 15_000;
     return undefined;
   });
   const symbolDocument = cad.result.dataStr;

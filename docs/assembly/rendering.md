@@ -50,6 +50,11 @@ Generic translucent STEP surfaces retain alpha without inferring a medium.
 Enabling Render while component or advanced CAD models are importing retains
 the request and shows import progress. Scene copying, BVH generation, texture
 uploads and tracing pipeline compilation begin only after those imports finish.
+The first stationary Render tick starts linking the compute pipelines while
+the studio copies the physical scene. Complete scene buffers and textures
+can upload while the programs link. The guide and tracing passes wait for
+both. Moving the camera before that first stationary tick uses only the
+live preview.
 Only successfully linked compute pipelines are reused for later Render sessions
 on the same device. The pipelines contain no geometry, bindings or accumulated
 samples. A replacement device links its own programs. Assigned
@@ -82,10 +87,20 @@ the full physical geometry for path tracing.
 Settings → Render controls the studio across Assembly views. When Render
 is on, Views also exposes samples per pixel, resolution scale and light
 rotation on ticked rulers. Dragging previews the selected value. Releasing
-the pointer or adjusting by keyboard updates the same preference and
-restarts active rendering with the camera unchanged. Escape or an interrupted
-drag discards the preview. Hiding the controls retains confirmed values.
+the pointer or adjusting by keyboard saves the setting without moving the
+camera. Escape or an interrupted drag discards the preview. Hiding the
+controls retains confirmed values.
 The Settings dialog applies its own edits on Apply or Done.
+
+Changing only the sample count continues from the current image if the new
+target is ahead of the accumulated samples, even after convergence. Lowering
+the target to or below the current count, changing the working grid or adjusting
+lighting clears the samples. Scale settings that reach the same capped grid keep
+the image and accumulated samples. Changing light colour, power or rotation
+preserves surface guides. Rotation refreshes the live shadow map. Changing
+floor paint refreshes the guides for the new albedo. These adjustments
+retain the prepared meshes, BVH and texture uploads for the unchanged scene.
+Changing settings cancels a pending export.
 
 Still images default to 64 samples per pixel and a 2× working scale. The sample choices
 are 8, 16, 32, 64, 128, 256, 512 and 1024. Higher counts reduce noise while increasing
@@ -111,13 +126,26 @@ This allows rapid wheel events to share a live preview.
 The compute path builds a flat bounding
 volume hierarchy (BVH) using a binned surface-area heuristic on all three
 axes. On a miss, an escape offset skips the entire subtree. Leaves index
-triangles in traversal order with edges, material slots and texture coordinates.
+triangles in a fixed order with edges, material slots and texture coordinates.
 All triangles are retained, including coincident geometry. Each input
 must fit the available storage limits. For 128 or more triangles, the
 [geometry worker](../../components/assembly/render/model-render-geometry.worker.ts)
-uses the available [Rust tree builder](../../rust/assembly/tree.rs). It preserves
-the TypeScript split decisions, primitive order and 32-byte node layout.
+uses the available [Rust tree builder](../../rust/assembly/tree.rs). It bins
+all active axes in one pass and recovers parent bounds from the bins on the
+first active axis. It preserves the TypeScript split decisions, primitive
+order and 32-byte node layout.
 Both paths enforce the 128 MiB binding budget and 65,535 triangles per leaf.
+
+The geometry worker packs two traversal orders into the existing pair of
+integer words in each node. Downward camera and bounce rays visit the higher
+split range first to find blockers above the board sooner. Upward rays and
+shadow rays use the forward order. Both walks share bounds and triangles.
+Equal hit distances retain the original triangle order. The box test allows
+0.01% of the current ranked distance plus 0.0001 mm for rounding differences
+at grazing angles. The triangle test keeps the original distance limit and
+acrylic contact rule. No camera data or per-ray traversal stack is needed
+to prepare the links.
+
 The compute texture path accepts
 clamped RGBA8 colour and tangent-space normal maps up to 2,048 px per side.
 The [shared 3D viewport](scene.md#interactive-webgpu-viewport) retries device loss once on the same
@@ -132,33 +160,63 @@ The compute integrator combines softbox samples and visible GGX normal
 sampling with multiple importance sampling, a generated linear environment
 and a matte plane with direct shadow rays and approximate ambient light.
 Each group of four chooses the key light twice, the fill once and the rim
-once. Each light has its own shifted Hammersley points. Both direct and
-reflected estimates include the light selection probability. Separate
+once. Neighbouring rays at the same path step sample the same panel using
+independently shifted Hammersley points. The order rotates between groups
+and path steps. Unlit panels need no shadow ray. A visibility ray can stop
+at a fully opaque blocker on an accepted side. Surfaces with colour maps,
+vertex colours or transmission still require ordered surface evaluation.
+The 48-byte vertex record carries the opaque side and acrylic flag alongside
+the material slot, normal, tint and UV. Both direct and reflected estimates
+include the light selection probability. Separate
 stratified choices control transmission and reflection at optical surfaces.
 Lower-energy non-metal paths use compensated Russian roulette. At most one
 batch of interleaved tile rows or whole samples is outstanding. A 4 × 8
 workgroup traces adjacent pixels. Each submission takes entire eight-row
 strips, with bounds checks on incomplete edge tiles. Queue completion
-can start the next batch before another display refresh. Measured duration
-controls batching between full samples. A pause, camera change or disposal
-blocks further submissions from that generation. The full-precision running
-mean stays on the device. At presentation intervals, compute passes filter a
-packed half-float image. A draw samples the filtered buffer directly into
-the WebGPU canvas texture. Ordinary frames require no CPU readback. The batch
-size limits queued work but cannot guarantee a fixed GPU execution time.
+can start the next batch before another display refresh. The duration of
+the full guide pass sizes the first batch. For a sample split across the
+image, the scheduler uses the total trace time to aim for about 12 ms per
+submission during the first six samples and 24 ms thereafter. Fast devices
+can trace up to four whole samples together. A presentation boundary limits
+only the current submission. The last trace batch and reconstruction use
+separate submissions so motion can cancel obsolete filtering. A paused
+view retains the finished integral and resumes at reconstruction. Only
+the finished reconstruction advances the displayed sample count across
+the boundary. The scheduler uses trace times between presentations.
+The full-precision running mean stays on the device. At presentation
+intervals, the first reconstruction pass reads that mean and rounds each
+tap to half precision. The passes alternate between two packed half-float
+buffers in 32 × 4 workgroups. The mean, two guides and two reconstruction
+buffers total 56 bytes per working pixel. A draw samples the filtered buffer
+directly into the WebGPU canvas texture. Ordinary frames require no CPU
+readback. The batch size limits queued work but cannot guarantee a fixed
+GPU execution time.
+
+Camera samples use a digitally shifted two-dimensional Sobol sequence with
+a fresh shift per pixel and 64-sample block. The first 8, 16, 32 and 64
+samples evenly cover both pixel axes to reduce variation along narrow strokes.
+Perspective rays transform camera-space directions directly to preserve
+angular precision when the near plane is close to a distant eye.
 
 The integrator traces the centre ray through paired CAD acrylic interfaces
-before the first sample. Separate device buffers cache full-precision view
-normals and depth, half-float albedo and optical strength at working resolution.
+before the first sample. Separate device buffers cache full-precision unit
+normals and linear view depth, half-float albedo and optical strength at working
+resolution. Linear depth preserves small separations far from a perspective
+camera. The filter derives neighbour displacements from the pixel spacing,
+the centre ray and depth differences without unprojecting each tap.
 Other transparent surfaces retain their own guides. These centre samples
 approximate subpixel coverage and do not resolve multiple overlapping plates.
 Camera, scene and working-size changes invalidate the guides.
 Four 5×5 passes at strides 1, 2, 7 and 3 reconstruct linear radiance with
-normal, tangent-plane distance, albedo and perceptual-colour weights. Local
-agreement among immediate neighbours reduces isolated bright samples. At
+normal, tangent-plane distance, albedo and perceptual-colour weights. The
+dense pass smooths isolated highlights. Its wider colour window for opaque
+surfaces tapers off between 64 and 256 samples. The three sparse passes use
+a narrower window to preserve shadows and fine print. Their window stops
+shrinking between 64 and 400 samples so gentle gradients still contribute,
+then follows the inverse square root of the sample count again. At
 guide boundaries the wide kernel stops and a one-pixel filter distinguishes
 similar paint and normals from other surfaces. Its colour window narrows
-with sample count. Edge refinement reaches full strength at 64 samples.
+with sample count. Edge refinement reaches full strength at 80 samples.
 As noise falls, local radiance variation can
 also stop the wide kernel at detail behind a translucent cover or in a
 reflection. On the first pass, the horizontal and vertical colour gradients
@@ -183,6 +241,7 @@ uses neutral tone mapping. Selection outlines, the viewport and PNG capture
 share that image and retain the drawing-buffer dimensions up to the export
 limit. The live preview remains until the first eight samples. Filtering
 and presentation then advance in eight-sample intervals to the selected count.
+The viewport queues each finished image before the next batch of rays.
 Accumulation-only ticks reuse the last presentation. Explicit view updates and captures repaint,
 including after reactivation and drawing-buffer-only resizes.
 
@@ -263,8 +322,8 @@ Two scene-scoped module Workers prepare the HDR environment and copper relief
 (`model-render-geometry.worker.ts`). They receive only the required geometry
 and display inputs. `model-render-geometry.ts` packs transformed positions,
 normals, paint slots, colours and UVs directly from shared source attributes.
-`model-render-tree.ts` builds a threaded hierarchy and `model-render-triangles.ts`
-orders triangle edges for traversal. The workers transfer the new buffers back
+`model-render-tree.ts` builds the hierarchy and `model-render-triangles.ts`
+packs traversal links and triangle edges. The workers transfer the new buffers back
 to the owning view. Without module Worker support the same preparation runs
 in the renderer.
 

@@ -15,9 +15,9 @@ import {
   CornerUpRight,
   ListPlus,
   Maximize2,
-  Paperclip,
   LoaderCircle,
   Minimize2,
+  Plus,
   Square,
   ShieldCheck,
   ShieldAlert,
@@ -615,48 +615,6 @@ export function AgentComposerControls({
           </div>
         )}
         <div className="composer-bottom">
-          {approvalMode && setApprovalMode && (
-            <div className="approval-control">
-              <Select
-                label="Agent permissions"
-                popupClassName="permission-menu"
-                value={approvalMode}
-                onChange={(value) => setApprovalMode(value as 'review' | 'auto')}
-                icon={
-                  approvalMode === 'auto' ? (
-                    <ShieldAlert className="permission-auto" size={18} />
-                  ) : (
-                    <ShieldCheck className="permission-review" size={18} />
-                  )
-                }
-                iconOnly
-                showChevron={false}
-                compact
-                options={[
-                  {
-                    value: 'review',
-                    label: 'Review changes',
-                    description: (
-                      <span aria-description="Confirm file and design changes.">
-                        Confirm file and design changes.
-                      </span>
-                    ),
-                    icon: <ShieldCheck className="permission-review" size={16} />,
-                  },
-                  {
-                    value: 'auto',
-                    label: 'Auto-approve',
-                    icon: <ShieldAlert className="permission-auto" size={16} />,
-                    description: (
-                      <span aria-description="Run supported commands automatically.">
-                        Run supported commands automatically.
-                      </span>
-                    ),
-                  },
-                ]}
-              />
-            </div>
-          )}
           {onFiles && (
             <>
               <input
@@ -678,7 +636,11 @@ export function AgentComposerControls({
                 className="icon-button agent-add-files"
                 title="Attach files"
                 aria-label="Attach files"
-                aria-description="Choose up to four images, PDFs or UTF-8 text files. PDFs include extracted text only. Files are stored with this conversation and sent to the Agent with your message."
+                aria-description={
+                  requiresAgent
+                    ? 'Choose up to four images, PDFs or UTF-8 text files. PDFs include extracted text only. Files are stored with this conversation and sent to the Agent with your message.'
+                    : 'Choose up to four images, PDFs or UTF-8 text files. PDFs include extracted text only. Start project adds them to the new draft without sending.'
+                }
                 aria-busy={readingFiles}
                 disabled={readingFiles}
                 onKeyDown={guardButtonActivation}
@@ -691,12 +653,46 @@ export function AgentComposerControls({
                 }}
               >
                 {readingFiles ? (
-                  <LoaderCircle size={17} aria-hidden="true" />
+                  <LoaderCircle size={16} aria-hidden="true" />
                 ) : (
-                  <Paperclip size={17} aria-hidden="true" />
+                  <Plus size={16} aria-hidden="true" />
                 )}
               </button>
             </>
+          )}
+          {approvalMode && setApprovalMode && (
+            <div className="approval-control">
+              <Select
+                label="Agent permissions"
+                popupClassName="permission-menu"
+                value={approvalMode}
+                onChange={(value) => setApprovalMode(value as 'review' | 'auto')}
+                icon={
+                  approvalMode === 'auto' ? (
+                    <ShieldAlert className="permission-auto" size={16} />
+                  ) : (
+                    <ShieldCheck className="permission-review" size={16} />
+                  )
+                }
+                iconOnly
+                showChevron={false}
+                compact
+                options={[
+                  {
+                    value: 'review',
+                    label: 'Review changes',
+                    ariaDescription: 'Confirm file and design changes.',
+                    icon: <ShieldCheck className="permission-review" size={16} />,
+                  },
+                  {
+                    value: 'auto',
+                    label: 'Auto-approve',
+                    icon: <ShieldAlert className="permission-auto" size={16} />,
+                    ariaDescription: 'Run supported commands automatically.',
+                  },
+                ]}
+              />
+            </div>
           )}
           {active &&
             contextUsage?.provider === provider &&

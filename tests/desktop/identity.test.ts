@@ -99,6 +99,7 @@ test('desktop preload forwards every operation to a registered main channel and 
     ['listRecent', 'list-recent', []],
     ['removeRecent', 'remove-recent', ['recent-id']],
     ['pinRecent', 'pin-recent', ['recent-id', true]],
+    ['starProject', 'star-project', ['recent-id', true]],
     ['previewRecent', 'preview-recent', ['recent-id']],
     ['acceptOpen', 'accept-open', [1]],
     ['newFile', 'new', []],
@@ -109,6 +110,9 @@ test('desktop preload forwards every operation to a registered main channel and 
     ['revealFile', 'reveal-file', ['opaque-project-id']],
     ['projectDirectory', 'project-directory', ['opaque-project-id']],
     ['chooseSpiceModel', 'choose-spice-model', ['opaque-project-id', 'models/controller.lib']],
+    ['listSpiceModels', 'list-spice-models', ['opaque-project-id']],
+    ['openSpiceModelPage', 'open-spice-model-page', ['opaque-project-id', { source: 'adi', partNumber: 'AD8605' }]],
+    ['importSpiceModel', 'import-spice-model', ['opaque-project-id']],
     ['inspectSpiceModel', 'inspect-spice-model', ['opaque-project-id', 'models/controller.lib']],
     [
       'projectFilePreview',
@@ -226,6 +230,27 @@ test('desktop preload forwards every operation to a registered main channel and 
   );
   invokeFailure = undefined;
   assert.equal(events.listenerCount(openChannel), 0, 'Failed opens release progress listeners.');
+  for (const [method, channel, args] of operations) {
+    if (!['openRecent', 'openDefaultExample', 'projectFilePdf', 'openProjectFolderFile'].includes(method))
+      continue;
+    const received: unknown[] = [];
+    const read = bridge[method] as (...args: unknown[]) => Promise<unknown>;
+    const reading = read(...args, (update: unknown) => received.push(update));
+    const call = calls.at(-1)!;
+    assert.equal(call.channel, 'openpe:' + channel);
+    assert.deepEqual(call.args.slice(0, -1), args);
+    const id = call.args.at(-1);
+    assert.ok(Number.isSafeInteger(id) && id !== firstRequest);
+    const bytes = { completed: 4, total: 12 };
+    const update = method === 'openRecent' ? { ...firstStage, progress: bytes } : bytes;
+    events.emit(openChannel, {}, firstRequest, update);
+    events.emit(openChannel, {}, id, update);
+    assert.equal(await reading, response);
+    events.emit(openChannel, {}, id, update);
+    assert.deepEqual(received, [update], method);
+    assert.equal(events.listenerCount(openChannel), 0);
+    assert.throws(() => read(...args, 1), /Invalid opening progress callback/);
+  }
   const updateChannel = 'openpe:update-changed';
   const updates: unknown[][] = [];
   const unsubscribeUpdate = (
@@ -326,6 +351,7 @@ test('desktop bootstrap sets its OpenPE data directory before applying the appli
             './project-directory.cjs',
             './project-conversations.cjs',
             '../plugins/spice-simulation/electron/spice-model-picker.cjs',
+            '../plugins/spice-simulation/electron/model-fetch.cjs',
             './component-model-picker.cjs',
             './plugin-installer.cjs',
             './agent-cli-picker.cjs',

@@ -9,6 +9,7 @@ import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
 import { buildRendererFixture } from '../../test-support/renderer.mjs';
 import { createCheckOutput } from '../../test-support/output.mjs';
+import { assertFooterActions } from '../support/footer.mjs';
 
 const uiOutput = await createCheckOutput(import.meta.url);
 
@@ -153,6 +154,9 @@ const jlcEntries = Object.fromEntries(
 );
 const localSymbol = structuredClone(symbol);
 localSymbol[1] = '"Device:Fixture"';
+const secondUnit = structuredClone(localSymbol.find((node) => node[1] === '"R_1_1"'));
+secondUnit[1] = '"R_2_1"';
+localSymbol.push(secondUnit);
 localSymbol.find((node) => node[0] === 'property' && node[1] === '"Footprint"')[2] =
   '"Package_SO:Fixture"';
 const kicadEntries = {
@@ -164,7 +168,7 @@ const kicadEntries = {
     hasDatasheet: true,
     keywords: 'fixture symbol',
     symbol: localSymbol,
-    units: 1,
+    units: 2,
   },
   footprints: {
     ...entries.footprints,
@@ -183,7 +187,7 @@ const mountRenderer = await buildRendererFixture({
   function App(){const[kind,setKind]=useState('symbols');window.setKind=setKind;
     const[source,setSource]=useState('NextPCB');window.setSource=setSource;return <Chooser key={source+kind}
     kind={kind==='models'?'footprints':kind} requireModel={kind==='models'} targetCount={2}
-    initialLibrary={source} initialSearch="Fixture" onClose={()=>{}} onChoose={()=>{window.placements=(window.placements||0)+1}}/>}createRoot(document.getElementById('root')).render(<App/>);`,
+    initialLibrary={source} initialSearch="Fixture" onClose={()=>{}} onChoose={(_,unit)=>{(window.placedUnits??=[]).push(unit)}}/>}createRoot(document.getElementById('root')).render(<App/>);`,
   layoutStyles: false,
   reactMode: 'production',
   plugins: [
@@ -650,14 +654,18 @@ try {
     assert.equal(pairs.Manufacturer, kind === 'symbols' ? 'Example Semiconductor' : undefined);
     assert.equal(pairs.Package, 'SOP-8');
     assert.equal(Object.hasOwn(pairs, 'Keywords'), false);
-    assert.equal(await page.locator('.dialog-footer').getByRole('button').count(), 1);
+    await assertFooterActions(
+      page.locator('.dialog-footer'),
+      kind === 'symbols' ? ['Refresh', 'Place'] : ['Assign'],
+    );
     if (kind === 'symbols') {
       assert.equal(await place.innerText(), 'Place');
       assert.equal(await place.getAttribute('title'), 'Place');
       assert.equal(await place.isEnabled(), true);
       await place.click();
       await place.click();
-      assert.equal(await page.evaluate(() => window.placements), 1);
+      assert.deepEqual(await page.evaluate(() => window.placedUnits), [1]);
+      assert.equal(await page.getByRole('combobox', { name: 'Symbol unit' }).count(), 0);
       assert.equal(await place.locator('svg').count(), 0);
       await section('Symbol details').waitFor();
       assert.equal(await section('Symbol details').count(), 1);
@@ -734,7 +742,33 @@ try {
         if (width === 1120) assert.ok(columns.nameShare >= 0.5, 'Reserve half the row for the MPN.');
         await sortFootprint.click();
         await sortFootprint.click();
+        const unit = page.getByRole('combobox', { name: 'Symbol unit' });
+        const [heading, identity, trigger] = await Promise.all([
+          page.locator('.library-detail-heading').boundingBox(),
+          page.locator('.library-symbol-identity').boundingBox(),
+          unit.boundingBox(),
+        ]);
+        assert.ok(trigger.x >= identity.x + identity.width);
+        assert.ok(Math.abs(trigger.x + trigger.width - heading.x - heading.width) < 1);
+        assert.ok(heading.height <= Math.max(identity.height, trigger.height) + 1);
+        const titleSize = await page.locator('.library-detail-title').evaluate((node) =>
+          parseFloat(getComputedStyle(node).fontSize),
+        );
+        const unitSize = await unit.locator('.select-value').evaluate((node) =>
+          parseFloat(getComputedStyle(node).fontSize),
+        );
+        assert.ok(unitSize < titleSize);
+        assert.ok((await unit.locator('svg').boundingBox()).height <= unitSize);
+        assert.ok(trigger.height >= 30, 'The unit selector keeps its full hit area.');
+        assert.ok(await unit.evaluate((node) => node.scrollWidth <= node.clientWidth));
         await page.screenshot({ path: `${uiOutput}/kicad-columns-${width}.png` });
+        if (width === 1120) {
+          assert.equal(await unit.innerText(), 'Unit 1');
+          await unit.press('Enter');
+          await unit.press('ArrowDown');
+          await unit.press('Enter');
+          assert.equal(await unit.innerText(), 'Unit 2');
+        }
         assert.equal(
           await page.getByRole('button', { name: 'Symbol', exact: true }).isEnabled(),
           true,
@@ -758,9 +792,14 @@ try {
           assert.deepEqual(pdfRequests, []);
           await page.getByRole('button', { name: 'Datasheet', exact: true }).click();
           await page.locator('.library-pdf-inline img').first().waitFor();
+          assert.equal(await unit.count(), 0);
           assert.deepEqual(pdfRequests, [
             { id: kicadEntries.symbols.id, source: 'kicad', kind: 'symbols', page: 1 },
           ]);
+          await page.getByRole('button', { name: 'Symbol', exact: true }).click();
+          assert.equal(await unit.innerText(), 'Unit 2');
+          await place.click();
+          assert.deepEqual(await page.evaluate(() => window.placedUnits), [1, 2]);
         }
         await grip.press('ArrowLeft');
         packageWidth = (await packageHeading.boundingBox()).width;
@@ -1162,6 +1201,19 @@ try {
   const category = await subcategory.boundingBox();
   assert.ok(Math.abs(bar.x - category.x) < 1 && Math.abs(bar.width - category.width) < 1);
   const trigger = filter('Pin filters');
+  const checkPinAlignment = async () => {
+    const arrow = trigger.locator('svg:last-child');
+    const indicator = (await arrow.isVisible()) ? arrow : trigger.locator('strong');
+    const [above, below] = await Promise.all([
+      subcategory.locator('.select-chevron').boundingBox(),
+      indicator.boundingBox(),
+    ]);
+    assert.ok(
+      Math.abs(above.x + above.width / 2 - below.x - below.width / 2) <= 0.5,
+      'The pin filter indicator lines up with the final category chevron.',
+    );
+  };
+  await checkPinAlignment();
   const panel = filters.getByRole('group', { name: 'Pin filter settings' });
   const pins = panel.getByRole('textbox', { name: 'Pin count' });
   const matchPads = filter('Match footprint pad count');
@@ -1192,6 +1244,7 @@ try {
       await page.evaluate((size) => document.documentElement.style.setProperty('--font-step', size), step);
       assert.ok(await filters.evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
         `Filters fit at ${width}px, font step ${step}`);
+      await checkPinAlignment();
       if (width > 600) {
         const side = await subcategory.boundingBox();
         const controls = await filters.boundingBox();
@@ -1290,7 +1343,7 @@ try {
     'easyeda',
     'jlceda',
   ]);
-  assert.equal(await page.evaluate(() => window.placements), 1);
+  assert.deepEqual(await page.evaluate(() => window.placedUnits), [1, 2]);
   assert.equal(page.context().pages().length, 1);
   console.log('Footprint library',await verifyGraphicsContexts(page));
   assert.deepEqual(errors, []);

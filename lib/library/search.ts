@@ -1,4 +1,6 @@
 import { api } from '../bridge';
+import { isLoadingProgress, type LoadingProgress } from '../loading-progress';
+import { readLibraryFrames } from './frames';
 import {
   libraryRequirements,
   matchesSymbolRequirements,
@@ -39,7 +41,6 @@ export function compareSymbolAssets(
   return direction === 'ascending' ? Number(a) - Number(b) : Number(b) - Number(a);
 }
 
-export type LibrarySearchProgress = { completed: number; total: number };
 type LibrarySearchEntry = { type: 'entry'; entry: LibraryEntry };
 type LibraryCatalogPage = { type: 'catalog'; ids: string[]; nextOffset: number };
 
@@ -80,20 +81,6 @@ export type LibrarySearchPage = {
   nextOffset?: number | null;
 };
 
-export function isLibrarySearchProgress(value: unknown): value is LibrarySearchProgress {
-  if (!value || typeof value !== 'object') return false;
-  const { completed, total } = value as Partial<LibrarySearchProgress>;
-  return (
-    typeof completed === 'number' &&
-    typeof total === 'number' &&
-    Number.isSafeInteger(completed) &&
-    Number.isSafeInteger(total) &&
-    total > 0 &&
-    completed >= 0 &&
-    completed <= total
-  );
-}
-
 export async function readLibrarySearch(
   {
     kind,
@@ -120,7 +107,7 @@ export async function readLibrarySearch(
     matchFootprintPads?: boolean;
   },
   signal: AbortSignal,
-  onProgress?: (value: LibrarySearchProgress | LibrarySearchEntry | LibraryCatalogPage) => void,
+  onProgress?: (value: LoadingProgress | LibrarySearchEntry | LibraryCatalogPage) => void,
 ): Promise<LibrarySearchPage> {
   if (sortBy !== undefined && (kind !== 'symbols' || !includeAssetStatus))
     throw new Error('Asset sorting requires a symbol search with asset checks enabled.');
@@ -151,73 +138,41 @@ export async function readLibrarySearch(
     ...(stream && { headers: { Accept: 'application/x-ndjson' } }),
   });
   if (!stream) return ordered(await response.json());
-  if (
-    !response.body ||
-    response.headers.get('content-type')?.split(';')[0] !== 'application/x-ndjson'
-  )
-    throw new Error('Invalid library search response.');
-
-  const reader = response.body
-    .pipeThrough(new TextDecoderStream('utf-8', { fatal: true }))
-    .getReader();
-  const maxFrameLength = 512 * 1024;
   const previews = new Set<string>();
   let catalog: LibraryCatalogPage | undefined;
-  let pending = '';
-  try {
-    for (;;) {
-      signal.throwIfAborted();
-      const { done, value } = await reader.read();
-      if (done) throw new Error('Library search ended before the results arrived.');
-      pending += value;
-      let end = pending.indexOf('\n');
-      while (end >= 0) {
-        if (end > maxFrameLength) throw new Error('Library search response is too large.');
-        const frame = JSON.parse(pending.slice(0, end));
-        pending = pending.slice(end + 1);
-        signal.throwIfAborted();
-        if (frame?.type === 'result') {
-          if (catalog && (
-            frame.result?.nextOffset !== catalog.nextOffset ||
-            frame.result?.entries?.length !== catalog.ids.length ||
-            catalog.ids.some((id, i) => frame.result.entries[i]?.id !== id)
-          )) throw new Error('Library page changed during drawing checks.');
-          return ordered(frame.result);
-        }
-        if (frame?.type === 'error' && typeof frame.error === 'string')
-          throw Object.assign(new Error(frame.error), { code: frame.code });
-        if (frame?.type === 'entry') {
-          if (
-            (!includeAssetStatus && !libraryRequirements.some((key) => requirements[key])) ||
-            kind !== 'symbols' ||
-            !isLibrarySearchEntry(frame, library) ||
-            (catalog && !previews.has(frame.entry.id)) ||
-            !matchesSymbolRequirements(frame.entry, requirements)
-          )
-            throw new Error('Invalid library preview entry.');
-          previews.add(frame.entry.id);
-          if (previews.size > onlineSearchTarget) throw new Error('Too many library preview entries.');
-          stream({ type: 'entry', entry: frame.entry });
-        } else if (frame?.type === 'catalog') {
-          if (
-            catalog || !isLibraryCatalogPage(frame, offset) ||
-            terminalCount !== undefined || matchFootprintPads ||
-            requirements.requireFootprint || requirements.requireModel ||
-            (requirements.requireDatasheet && library !== 'JLCPCB') ||
-            frame.ids.length !== previews.size || frame.ids.some((id) => !previews.has(id))
-          ) throw new Error('Invalid library catalog page.');
-          catalog = frame;
-          stream(frame);
-        } else {
-          if (frame?.type !== 'progress' || !isLibrarySearchProgress(frame))
-            throw new Error('Invalid library search progress.');
-          stream({ completed: frame.completed, total: frame.total });
-        }
-        end = pending.indexOf('\n');
-      }
-      if (pending.length > maxFrameLength) throw new Error('Library search response is too large.');
+  const result = await readLibraryFrames(response, signal, 512 * 1024, (frame) => {
+    if (frame.type === 'entry') {
+      if (
+        (!includeAssetStatus && !libraryRequirements.some((key) => requirements[key])) ||
+        kind !== 'symbols' ||
+        !isLibrarySearchEntry(frame, library) ||
+        (catalog && !previews.has(frame.entry.id)) ||
+        !matchesSymbolRequirements(frame.entry, requirements)
+      )
+        throw new Error('Invalid library preview entry.');
+      previews.add(frame.entry.id);
+      if (previews.size > onlineSearchTarget) throw new Error('Too many library preview entries.');
+      stream({ type: 'entry', entry: frame.entry });
+    } else if (frame.type === 'catalog') {
+      if (
+        catalog || !isLibraryCatalogPage(frame, offset) ||
+        terminalCount !== undefined || matchFootprintPads ||
+        requirements.requireFootprint || requirements.requireModel ||
+        (requirements.requireDatasheet && library !== 'JLCPCB') ||
+        frame.ids.length !== previews.size || frame.ids.some((id) => !previews.has(id))
+      ) throw new Error('Invalid library catalog page.');
+      catalog = frame;
+      stream(frame);
+    } else {
+      if (frame.type !== 'progress' || !isLoadingProgress(frame))
+        throw new Error('Invalid library search progress.');
+      stream({ completed: frame.completed, total: frame.total });
     }
-  } finally {
-    await reader.cancel().catch(() => {});
-  }
+  });
+  if (catalog && (
+    result?.nextOffset !== catalog.nextOffset ||
+    result?.entries?.length !== catalog.ids.length ||
+    catalog.ids.some((id, i) => result.entries[i]?.id !== id)
+  )) throw new Error('Library page changed during drawing checks.');
+  return ordered(result);
 }

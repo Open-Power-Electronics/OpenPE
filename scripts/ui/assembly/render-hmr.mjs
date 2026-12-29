@@ -215,7 +215,7 @@ studio = replaceOnce(
   "import * as THREE from 'three';",
   "import * as THREE from 'three';\nif (typeof window !== 'undefined') window.__hmrStudioRevision = 0;",
 );
-studio = replaceOnce(studio, 'const target = settings.samples;', 'const target = 2;');
+studio = replaceOnce(studio, 'let target = settings.samples;', 'let target = 2;');
 studio = replaceOnce(
   studio,
   '      if (tracer.samples < target) tracer.renderSample();',

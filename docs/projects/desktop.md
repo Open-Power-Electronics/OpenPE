@@ -25,7 +25,7 @@ converted native copy can become a pending open or recent project. A standalone
 PCB receives a live source grant and chooses its project destination on first
 Save.
 
-`listExamples()` invokes `openpe:list-examples` with no path arguments and returns `{entries:[{id,title,description,section}],warnings:string[]}`. The single resource root reports `section: "examples"`. Home lists discovered catalog IDs in a single [Examples grid](../examples/README.md#catalog) in manifest order. Discovered local projects appear separately. Local IDs are `local-` followed by a 64-character lowercase SHA-256 digest. Listing creates no grants or histories. `openDefaultExample` resolves local keys against a fresh scan. When a recovered project already shows the example and its files have not changed, it returns the `fileId` of that project. Unknown, removed and linked entries cannot grant access. Home refreshes on activation and window focus. [Source and packaged root mapping](../examples/MAINTENANCE.md#original-project-directories-and-portable-assets)
+`listExamples()` invokes `openpe:list-examples` with no path arguments and returns `{entries:[{id,recentId,title,description,section}],warnings:string[]}`. The single resource root reports `section: "examples"`. The opaque `recentId` matches a native history entry to the same example for starring. The File menu lists the discovered [catalog](../examples/README.md#catalog) in manifest order. Discovered local projects appear separately. Local IDs are `local-` followed by a 64-character lowercase SHA-256 digest. Listing creates no grants or histories. `openDefaultExample` resolves local keys against a fresh scan. When a recovered project already shows the example and its files have not changed, it returns the `fileId` of that project. Unknown, removed and linked entries cannot grant access. Home refreshes on activation and window focus. [Source and packaged root mapping](../examples/MAINTENANCE.md#original-project-directories-and-portable-assets)
 
 The desktop Rename dialog alone sets `renameFiles: true` on `save`. It is
 mutually exclusive with `saveAs`. The host derives the filename from the
@@ -36,11 +36,15 @@ validated project name and the directory from the live grant. The
 ### Recent projects and progress
 
 `listRecent()` invokes `openpe:list-recent` without arguments and returns
-`{initialized:boolean,entries:[{id,title,description,pinned:boolean}],warnings:string[]}` with pinned entries first, then newest-first native history, at most 32 entries total. A new profile starts empty. Pinned native entries retain pin order. EMC Flyback and Boost PFC precede them in catalog order when explicitly pinned.
+`{initialized:boolean,entries:[{id,title,description,pinned:boolean}],starred?:{entries:[{id,title,description}],examples:string[]},warnings:string[]}` with pinned entries first, then newest-first native history, at most 32 entries total. A new profile starts empty. Pinned native entries retain pin order. EMC Flyback and Boost PFC precede them in catalog order when explicitly pinned.
 For native history, `title` is the native filename and `description` its display-only absolute path. The fixed `emc-flyback-demo` and `pfc-boost-stm32` shortcuts use catalog titles and host-resolved native paths, and open through `openDefaultExample`. Pin/Unpin preserves the displayed address. Each pinned shortcut hides its matching native history entry. `initialized` reports whether the native-use index exists; entries always contain the complete visible list.
 
-The optional `open(onProgress)` callback receives `{stage,name}` notifications
-from `openpe:open-progress`. The host sends `reading` after selection when it
+The optional `starred` selection lists saved projects by opaque native ID with a filename and display path, plus example IDs resolved against discovery. An absent preference or empty selection means no projects are starred. An unreadable preference produces an empty selection and a warning.
+
+`starProject(id,starred)` invokes `openpe:star-project` with a listed Recent or starred native ID or a catalog or discovered example ID and a boolean. Success emits `openpe:recent-changed`. The host serializes changes to app-data `starred-projects.json` as `{version:1,files:string[],examples:string[]}` using the same path validation, link checks and atomic replacement as Recent. The index allows 512 unique entries in total and at most 1 MiB. Unknown paths cannot be supplied by the renderer. A native rename updates the saved path separately from Recent. Removing a star changes no pins, native files, grants or recovery data. Starred native IDs remain valid for `openRecent` and `previewRecent` after eviction or removal from Recent.
+
+The optional callbacks on `open` and `openRecent` receive
+`{stage,name,progress?}` from `openpe:open-progress`. The host sends `reading` after selection when it
 starts reading the native files and `validating` when parsing the read bundle
 into a project. The display name is a bounded basename, with the resolved
 entry filename used during validation. The event is sent to the initiating
@@ -52,7 +56,16 @@ supersedes the previous staging slot immediately. A picker or reader that
 finishes late cannot replace the newer selection. Cancelling in the renderer
 ignores late responses and releases any newly acquired unclaimed grant.
 
-`openRecent(id)` invokes `openpe:open-recent` with a `recent:<64 lowercase hex>`
+During `reading`, `progress` can carry `{completed,total}` bytes for the
+current native file. The optional callbacks for `openDefaultExample`,
+`projectFilePdf` and `openProjectFolderFile` receive these byte counts directly.
+Multi-chunk reads report positions at 512 KiB intervals. The reading stage
+can clear its counts between files. Cited PDFs report intermediate positions
+only for a window open. The host checks the initiating frame on delivery.
+Switching away invalidates the receiver and settling the call removes the
+listener. The ordinary grant and validation checks still govern every result.
+
+`openRecent(id, onProgress?)` invokes `openpe:open-recent` with a `recent:<64 lowercase hex>`
 host-derived ID and returns the same validated source or existing `fileId` shape
 as `open()`. New opens use `acceptOpen(openId)` bound to their exact staged request; existing destinations activate their
 editor. The host rechecks the existing grant after recording Recent; if close
@@ -73,7 +86,7 @@ in this index, and listing grants no file access. Writes are serialized and
 atomically replace the index; malformed/linked data is preserved with a
 retryable error. Index-write failures surface on listing without failing an
 already-completed native open/save. Only an absent index returns `initialized:false`.
-The separate app-data `recent-pins.json` stores exactly `{version:1,files:string[],defaultPinned:boolean}` with the same path, uniqueness, link and read bounds. An absent file enables both catalog pins. With `defaultPinned` true the catalog fills available places ahead of personal pins. Editing a shortcut sets the flag to false and stores the selected pin paths explicitly. At most 32 pins are visible. Pins survive native history churn; accepted opens retain pinned native locations within the history bound. Unsupported pin data is preserved and fails visibly without migration. These indexes are separate
+The separate app-data `recent-pins.json` stores exactly `{version:1,files:string[],defaultPinned:boolean}` with the same path, uniqueness, link and read bounds. An absent file starts without pins. With `defaultPinned` true the catalog fills available places ahead of personal pins. Editing a shortcut sets the flag to false and stores the selected pin paths explicitly. At most 32 pins are visible. Pins survive native history churn; accepted opens retain pinned native locations within the history bound. Unsupported pin data is preserved and fails visibly without migration. These indexes are separate
 from workspace recovery, Core/undo, Agent context and project dirty state.
 
 `pinRecent(id,pinned)` invokes `openpe:pin-recent` with a listed native ID or a fixed `default:emc-flyback-demo` or `default:pfc-boost-stm32` selector and an exact boolean. Native paths are host-resolved; renderer paths are rejected. It atomically writes pin preferences and emits `openpe:recent-changed`. Unpinning a native entry first retains it at the front of ordinary history, then publishes the preference; the two files are individually atomic, not crash-atomic together. Unpinning either catalog shortcut removes it from the pinned list. An accepted native opening remains ordinary history. Re-pinning that native location restores the shortcut. No grant, design data, recovery or dirty state changes.
@@ -95,7 +108,7 @@ stays apart from project files, recovery, grants and Agent context.
 
 ### Previews and example keys
 
-`previewRecent(id)` invokes `openpe:preview-recent` with a listed Recent ID.
+`previewRecent(id)` invokes `openpe:preview-recent` with a listed Recent or starred native ID.
 `previewExample(id)` invokes `openpe:preview-example` with a listed
 `local-<SHA-256>` example ID. Both return the validated root `Circuit` for
 read-only schematic thumbnails, including native sheet blocks and ports.

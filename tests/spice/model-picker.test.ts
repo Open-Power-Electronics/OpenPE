@@ -11,6 +11,12 @@ import { createRequire } from 'node:module';
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
+import { registerModelService } from '../../plugins/spice-simulation/host/model-service.mjs';
+import {
+  prepareBoundModelFiles,
+  readCachedModelLibrary,
+} from '../../server/project/model-files.mjs';
+import { atomicWrite } from '../../server/atomic-write.mjs';
 import { ProjectCore } from '../../core/project-core';
 import { createPart, emptyCircuit } from '../../lib/circuit';
 import { createProject } from '../../lib/project/model';
@@ -40,6 +46,8 @@ const {
   MAX_MODEL_BYTES,
   spiceModelDeclarations,
 } = require('../../plugins/spice-simulation/host/spice-model-declarations.cjs');
+const externalBytes = Buffer.from('.subckt vendor 1 2\n.ends vendor\n');
+const externalPath = `models/local/${createHash('sha256').update(externalBytes).digest('hex')}/vendor.lib`;
 const externalModels = [{ name: 'vendor', kind: 'subcircuit', pins: ['1', '2'] }];
 const internalModels = [
   { name: 'LM2596_TRANS', kind: 'subcircuit', pins: ['1', '2', '3', '4', '5'] },
@@ -282,7 +290,8 @@ test('native declaration inspection is bounded and parser failures retain file b
   const content =
     '.include missing.lib\n.model diode D(Is=1n)\n.subckt driver IN OUT params: GAIN=2\n.ends driver\n';
   await writeFile(f.external, content);
-  const result = await f.invoke();
+  await assert.rejects(f.invoke(), /standalone/);
+  const result = await readSpiceModelFile(f.external);
   assert.equal(result.models.length, 2);
   assert.equal(result.models[0].name, 'diode');
   assert.deepEqual(result.models[1].pins, ['IN', 'OUT']);
@@ -330,12 +339,22 @@ async function fixture(t: TestContext) {
   const external = path.join(vendor, 'vendor.lib');
   const internal = path.join(project, 'models', 'LM2596-5.lib');
   await writeFile(projectFile, '{}');
-  await writeFile(external, '.subckt vendor 1 2\n.ends vendor\n');
+  await writeFile(external, externalBytes);
   await writeFile(internal, '.subckt LM2596_TRANS 1 2 3 4 5\n.ends LM2596_TRANS\n');
   const grants = new FileGrants();
   const id = grants.create(projectFile);
   const handlers = new Map<string, (...args: any[]) => any>();
   const calls: any[] = [];
+  const library = registerModelService(
+    { post() {} },
+    {
+      dataDir: root,
+      modelStore: async () => assert.fail('Unexpected download'),
+      modelFiles: grants,
+      plugins: { require() {} },
+      fetcher: async () => assert.fail('Unexpected request'),
+    },
+  );
   let authorized = true;
   let choose: (options: any) => Promise<any> = async () => ({
     canceled: false,
@@ -347,6 +366,8 @@ async function fixture(t: TestContext) {
       if (!authorized) throw new Error('Unauthorized window.');
     },
     grants,
+    library,
+    readPrepared: (name: string) => readCachedModelLibrary(root, name),
     getWindow: () => 'owner-window',
     dialog: {
       showOpenDialog: async (owner: unknown, options: unknown) => {
@@ -365,6 +386,7 @@ async function fixture(t: TestContext) {
     grants,
     id,
     calls,
+    list: () => library.list(id, () => {}),
     invoke: (fileId: unknown = id, currentLibrary?: unknown) =>
       handlers.get('openpe:choose-spice-model')!({}, fileId, currentLibrary),
     inspect: (library: unknown, fileId: unknown = id) =>
@@ -491,10 +513,16 @@ test('automatic EMC library inspection exposes nine public models and hides the 
   );
 });
 
-test('native SPICE picker selects external files and preserves project-relative circuit identities without copying bytes', async (t) => {
+test('native SPICE picker stages portable copies and preserves project-relative circuit identities', async (t) => {
   const f = await fixture(t);
   const before = await readFile(f.external);
-  assert.deepEqual(await f.invoke(), { path: f.external, models: externalModels, issues: [] });
+  assert.deepEqual(await f.invoke(), { path: externalPath, models: externalModels, issues: [] });
+  assert.deepEqual(await f.list(), []);
+  assert.deepEqual(await f.inspect(externalPath), {
+    path: externalPath,
+    models: externalModels,
+    issues: [],
+  });
   assert.equal(f.calls[0].title, 'Choose SPICE model');
   assert.equal(f.calls[0].defaultPath, f.project);
   assert.deepEqual(f.calls[0].properties, ['openFile']);
@@ -510,11 +538,72 @@ test('native SPICE picker selects external files and preserves project-relative 
   const unsaved = f.grants.create();
   f.select(async () => ({ canceled: false, filePaths: [f.external] }));
   assert.deepEqual(await f.invoke(unsaved), {
-    path: f.external,
+    path: externalPath,
     models: externalModels,
     issues: [],
   });
   assert.equal(f.calls.at(-1).defaultPath, undefined);
+});
+
+test('Browse copies exact bytes on Save and Save as after the original changes', async (t) => {
+  const f = await fixture(t);
+  const { writeNativeProject } = require('../../electron/native-project.cjs');
+  const first = await f.invoke();
+  await writeFile(f.external, '.model replacement D\n');
+  const second = await f.invoke();
+  assert.notEqual(first.path, second.path);
+  assert.equal(path.posix.basename(second.path), 'vendor.lib');
+  const circuit = emptyCircuit();
+  const part = createPart(circuit, 'R', 0, 0);
+  part.fields = {
+    ...partFields(part),
+    'Sim.Library': first.path,
+    'OpenPE.ModelSource': 'basic',
+  };
+  circuit.parts.push(part);
+  const project = createProject(circuit);
+  const target = path.join(f.project, first.path);
+  await assert.rejects(readFile(target), { code: 'ENOENT' });
+  const native = projectNativeFiles(project, 'design.kicad_pro');
+  await prepareBoundModelFiles(project, native, f.projectFile, null, f.root);
+  await writeNativeProject(f.projectFile, native, atomicWrite);
+  assert.deepEqual(await readFile(target), externalBytes);
+  f.select(async () => ({ canceled: false, filePaths: [target] }));
+  assert.deepEqual(await f.invoke(), first);
+  assert.equal(await readFile(f.external, 'utf8'), '.model replacement D\n');
+  const moved = path.join(f.root, 'copy', 'copy.kicad_pro');
+  await mkdir(path.dirname(moved));
+  const copy = projectNativeFiles(project, 'copy.kicad_pro');
+  await prepareBoundModelFiles(
+    project,
+    copy,
+    moved,
+    f.projectFile,
+    path.join(f.root, 'empty-cache'),
+  );
+  await writeNativeProject(moved, copy, atomicWrite);
+  assert.deepEqual(await readFile(path.join(path.dirname(moved), first.path)), externalBytes);
+  assert.equal(
+    partFields(projectFromNativeFiles(copy).schematic.parts[0])['Sim.Library'],
+    first.path,
+  );
+});
+
+test('Browse uses safe local paths for non-ASCII .cir names and keeps managed project paths', async (t) => {
+  const f = await fixture(t);
+  const external = path.join(f.root, '运放.cir');
+  await writeFile(external, externalBytes);
+  f.select(async () => ({ canceled: false, filePaths: [external] }));
+  const result = await f.invoke();
+  assert.equal(result.path, externalPath.replace('vendor.lib', 'model.lib'));
+  const managed = externalPath.replace('/local/', '/ti/');
+  const target = path.join(f.project, managed);
+  await mkdir(path.dirname(target), { recursive: true });
+  await writeFile(target, externalBytes);
+  f.select(async () => ({ canceled: false, filePaths: [target] }));
+  assert.equal((await f.invoke()).path, managed);
+  await writeFile(target, '.model changed D\n');
+  await assert.rejects(f.invoke(), /changed/);
 });
 
 test('current library paths only locate the native dialog and never authorize file inspection', async (t) => {
@@ -537,7 +626,7 @@ test('current library paths only locate the native dialog and never authorize fi
   assert.equal(f.grants.location(f.id), f.projectFile);
   f.select(async () => ({ canceled: false, filePaths: [f.external] }));
   assert.deepEqual(await f.invoke(f.id, missing), {
-    path: f.external,
+    path: externalPath,
     models: externalModels,
     issues: [],
   });
@@ -611,7 +700,7 @@ test('native SPICE picker cancellation is clean and invalid file selections rema
     await assert.rejects(f.invoke());
   }
   f.select(async () => ({ canceled: false, filePaths: [f.external] }));
-  assert.deepEqual(await f.invoke(), { path: f.external, models: externalModels, issues: [] });
+  assert.deepEqual(await f.invoke(), { path: externalPath, models: externalModels, issues: [] });
 });
 
 for (const assigned of [false, true]) {
@@ -641,7 +730,7 @@ for (const assigned of [false, true]) {
     const renamed = projectFromNativeFiles(projectNativeFiles(reopened, 'saved-copy.kicad_pro'));
     for (const project of [reopened, renamed]) {
       const actual = partFields(project.schematic.parts[0]);
-      assert.equal(actual['Sim.Library'], f.external);
+      assert.equal(actual['Sim.Library'], externalPath);
       assert.equal(actual['Sim.Name'], fields['Sim.Name']);
       assert.equal(actual['Sim.Pins'], fields['Sim.Pins']);
       assert.equal(

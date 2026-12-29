@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import type { ProjectFilePdf } from '@/lib/project/directory';
+import type { LoadingProgress } from '@/lib/loading-progress';
 import WorkspaceLoading from '../WorkspaceLoading';
 
 const maximumPdfBytes = 32 * 1024 * 1024;
@@ -24,10 +25,12 @@ export default function ProjectPdfPreview({
 }) {
   const [document, setDocument] = useState<{ key: string; url: string }>();
   const [failure, setFailure] = useState<{ key: string; message: string }>();
+  const [reading, setReading] = useState<{ key: string; progress: LoadingProgress }>();
   const key = JSON.stringify([fileId, id]);
 
   useEffect(() => {
     setDocument(undefined);
+    setReading(undefined);
     if (!visible) return;
     let cancelled = false;
     let url: string | undefined;
@@ -35,7 +38,9 @@ export default function ProjectPdfPreview({
     void (async () => {
       try {
         if (!window.openpe) throw new Error('Use the desktop app to preview project PDFs.');
-        const pdf = loaded ?? (await window.openpe.projectFilePdf({ fileId, id }));
+        const pdf = loaded ?? (await window.openpe.projectFilePdf({ fileId, id }, (value) => {
+          if (!cancelled) setReading(value && { key, progress: value });
+        }));
         if (cancelled) return;
         if (
           !Number.isInteger(pdf.bytes) ||
@@ -75,7 +80,7 @@ export default function ProjectPdfPreview({
   if (document?.key !== key)
     return (
       <div className="project-pdf-loading" data-agent-private>
-        <WorkspaceLoading panel label="Loading PDF" />
+        <WorkspaceLoading panel label="Loading PDF" progress={reading?.key === key ? reading.progress : undefined} />
       </div>
     );
   return (

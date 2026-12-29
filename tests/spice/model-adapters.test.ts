@@ -8,6 +8,7 @@ import { createProject, serializeProject } from '../../lib/project/model';
 import { defaultTransient } from '../../plugins/spice-simulation/domain/spice';
 import { adaptSpiceModels } from '../../plugins/spice-simulation/host/spice-model-adapters.mjs';
 import { registerSpice } from '../../plugins/spice-simulation/host/spice.mjs';
+import { modelRequestPaths } from '../../plugins/spice-simulation/host/model-service.mjs';
 import { switchingStageFixture } from '../fixtures/switching-stage';
 
 const id = 'reference-lmr70503';
@@ -165,8 +166,7 @@ test('simulation route rejects renderer adapter flags and private netlists befor
           [
             '/api/simulation/transient',
             '/api/simulation/result',
-            '/api/simulation/ti-model',
-            '/api/simulation/ti-model-search',
+            ...modelRequestPaths,
           ].includes(route),
         );
         if (route === '/api/simulation/transient') handler = callback;

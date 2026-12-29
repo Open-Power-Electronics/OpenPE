@@ -32,6 +32,7 @@ const mountRenderer = await buildRendererFixture({
       import React, {useCallback, useState, useSyncExternalStore} from 'react';
       import {createRoot} from 'react-dom/client';
       import PartProperties from './components/parts/PartProperties';
+      import Downloads from './plugins/spice-simulation/renderer/SpiceModelDownloads';
       import {ProjectCore} from './core/project-core';
       import {createPart, emptyCircuit, libraries} from './lib/circuit';
       import {partFields,createLibraryPart} from './lib/library/catalog';
@@ -58,6 +59,8 @@ const mountRenderer = await buildRendererFixture({
       circuit.parts.push(initial, capacitor, source, connector, tiPart);
       const core = new ProjectCore(createProject(circuit));
       const getRevision = () => core.getSnapshot().revision;
+      window.localLibraries={};
+      window.pageRequests=[];
       window.modelPickerCalls=[];
       window.modelPickerMode='file';
       window.modelPickedPath='models/vendor.lib';
@@ -67,10 +70,16 @@ const mountRenderer = await buildRendererFixture({
       window.modelCatalog=[{name:'RES_A',kind:'subcircuit',pins:['+','-']},
         {name:'RES_B',kind:'subcircuit',pins:['+','-']}];
       window.openpe={connection:async()=>({base:'http://localhost',token:'fixture'}),
+      listSpiceModels:async()=>Object.keys(window.localLibraries),
+      openSpiceModelPage:async(fileId,options)=>window.pageRequests.push({fileId,...options}),
+      importSpiceModel:async()=>{
+        for(const entry of window.fileImport?.libraries ?? [])window.localLibraries[entry.path]=entry;
+        return window.fileImport ?? null;
+      },
       inspectSpiceModel:async(fileId,library)=>{
         window.modelInspectionCalls.push({fileId,library});
         if(window.modelInspectionMode==='delayed')return new Promise(resolve=>{window.resolveModelInspection=resolve;});
-        return window.modelInspectionResult;
+        return window.localLibraries[library] ?? window.modelInspectionResult;
       },chooseSpiceModel:async (fileId,currentLibrary)=>{
         window.modelPickerCalls.push({fileId,currentLibrary});
         if(window.modelPickerMode==='cancel') return null;
@@ -84,6 +93,7 @@ const mountRenderer = await buildRendererFixture({
         const [active,setActive]=useState(true), [spice,setSpice]=useState(true);
         const [fileId,setFileId]=useState('project-grant'),[partIndex,setPartIndex]=useState(0);
         const [epoch,setEpoch]=useState(0);
+        const [downloads,setDownloads]=useState(false);
         window.configureModelFixture=options=>{
           if(options.active!==undefined)setActive(options.active);
           if(options.spice!==undefined)setSpice(options.spice);
@@ -103,7 +113,10 @@ const mountRenderer = await buildRendererFixture({
             reference,value,fields:Object.entries(fields).map(([name,value])=>({name,value}))});
           return true;
         },[part.id]);
-        return <div className="panel"><PartProperties key={part.id+':'+epoch} part={part}
+        return <div className="panel">
+          <button type="button" onClick={()=>setDownloads(true)}>Download SPICE models</button>
+          {downloads && <Downloads initialSearch={part.value} fileId={fileId} onClose={()=>setDownloads(false)}/>}
+          <PartProperties key={part.id+':'+epoch} part={part}
           circuit={snapshot.project.schematic} active={active} spiceAvailable={spice}
           fileId={fileId||undefined} getRevision={getRevision} onSave={save}/></div>;
       }
@@ -159,6 +172,8 @@ try {
         encryption: 'unencrypted',
       },
       { archive: 'UNKNWN', title: 'TPS61020 second model', encryption: 'unknown' },
+      { archive: 'ALT001', title: 'TPS61020 alternate', encryption: 'unknown' },
+      { archive: 'ALT002', title: 'TPS61020 alternate', encryption: 'unknown' },
     ],
   };
   await page.route('http://localhost/api/simulation/ti-model-search', async (route) => {
@@ -168,6 +183,27 @@ try {
       json: { partNumber: body.partNumber, models: tiSearchResults[body.partNumber] ?? [] },
     });
   });
+  const adiRequests = [];
+  await page.route('http://localhost/api/simulation/adi-model*', async (route) => {
+    adiRequests.push({
+      path: new URL(route.request().url()).pathname,
+      body: route.request().postDataJSON(),
+    });
+    await route.fulfill({
+      json: {
+        partNumber: 'AD8605',
+        models: [
+          {
+            title: 'AD8605 SPICE',
+            filename: 'AD8605.cir',
+            archive: adiRequests.length === 1 ? 'ABCDEF0123456789' : 'ABCDEF0123456790',
+            encryption: 'unknown',
+            website: true,
+          },
+        ],
+      },
+    });
+  });
   let tiResponse = 'failed';
   const importedLibrary = `models/ti/${'e'.repeat(64)}/TPS61020.lib`;
   let finishTiResponse;
@@ -175,7 +211,10 @@ try {
   await page.route('http://localhost/api/simulation/ti-model', async (route) => {
     const body = route.request().postDataJSON();
     tiRequests.push(body);
-    if (tiResponse === 'pending') await pendingTiResponse;
+    if (tiResponse === 'pending') {
+      await pendingTiResponse;
+      return route.abort();
+    }
     if (tiResponse === 'failed')
       return route.fulfill({ status: 422, json: { error: 'TI model download failed.' } });
     if (body.archive === 'UNKNWN')
@@ -200,6 +239,9 @@ try {
             },
           ]
         : [{ path: 'models/LM5001.lib', ...lm5001Models }];
+    await page.evaluate((libraries) => {
+      for (const catalog of libraries) window.localLibraries[catalog.path] = catalog;
+    }, libraries);
     await route.fulfill({ json: { libraries } });
   });
   await page.goto('http://localhost');
@@ -207,10 +249,12 @@ try {
   const state = () => page.evaluate(() => window.modelState);
   const field = (name) => page.getByLabel(name, { exact: true });
   const browse = page.getByRole('button', { name: 'Browse SPICE models', exact: true });
-  const chooser = page.getByRole('dialog', { name: 'Choose SPICE model' });
+  const chooser = page.getByRole('dialog', { name: 'Choose local SPICE model' });
+  const downloads = page.getByRole('dialog', { name: 'Download SPICE models' });
+  const getModels = page.getByRole('button', { name: 'Download SPICE models', exact: true });
   const browseLocal = async () => {
     await browse.click();
-    await chooser.getByRole('button', { name: 'Browse local file' }).click();
+    await chooser.getByRole('button', { name: 'Browse' }).click();
   };
   const model = page.getByRole('combobox', { name: 'Simulation model', exact: true });
   const fileModels = model;
@@ -277,62 +321,109 @@ try {
     await idle();
   };
   await browse.click();
-  const search = chooser.getByRole('searchbox', { name: 'Search SPICE models' });
-  const searchButton = chooser.getByRole('button', { name: 'Search', exact: true });
-  const source = chooser.getByRole('combobox', { name: 'Model source', exact: true });
+  const localLibrary = chooser.getByRole('combobox', { name: 'Local model library' });
+  const applyLibrary = chooser.getByRole('button', { name: 'Apply', exact: true });
+  await chooser.getByText('Your local library is empty').waitFor();
+  assert.equal(await chooser.getByRole('searchbox').count(), 0);
+  assert.equal(await chooser.getByText(/manufacturer|search|download|online/i).count(), 0);
+  assert.ok(await applyLibrary.isDisabled());
+  await page.keyboard.press('Escape');
+  await chooser.waitFor({ state: 'hidden' });
+  assert.equal(await browse.evaluate((button) => button === document.activeElement), true);
+  assert.deepEqual(tiSearches, []);
+
+  await getModels.click();
+  const search = downloads.getByRole('searchbox', { name: 'Search SPICE models' });
+  const searchButton = downloads.getByRole('button', { name: 'Search', exact: true });
+  const refresh = downloads.getByRole('button', { name: 'Refresh', exact: true });
+  const source = downloads.getByRole('combobox', { name: 'Model source', exact: true });
   const sourceOptions = page.getByRole('listbox', { name: 'Model source', exact: true });
-  const download = chooser.getByRole('button', { name: 'Download', exact: true });
-  const useTi = chooser.getByRole('button', { name: 'Apply', exact: true });
+  const download = downloads.getByRole('button', { name: 'Download', exact: true });
+  const done = downloads.getByRole('button', { name: 'Done', exact: true });
   await search.waitFor();
-  const chooserBounds = await chooser.boundingBox();
-  assert.equal(await chooser.locator('.dialog-footer button').count(), 1);
-  assert.equal(chooserBounds.width, 712);
-  assert.equal(chooserBounds.height, 720);
-  assert.ok(Math.abs(chooserBounds.x + chooserBounds.width / 2 - 380) < 1);
-  assert.ok(Math.abs(chooserBounds.y + chooserBounds.height / 2 - 400) < 1);
+  assert.equal(await downloads.locator('small, p:not([role="alert"])').count(), 0);
+  const bounds = await downloads.boundingBox();
+  assert.deepEqual(await downloads.locator('.dialog-footer button').allTextContents(), [
+    'Import',
+    'Refresh',
+    'Download',
+  ]);
+  assert.equal(bounds.width, 712);
+  assert.equal(bounds.height, 720);
+  assert.ok(Math.abs(bounds.x + bounds.width / 2 - 380) < 1);
+  assert.ok(Math.abs(bounds.y + bounds.height / 2 - 400) < 1);
   assert.equal(await search.evaluate((input) => input === document.activeElement), true);
-  assert.equal(
-    await search.inputValue(),
-    await page.locator('[aria-label="Component value"]').inputValue(),
-  );
-  assert.equal(await chooser.getByRole('radio').count(), 0);
-  assert.equal(await source.textContent(), 'Texas Instruments');
+  assert.equal(await downloads.getByRole('radio').count(), 0);
+  const manufacturers = downloads.getByRole('group', { name: 'Manufacturers' });
+  assert.deepEqual(await manufacturers.getByRole('button').allTextContents(), [
+    'Texas Instruments',
+    'Analog Devices (ADI)',
+    'Infineon',
+    'Würth Elektronik',
+    'STMicroelectronics',
+    'Vishay',
+    'Toshiba',
+    'onsemi',
+    'Coilcraft',
+    'Nexperia',
+    'Microchip',
+  ]);
+  await manufacturers.getByRole('button', { name: 'Würth Elektronik' }).click();
+  await search.fill('');
+  await downloads.getByRole('button', { name: 'List' }).waitFor();
+  assert.equal(await refresh.isEnabled(), true);
+  await downloads.getByRole('button', { name: 'Website' }).click();
+  await downloads.getByText('Continue in your browser').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.pageRequests), [
+    { fileId: 'project-grant', source: 'wurth', partNumber: '' },
+  ]);
+  await downloads.getByRole('button', { name: 'Import' }).click();
+  assert.equal(await downloads.getByRole('alert').count(), 0, 'Cancelling the picker is silent.');
+  await page.setViewportSize({ width: 360, height: 800 });
+  await source.waitFor();
   await source.press('ArrowDown');
   const tiSource = sourceOptions.getByRole('option', { name: 'Texas Instruments', exact: true });
   await tiSource.waitFor();
-  assert.equal(await sourceOptions.getByRole('option').count(), 1);
-  assert.equal(await tiSource.getAttribute('aria-selected'), 'true');
+  assert.equal(await sourceOptions.getByRole('option').count(), 11);
   await source.press('Escape');
   await sourceOptions.waitFor({ state: 'hidden' });
-  assert.equal(await chooser.isVisible(), true);
+  assert.equal(await downloads.isVisible(), true);
   await source.click();
   await tiSource.click();
   await sourceOptions.waitFor({ state: 'hidden' });
-  await page.setViewportSize({ width: 360, height: 800 });
-  const narrow = await chooser.boundingBox();
+  const narrow = await downloads.boundingBox();
+  assert.equal(await refresh.isDisabled(), true);
   assert.ok((await source.boundingBox()).x >= narrow.x);
   const searchAction = await searchButton.boundingBox();
   assert.ok(searchAction.x + searchAction.width <= narrow.x + narrow.width);
+  await page.screenshot({ path: `${uiOutput}/spice-downloads-narrow.png` });
   await page.setViewportSize({ width: 760, height: 800 });
   assert.deepEqual(tiSearches, []);
   await search.fill('lm5001');
   assert.deepEqual(tiSearches, []);
   await search.dispatchEvent('compositionstart');
+  await refresh.click();
   await search.press('Enter');
   assert.deepEqual(tiSearches, []);
   await search.dispatchEvent('compositionend');
   await search.press('Enter');
-  const reviewedPackage = chooser.getByRole('radio', { name: /SNVM921/ });
-  const encryptedPackage = chooser.getByRole('radio', { name: /SNVM540.*Encrypted/ });
+  const reviewedPackage = downloads.getByRole('radio', {
+    name: 'LM5001 Unencrypted PSpice Transient Model',
+    exact: true,
+  });
+  const encryptedPackage = downloads.getByRole('radio', {
+    name: /LM5001 PSpice Transient Model.*Encrypted/,
+  });
   await reviewedPackage.waitFor();
-  assert.equal(await chooser.getByRole('radio').count(), 2);
+  assert.equal(await downloads.getByRole('radio').count(), 2);
+  assert.doesNotMatch(await downloads.innerText(), /SNVM921|SNVM540/);
   assert.deepEqual(tiSearches, [{ fileId: 'project-grant', partNumber: 'LM5001' }]);
   assert.deepEqual(tiRequests, []);
   assert.equal(await encryptedPackage.isDisabled(), true);
   assert.equal(await reviewedPackage.isChecked(), true);
-  assert.equal(await chooser.getByText('Reviewed for simulation', { exact: true }).count(), 0);
+  await page.screenshot({ path: `${uiOutput}/spice-downloads.png` });
   await download.click();
-  await chooser.getByText('TI model download failed.').waitFor();
+  await downloads.getByText('TI model download failed.').waitFor();
   assert.equal((await state()).source, original.source);
   assert.deepEqual(tiRequests, [{ fileId: 'project-grant', archive: 'SNVM921' }]);
   tiResponse = 'pending';
@@ -340,45 +431,76 @@ try {
     page.waitForRequest('http://localhost/api/simulation/ti-model'),
     download.click(),
   ]);
-  await chooser.getByRole('button', { name: 'Downloading…' }).waitFor();
+  await download.and(downloads.locator('[aria-busy="true"]')).waitFor();
+  assert.equal(await refresh.isDisabled(), true);
   await page.keyboard.press('Escape');
   tiResponse = 'ready';
   finishTiResponse();
-  await chooser.waitFor({ state: 'hidden' });
+  await downloads.waitFor({ state: 'hidden' });
   assert.equal((await state()).source, original.source);
-  assert.equal(await browse.evaluate((button) => button === document.activeElement), true);
+  assert.equal(await getModels.evaluate((button) => button === document.activeElement), true);
   await configure({ partIndex: 4 });
   await ensureOpen();
   const beforeTi = await state();
-  await browse.click();
+  await getModels.click();
   assert.equal(await search.inputValue(), 'LM5001');
   await search.fill('TPS-invalid');
   await searchButton.click();
-  await chooser.getByText('No SPICE packages found for TPS-INVALID.').waitFor();
+  await downloads.getByText('No SPICE packages found for TPS-INVALID.').waitFor();
   assert.equal(await download.isDisabled(), true);
   await search.fill('TPS61020');
   await searchButton.click();
-  const unknownPackage = chooser.getByRole('radio', { name: /UNKNWN/ });
+  const unknownPackage = downloads.getByRole('radio', { name: /TPS61020 second model/ });
   await unknownPackage.waitFor();
+  // Distinct revisions can share a catalog title. Keep one unambiguous name for each.
+  for (const name of ['ALT001.ZIP', 'ALT002.ZIP'])
+    assert.equal(await downloads.getByRole('radio', { name, exact: true }).count(), 1);
+  assert.doesNotMatch(await downloads.innerText(), /TPS61020 alternate/);
   assert.equal(await download.isDisabled(), true);
   await unknownPackage.check();
   await download.click();
-  await chooser.getByText('This TI package contains encrypted models.').waitFor();
+  await downloads.getByText('This TI package contains encrypted models.').waitFor();
   assert.equal(await unknownPackage.isDisabled(), true);
   assert.equal(await download.isDisabled(), true);
-  await chooser.getByRole('radio', { name: /SLIM039A/ }).check();
+  await downloads.getByRole('radio', { name: /TPS61020 Unencrypted PSpice/ }).check();
   await download.click();
+  const openDownloaded = async (option) => {
+    await downloads.getByText('Added to local library').waitFor();
+    assert.equal(
+      await downloads.locator('.spice-model-summary').innerText(),
+      'Added to local library',
+    );
+    assert.equal(await downloads.getByRole('button', { name: 'Apply' }).count(), 0);
+    await done.click();
+    assert.equal(
+      (await state()).source,
+      beforeTi.source,
+      'Downloading does not bind or edit the design.',
+    );
+    assert.equal((await state()).undoDepth, beforeTi.undoDepth);
+    await browse.click();
+    await localLibrary.click();
+    await page.getByRole('option', { name: option }).click();
+  };
+  await openDownloaded(/TPS61020\.lib/);
   await chooser.getByRole('radio', { name: /TPS61020_TRANS/ }).waitFor();
+  assert.equal((await chooser.innerText()).match(/TPS61020\.lib/g)?.length, 1);
   assert.equal(await chooser.getByRole('radio', { name: /TPS61020_AUX/ }).isDisabled(), true);
-  assert.equal(await useTi.isDisabled(), true);
+  assert.equal(await applyLibrary.isDisabled(), true);
   assert.equal((await state()).source, beforeTi.source);
+  assert.equal(await chooser.locator('small, p:not([role="alert"])').count(), 0);
+  await page.screenshot({ path: `${uiOutput}/spice-local-models.png` });
+  await chooser.getByRole('searchbox', { name: 'Filter model names' }).fill('ALT');
+  assert.equal(await chooser.getByRole('radio').count(), 1);
+  assert.equal(await applyLibrary.isDisabled(), true, 'Filtering is not selection.');
   await chooser.getByRole('radio', { name: /TPS61020_ALT/ }).check();
-  await useTi.click();
+  await applyLibrary.click();
   await chooser.waitFor({ state: 'hidden' });
   assert.equal((await state()).fields['Sim.Library'], importedLibrary);
   assert.equal((await state()).fields['Sim.Name'], 'TPS61020_ALT');
+  assert.equal((await state()).undoDepth, beforeTi.undoDepth + 1);
   await undoTo(0);
-  await browse.click();
+  await getModels.click();
   await search.fill('LM5001');
   await searchButton.click();
   await reviewedPackage.waitFor();
@@ -388,13 +510,106 @@ try {
   assert.equal(tiRequests.length, 4);
   await search.dispatchEvent('compositionend');
   await download.click();
+  await openDownloaded(/LM5001\.lib/);
   await chooser.getByRole('radio', { name: /LM5001_TRANS/ }).waitFor();
   assert.equal((await state()).source, beforeTi.source);
-  await useTi.click();
+  await applyLibrary.click();
   await chooser.waitFor({ state: 'hidden' });
   assert.equal((await state()).fields['Sim.Library'], 'TI:reference-lm5001');
   assert.equal((await state()).fields['Sim.Name'], 'LM5001_TRANS');
   assert.equal((await state()).undoDepth, beforeTi.undoDepth + 1);
+  await undoTo(0);
+  assert.equal((await state()).source, beforeTi.source);
+
+  // The host owns the license URL. The only route here is a metadata lookup.
+  await getModels.click();
+  await manufacturers.getByRole('button', { name: 'Analog Devices (ADI)' }).click();
+  await search.fill('ad8605');
+  await searchButton.click();
+  await downloads.getByRole('radio', { name: /AD8605/ }).check();
+  assert.doesNotMatch(await downloads.innerText(), /AD8605\.cir/i);
+  await refresh.click();
+  await downloads.getByRole('button', { name: 'Review' }).waitFor();
+  assert.equal(await downloads.getByRole('radio', { name: /AD8605/ }).isChecked(), true);
+  await downloads.getByRole('button', { name: 'Review' }).click();
+  await downloads.getByText('Continue in your browser').waitFor();
+  const adiSearch = {
+    path: '/api/simulation/adi-model-search',
+    body: { fileId: 'project-grant', partNumber: 'AD8605' },
+  };
+  assert.deepEqual(adiRequests, [adiSearch, adiSearch]);
+  assert.deepEqual(await page.evaluate(() => window.pageRequests.at(-1)), {
+    fileId: 'project-grant',
+    source: 'adi',
+    partNumber: 'AD8605',
+    archive: 'ABCDEF0123456790',
+  });
+  const manual = {
+    path: `models/local/${'f'.repeat(64)}/downloaded.lib`,
+    models: [{ name: 'VENDOR_DEVICE', kind: 'subcircuit', pins: lm5001Models.models[0].pins }],
+    issues: [],
+  };
+  await page.evaluate((file) => {
+    window.fileImport = { libraries: [file] };
+  }, manual);
+  await downloads.getByRole('button', { name: 'Import' }).click();
+  await openDownloaded(/^downloaded\.lib · Imported file$/);
+  await chooser.getByRole('radio', { name: /VENDOR_DEVICE/ }).waitFor();
+  assert.equal(await applyLibrary.isEnabled(), true);
+  await page.evaluate(() => window.invalidateModelRevision());
+  await page.waitForFunction(() => window.modelState.undoDepth === 1);
+  await applyLibrary.click();
+  await chooser
+    .getByRole('alert')
+    .filter({ hasText: /project changed/i })
+    .waitFor();
+  assert.equal((await state()).undoDepth, 1);
+  assert.equal(await applyLibrary.isDisabled(), true);
+  await page.keyboard.press('Escape');
+  await undoTo(0);
+  assert.equal((await state()).source, beforeTi.source);
+  // A full series library scrolls without making the filter unreachable.
+  await page.evaluate((file) => {
+    const path = 'models/wurth/' + 'a'.repeat(64) + '/PSpice_WE-PD.lib';
+    window.localLibraries[path] = {
+      path,
+      issues: [],
+      models: Array.from({ length: 320 }, (_, i) => ({ ...file.models[0], name: 'WE_PD_' + i })),
+    };
+  }, manual);
+  await browse.click();
+  await localLibrary.click();
+  await page.getByRole('option', { name: 'PSpice_WE-PD.lib · Würth Elektronik' }).click();
+  const filter = chooser.getByRole('searchbox', { name: 'Filter model names' });
+  await filter.waitFor();
+  const more = chooser.getByRole('button', { name: 'More', exact: true });
+  assert.equal(await chooser.getByRole('radio').count(), 100);
+  await more.click();
+  assert.equal(await chooser.getByRole('radio').count(), 200);
+  await chooser.getByRole('radio', { name: /WE_PD_199/ }).scrollIntoViewIfNeeded();
+  assert.ok(
+    await filter.evaluate((element) => {
+      const viewport = element.closest('.dialog-content').getBoundingClientRect();
+      const row = element.getBoundingClientRect();
+      return row.top >= viewport.top && row.bottom <= viewport.bottom;
+    }),
+    'A long series list keeps the search box visible.',
+  );
+  await filter.fill('WE_PD_319');
+  await more.waitFor({ state: 'hidden' });
+  assert.equal(await chooser.getByRole('radio').count(), 1);
+  assert.equal(await applyLibrary.isEnabled(), false);
+  await chooser.getByRole('radio').check();
+  await filter.clear();
+  await more.waitFor();
+  assert.equal(await applyLibrary.isDisabled(), true, 'Do not apply a hidden series entry.');
+  await filter.fill('WE_PD_319');
+  await more.waitFor({ state: 'hidden' });
+  assert.equal(await chooser.getByRole('radio').isChecked(), true);
+  await applyLibrary.click();
+  await chooser.waitFor({ state: 'hidden' });
+  assert.equal((await state()).fields['Sim.Name'], 'WE_PD_319');
+  assert.equal((await state()).undoDepth, 1);
   await undoTo(0);
   assert.equal((await state()).source, beforeTi.source);
   await configure({ partIndex: 3 });
@@ -570,6 +785,42 @@ try {
     return event.defaultPrevented;
   });
   assert.equal(prevented, true);
+  // The committed model keeps focus. Save must reach the workbench only
+  // while the list is closed and composition is inactive.
+  const saves = () =>
+    model.evaluate((element) => {
+      const received = [];
+      const save = (event) => {
+        event.preventDefault();
+        received.push(event.shiftKey);
+      };
+      window.addEventListener('keydown', save);
+      try {
+        for (const modifiers of [
+          { ctrlKey: true },
+          { metaKey: true, shiftKey: true },
+          { ctrlKey: true, keyCode: 229 },
+          { ctrlKey: true, isComposing: true },
+        ])
+          element.dispatchEvent(
+            new KeyboardEvent('keydown', {
+              key: 's',
+              bubbles: true,
+              cancelable: true,
+              ...modifiers,
+            }),
+          );
+        return received;
+      } finally {
+        window.removeEventListener('keydown', save);
+      }
+    });
+  assert.deepEqual(await saves(), [false, true]);
+  await model.click();
+  await popup.waitFor();
+  assert.deepEqual(await saves(), []);
+  await model.press('Escape');
+  await popup.waitFor({ state: 'hidden' });
   for (const change of [
     { revision: true },
     { active: false },
@@ -605,6 +856,16 @@ try {
   const beforeMapping = await state();
   await pick('CUSTOM_C');
   assert.equal((await state()).source, beforeMapping.source);
+  const arrows = await page
+    .locator('.property-file-models .select-chevron, .property-model-mapping .select-chevron')
+    .evaluateAll((icons) =>
+      icons.map((icon) => {
+        const bounds = icon.getBoundingClientRect();
+        return bounds.left + bounds.width / 2;
+      }),
+    );
+  assert.equal(arrows.length, 3);
+  assert.ok(Math.max(...arrows) - Math.min(...arrows) <= 0.5, 'Model and pin selectors align.');
   await field('Map ALPHA').selectOption('1');
   await field('Map BETA').selectOption('1');
   const apply = page.getByRole('button', { name: 'Apply model', exact: true });
@@ -773,7 +1034,7 @@ try {
   );
   assert.deepEqual(errors, []);
   console.log(
-    'Centered local/TI chooser, verified model binding, themed model dropdown, waveform conversion, undo, keyboard/IME and stale origins passed.',
+    'Separate manufacturer downloads and local chooser, verified model binding, themed model dropdown, waveform conversion, undo, keyboard/IME and stale origins passed.',
   );
 } finally {
   await browser.close();

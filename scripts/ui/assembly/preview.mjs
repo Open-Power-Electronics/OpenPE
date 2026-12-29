@@ -173,6 +173,7 @@ try {
       return [...data.subarray(offset, offset + 3)];
     };
     return {
+      outline: pixel(9, 33),
       body: pixel(14, 33),
       passed: pixel(22, 41),
       middle: pixel(44, 31),
@@ -182,9 +183,10 @@ try {
   };
   const start = await sampleSweep(0);
   const scan = await sampleSweep(840);
+  assert.deepEqual(scan.outline, [71, 147, 60], 'The outline retains its own green in dark mode.');
   assert.deepEqual(scan.body, start.body, 'The E stays still during the sweep.');
   assert.deepEqual(scan.body, [41, 41, 41], 'The E stays charcoal in dark mode.');
-  assert.deepEqual(scan.middle, [138, 173, 235], 'The drawn signal uses the active accent.');
+  assert.deepEqual(scan.middle, [119, 206, 81], 'The waveform retains the master signal green.');
   assert.deepEqual(scan.ahead, start.ahead, 'The trace ahead remains dim.');
   assert.notDeepEqual(scan.passed, start.passed);
   assert.deepEqual(scan.passed, scan.middle, 'The completed trace stays solid.');
@@ -200,7 +202,7 @@ try {
     assert.equal(await animation(), 'none');
     assert.equal(
       await signal.evaluate((node) => getComputedStyle(node).backgroundColor),
-      'rgb(138, 173, 235)',
+      'rgb(119, 206, 81)',
     );
   };
   await page.evaluate(() => {
@@ -217,7 +219,7 @@ try {
   });
   await indicator.waitFor({ state: 'visible' });
   assert.equal(await animation(), 'loading-signal-scan');
-  assert.equal(await animationColor(), 'rgb(71, 147, 60)');
+  assert.equal(await animationColor(), 'rgb(119, 206, 81)');
   releasePending();
   await ready();
   const before = await preview.screenshot();

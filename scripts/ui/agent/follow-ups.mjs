@@ -833,7 +833,7 @@ try {
   await page.evaluate(() => window.ready(2));
   // Configure once in Settings; subsequent sends directly steer the active turn.
   await button('Settings').click();
-  await page.getByRole('tab', { name: 'Workspace', exact: true }).click();
+  await page.getByRole('tab', { name: 'Agents', exact: true }).click();
   await page.getByRole('combobox', { name: 'Messages sent while running', exact: true }).click();
   await page.getByRole('option', { name: /^Steer/ }).click();
   await button('Done').click();
@@ -939,7 +939,7 @@ try {
   await waitRequests(5);
   await page.evaluate(() => window.ready(4));
   await button('Settings').click();
-  await page.getByRole('tab', { name: 'Workspace', exact: true }).click();
+  await page.getByRole('tab', { name: 'Agents', exact: true }).click();
   await page.getByRole('combobox', { name: 'Messages sent while running', exact: true }).click();
   await page.getByRole('option', { name: /^Queue/ }).click();
   await button('Done').click();

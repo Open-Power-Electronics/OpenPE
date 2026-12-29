@@ -83,12 +83,12 @@ Explicit capacitor voltages and inductor currents compile as device `IC` values,
 
 ## Portable models and bundled solver
 
-Original model bytes live in separate `.lib` files under `models/` beside the project. Portable filenames use `models/<component>.lib`, with the component or variant name selected from pinned model metadata. Optional canonical `simulationModels` records retain pinned IDs and file SHA-256 hashes independently of that readable filename. Portable model records accept only the pinned component filename; identity/hash-named project files are rejected. Unknown IDs/hashes, arbitrary filenames/paths/URLs, duplicate references and embedded bytes in those records are rejected before state changes or writes. `lib/simulation/models.ts` and `lib/reference-models.ts` generate the service allowlists through `npm run build:format`.
+Original model bytes live in separate `.lib` files under `models/` beside the project. Pinned portable filenames use `models/<component>.lib`, with the component or variant name selected from pinned model metadata. Optional canonical `simulationModels` records retain pinned IDs and file SHA-256 hashes independently of that readable filename. Portable model records accept only the pinned component filename; identity/hash-named project files are rejected. Unknown IDs/hashes, arbitrary filenames/paths/URLs, duplicate references and embedded bytes in those records are rejected before state changes or writes. `lib/simulation/models.ts` and `lib/reference-models.ts` generate the service allowlists through `npm run build:format`.
 
 ### Choose a model
 
-1. Open a participating component's **SPICE** tab in Schematic Properties. **File** shows the library filename. Hover for the saved path. Use the file button for the [native picker](../api/electron.md#simulation-model-selection) or [TI search](#texas-instruments-packages). The picker starts at the current library or the saved project directory. A path hint grants no file access.
-2. Select an entry in **Model**. The shared dropdown lists supported intrinsic choices and device entries from the inspected library. The current model appears first. Incompatible entries are disabled. Choosing a file never selects its first declaration automatically.
+1. Open a participating component's **SPICE** tab in Schematic Properties. Choose a supported default in **Model**, or use the folder button on the **File** row to [choose a local file](../components/properties.md#choose-a-spice-model-file). The sparkle button beside **File** drafts a request for a `.lib` file containing the component model. Hover over a filename for the saved path.
+2. For a file already added to the [local library](#download-spice-models), select a compatible declaration and choose **Apply**. For **Browse**, pick the file in the [native picker](../api/electron.md#simulation-model-selection) and then select its declaration in **Model**.
 3. Review the pin mapping. OpenPE checks device family, polarity and symbol terminals. A `.SUBCKT` uses numeric mappings in header order. Intrinsic `.MODEL` pins retain their electrical roles. Confirm ambiguous mappings explicitly.
 4. Check the component's parameters. Matching capacitor and inductor `.MODEL` definitions retain initial voltage and current controls. External subcircuits omit them. Device, Type and Pins stay in the native fields. Other model metadata remains read-only in Properties.
 
@@ -97,7 +97,7 @@ Original model bytes live in separate `.lib` files under `models/` beside the pr
 | Choice | Saved behavior |
 | --- | --- |
 | Intrinsic | Compiles a reviewed primitive using Device, Type and Pins. Keeps inactive external Library, Name, Device, Type and Pins fields. ICs without an intrinsic model cannot use this choice. |
-| External | Requires a library and model name. An unsupported or incomplete binding blocks Run. Save, recovery and history retain the external reference. Selecting a local file does not copy its contents or follow includes. |
+| External | Requires a library and model name. An unsupported or incomplete binding blocks Run. Save, recovery and history retain the external reference. **Browse** prepares a project-relative copy for Save without following includes. |
 | No explicit override | A nonblank `Sim.Library` selects an external model. Otherwise the native binding is intrinsic. |
 
 Selecting a model stores `simulation.modelSource` (`basic` or `external`) in `OpenPE.ModelSource`. Cancelling the picker leaves the binding unchanged. A different file clears a stale name. Selecting the same file preserves reviewed identities, including the [LM2596 adjustable derivative](../examples/lm2596-to220-5-buck.md#adjustable-model-and-stress-checks) verified against the pinned 5 V declaration.
@@ -106,31 +106,60 @@ When a project reopens, active Properties uses the live grant to refresh project
 
 For pinned TI and power libraries, the file SHA-256 selects reviewed public entries. For other files, the [declaration scanner](../api/electron.md#simulation-model-selection) hides referenced subcircuit and primitive dependencies within their scopes. Unreferenced vendor helpers may still appear. A listed declaration alone cannot establish compatibility. Run also checks the circuit, compiler support and approved model hashes.
 
-#### Texas Instruments packages
+### Download SPICE models
 
-The **Choose SPICE model** dialog offers local browsing and live Texas Instruments lookup by exact product number. The search field starts with the component Value. The **Model source** dropdown defaults to Texas Instruments.
+In a desktop project with SPICE enabled, choose **Download SPICE models** beside **Add component** on the Schematic toolbar. No component needs to be selected. A selected part can prefill the query from its MPN or displayed value. Opening the dialog sends nothing. Select a manufacturer and use **Search** or Enter. For Würth and Coilcraft, clear the query and choose **List** to see series libraries. **Refresh** repeats the current search or series listing. It keeps a selection when exactly one available package still matches.
 
-**Search** reads the selected source’s catalog. For TI it reads the official product page and lists the ZIP packages labelled PSpice or SPICE. Search transfers metadata only.
+Each result shows one package name. Select a package and choose **Download** to inspect and add its supported files to the local library. **Encrypted** entries are disabled. The first reviewed unencrypted TI package is preselected when available. Other packages require an explicit choice. Known TI controller packages reuse verified project or cached bytes when available.
 
-TI’s encryption labels and checked official archive identities identify encrypted packages before download. OpenPE labels these results **Encrypted**, disables download and preselects the first reviewed unencrypted result. If TI omits encryption information for an unfamiliar archive, inspection can still identify and disable encryption.
+**Website** opens the official product or model page in the system browser. **Review** opens a manufacturer-controlled download or license page. Complete any sign-in and license review there. **Import** lets you add a downloaded ZIP or standalone text library. Some sites publish links only in an interactive browser. An empty search or blocked request does not establish that the manufacturer has no model.
 
-**Download** fetches and inspects the chosen archive in the dialog. Reviewed packages reuse verified project or cached bytes or download the pinned archive on demand. The official LM2596 5 V package and the OpenPE adjustable derivative retain distinct identities. Other official packages expose standalone unencrypted text libraries for inspection and binding.
+| Manufacturer | Search coverage |
+| --- | --- |
+| [Texas Instruments](https://www.ti.com/en-us/design-development/design-simulation-tools) | Exact TI product number and SPICE or PSpice ZIPs on its English product page. |
+| [Analog Devices](https://www.analog.com/en/resources/design-tools-and-calculators/ltspice-simulator.html) | Product-page SPICE macromodels. Review the [manufacturer license](https://www.analog.com/en/license/spice-models.html?mediaPath=/media/en/simulation-models/spice-models/AD8605.cir&modelType=spice-models) in the browser. |
+| [Infineon](https://www.infineon.com/design-resources/simulation-modeling/power-mosfet-simulation-models) | Public SPICE ZIP links on part pages and selected MOSFET catalog packages. The BSC040N08NS5 search uses the OptiMOS 5 generation in the 80 V archive. |
+| [Würth Elektronik](https://www.we-online.com/en/components/products/WE-PD) | PSpice and LTspice archives for WE-PD, WE-PD2, WE-HCI, WE-MAPI, WE-LHMI, WE-XHMI, WE-TPC, WE-DD, WE-CMB, WE-CMBNC, WE-OLLT and WE-FB. WE-FLEX has an LTspice archive. A numeric prefix finds candidate series. Confirm the full order code in the local library. |
+| [STMicroelectronics](https://www.st.com/en/diodes-and-rectifiers/stps30100st.html) | SPICE ZIP links from supported diode, protection and power transistor product pages. |
+| [Vishay](https://www.vishay.com/en/how/design-support-tools/?category=74) | Part number or filename in the public SPICE design tools catalog. |
+| [Toshiba](https://toshiba.semicon-storage.com/us/semiconductor/product/motor-driver-ics/pspice-model-download.html) | Exact part lookup and SPICE, PSpice or LTspice model links. Complete download approval in the browser. |
+| [onsemi](https://www.onsemi.com/design/technical-documentation/simulation-spice-models) | Public model files and SPICE ZIPs in the part’s technical documentation. |
+| [Coilcraft](https://www.coilcraft.com/en-us/models/spice/) | Download the PSpice inductor library. The LTspice package relies on shared templates and opens on the manufacturer site. |
+| [Nexperia](https://www.nexperia.com/documentation-center?searchSubcategory=model) | Selected public [text models](https://assets.nexperia.com/documents/spice-model/1N4148.txt) and model links exposed on product pages. |
+| [Microchip](https://www.microchip.com/en-us/mindi-sw-library) | Product-page SPICE or Mindi links and the shared MCP6001/1R/1U/2/4 SPICE package. Only supported text declarations can be added. |
 
-ZIP paths are never extracted to disk. The reader verifies each accepted member length and CRC and preserves its bytes and original notices. It recognizes the trailing marker used by some TI packages and scans balanced subcircuit blocks with optional stale end labels.
+Downloads are reusable across projects on this installation. They do not assign a model or change native files, undo, the simulation tag or Run availability. To bind a file, [choose a model](#choose-a-model) in Properties. A supported declaration is not evidence that a circuit can run. OpenPE does not execute arbitrary vendor code or add support for LTspice, SIMPLIS, Mindi project formats or S-parameters through this dialog. See [inspection limits](SERVICE.md#spice-model-downloads-and-inspection).
 
-**Apply** binds a compatible library and declaration together through Properties. Ambiguous bindings present the pin mapper before either field changes. Executable simulation remains limited to the existing reviewed profiles.
+### Reviewed manufacturer models
+
+The [reviewed library list](../../plugins/spice-simulation/resources/reviewed-libraries.json) records the exact SHA-256, filename, device, symbol, declaration and terminal order for each of the following models. A different file version, pin map or declaration is outside these compiler paths. The original library and its notices stay intact. For an example using a reviewed TI controller, see the [LM5001 Boost](../examples/lm5001-soic8-boost.md).
+
+| Search | Choose this declaration | Required symbol | Symbol pins in model order |
+| --- | --- | --- | --- |
+| Infineon BSC040N08NS5 | `BSC040N08NS5_L0` | `Transistor_FET:Q_NMOS_GDS` | 2, 1, 3 (D, G, S) |
+| Vishay Si2302CDS | `Si2302CDS` | `Transistor_FET:Q_NMOS_GDS` | 2, 1, 3 (D, G, S) |
+| onsemi 2N7000 | `2n7000` in `2n7000.rev0.lib` | `Transistor_FET:Q_NMOS_GDS` | 2, 1, 3 (D, G, S) |
+| STMicroelectronics STPS5L60 | `STPS5L60` | `Device:D_Schottky` | 2, 1 (A, K) |
+| Nexperia 1N4148 | `1N4148` | `Device:D_Schottky` | 2, 1 (A, K) |
+| Würth Elektronik 7447713015 | `PD_1030_7447713015_1u5` in the WE-PD PSpice library | `Device:L` | 1, 2 |
+| Coilcraft XAL4030-332 | `XAL4030-332_imp` in the PSpice library | `Device:L` | 1, 2 |
+| Microchip MCP6001 | `MCP6001` | `Amplifier_Operational:MCP6001-OT` | 3, 4, 5, 2, 1 (+, −, V+, V−, output) |
+
+The first seven entries can replace the corresponding switch, diode or inductor in the [high-side Buck](#ideal-high-side-buck-path), individually or together. The library determines the external device behavior, including the inductance. Use a valid schematic value if you switch back to an intrinsic passive. The external gate drive is 0–10 V relative to the source, or 0–4.5 V for Si2302CDS. Zero-volt sensors measure total terminal current. These models provide no SPICE heat estimate. A matching symbol establishes the pin arrangement. The 1N4148 uses the diode symbol without adopting its Schottky characteristics. Check operating conditions and model assumptions separately.
+
+The MCP6001 path supports a unity-gain follower. Connect output pin 1 to pin 4 and a grounded `Device:R` load. Drive pin 3 with a grounded `Simulation_SPICE:VPULSE`, pin 5 with a grounded `Simulation_SPICE:VDC` from 1.8 to 5.5 V, and pin 2 to `power:GND`. Both pulse levels must lie within the supply rails. Rise time, width and fall time together must fit the period. Only these devices and grounds participate. Edit supply, pulse and load in Properties. Settings exposes duration and maximum time step. The output probe measures net amplifier output current.
+
+The [host adapter](../../plugins/spice-simulation/host/spice-model-adapters.mjs) verifies original bytes before preparing a private solver file. For Infineon, Würth, ST and Coilcraft it isolates the reviewed definition and, for Coilcraft, its fixed `Model1D` dependency. Result identity covers both the original and the prepared input. This avoids unrelated definitions in series libraries. No other declaration becomes executable by association.
 
 ### Project files and model identity
 
 Electron resolves model files beside a native destination through a live opaque grant. Linked model directories, nonregular/oversized files and changed hashes fail. Referenced runs read these files or an existing verified private cache and never download missing models. Unreferenced allowlisted models can be prepared by the bounded model store. The solver accepts only exact pinned sources. The nine [hardware experiments](../examples/TESTBENCHES.md#power-hardware-transients) use local libraries. Downloaded TI sources use verified archives, bounded transport, atomic cache writes and original notices. Electron uses its native network stack and system proxy; transport failures identify model downloads and offer retry guidance.
 
-Production builds verify Home model bindings and shared resources without writing to example directories. Home opens the native example in place. [Example preparation](../examples/MAINTENANCE.md#regeneration-and-resource-preparation) covers the project-local sidecars. Downloaded-model shared build copies live in `resources/example-catalog/simulation/models/` and retain identity/hash filenames, as do private cache files. Desktop packages omit TI libraries. In a packaged TI example, use **Choose SPICE model** to download and apply the required model before running a circuit that references it. Preserve original notices and attribution in About OpenPE > Third-party licenses.
+Production builds verify Home model bindings and shared resources without writing to example directories. Home opens the native example in place. [Example preparation](../examples/MAINTENANCE.md#regeneration-and-resource-preparation) covers the project-local sidecars. Downloaded-model shared build copies live in `resources/example-catalog/simulation/models/` and retain identity/hash filenames, as do private cache files. Desktop packages omit TI libraries. In a packaged TI example, use [Download SPICE models](#download-spice-models) to obtain the pinned library. Check its binding in Properties before running. Preserve original notices and attribution in About OpenPE > Third-party licenses.
 
 Only finite completed runs may add model references, as one whole-project undo edit without invalidating unchanged circuit results. Save/Save as prepares verified sidecars before writing the native file set through the [native writer](../projects/save.md), copying prior-destination files where available.
 
-For explicitly bound TI declarations, Save/Save as carries verified library bytes into the native file packet using colocated files or the private cache without network access. An inspected TI import is a native `models/ti/<SHA-256>/<filename>.lib` sidecar.
-
-Save validates the hash and preserves the original bytes. Its bound library uses an ordinary project-relative Sim.Library path and adds no solver model reference. Differing/invalid existing files are preserved on failure.
+Save and Save as carry the selected library from the project or private cache without a network request, even before a declaration is chosen. Reviewed TI and [manufacturer model](#reviewed-manufacturer-models) bindings retain their canonical filenames and model identities. Other added files use `models/<source>/<SHA-256>/<filename>.lib`, where `source` is the manufacturer key or `local` for **Import** and **Browse**. Browse uses a safe ASCII filename with a `.lib` extension and retains the original bytes. It preserves files already in the project’s `models/` directory and managed subdirectories. This native `Sim.Library` path adds no solver reference. Changed or invalid files cause Save to fail without replacing their contents.
 
 References and immutable files remain available through undo/history. Move the original project files and their referenced `.lib` sidecars together for offline simulation; see [Libraries](../components/README.md) for separate footprint/STEP assets.
 
@@ -230,7 +259,7 @@ Completed or explicitly stopped state survives those visibility changes. Automat
 
 With a probe selected, each batch of native samples extends the **Live · Running…** waveform on the requested-duration axis. Live updates and final resampling preserve [manually chosen cursor times and view history](CONTROLS.md#waveforms-and-result-lifetime).
 
-Native convergence failures identify startup or simulated failure time in ms. A curated profile that fails with nondefault timing offers **Use default timing**; this changes setup only and never silently shortens or reruns it. Duration inputs/errors use ms; step inputs/errors use µs with rounded numeric formatting.
+Native convergence failures identify startup or simulated failure time in ms. A curated profile that fails with nondefault timing offers **Reset**. Hover to see the default duration and maximum time step. Reset changes only those settings and leaves the next run to the user. Duration inputs/errors use ms; step inputs/errors use µs with rounded numeric formatting.
 
 ### Agent observations
 
@@ -244,7 +273,7 @@ bytes and full native waveforms stay outside context.
 
 ## Ideal high-side Buck path
 
-This path supports one open-loop high-side switch with unchanged embedded KiCad pins:
+The open-loop high-side stage requires unchanged embedded KiCad pins. It supports the following defaults and [reviewed component substitutions](#reviewed-manufacturer-models).
 
 | Symbol | Model |
 | --- | --- |
@@ -254,7 +283,7 @@ This path supports one open-loop high-side switch with unchanged embedded KiCad 
 | `Connector_Generic:Conn_01x01` | Included input, PWM or probe terminal |
 | `power:GND` | Node zero |
 
-Setup selects input/PWM terminals, switch and output inductor and exposes input voltage, frequency and duty. Pin 2 is the drain/input, pin 1 the gate, and pin 3 the switching source. The 0–10 V PWM is referenced to that source, with 0.1%-period edges, 10%-period initial delay and a 5 V threshold. A DC operating point precedes the transient. There is no MOSFET body diode, switching-loss, ESR, winding-resistance/saturation, temperature or control-loop model.
+Setup selects input/PWM terminals, switch and output inductor and exposes input voltage, frequency and duty. Pin 2 is the drain/input, pin 1 the gate, and pin 3 the switching source. The 0–10 V PWM is referenced to that source, with 0.1%-period edges, 10%-period initial delay and a 5 V threshold. A DC operating point precedes the transient. The ideal defaults omit MOSFET body diode, switching losses, ESR, winding resistance, saturation, temperature and control-loop behavior.
 
 Ideal values accept SI prefixes (`m` milli, `M`/`meg` mega), optional units and ratings after `/`, such as `22uH` or `47µF`. Curated SPICE parameters use SPICE suffix rules (`M` milli, `meg` mega). Arbitrary expressions/custom SPICE fields and executable directives are rejected. Geometry determines nets: endpoints, pins, explicit junctions and matching local labels connect; incidental crossings do not. Unsupported/disconnected islands fail before execution.
 
@@ -283,7 +312,7 @@ truncation to read the bounded result.
 
 ## If a run fails
 
-- **Unsupported circuit or missing model.** Check the participating components and their pin mappings. Review **Choose SPICE model** and the [verified library requirements](#choose-a-model). A board footprint does not establish simulation support.
+- **Unsupported circuit or missing model.** Check the participating components and their pin mappings. Review [Download SPICE models](#download-spice-models) and the [verified library requirements](#choose-a-model). A board footprint does not establish simulation support.
 - **No saved waveform.** Check the active destination, the circuit and timing, the solver identity and the result files. After **Save as**, existing records remain at the old destination. A compact result needs a new full run for raw sample access.
 - **No trace or unexpected sign.** Select an eligible voltage or current probe. Compare the [recorded direction](#recorded-vectors-and-current-direction) with the intended measurement. A multi-pin controller may have no body-current vector.
 - **Partial or cancelled run.** Only explicit **Stop** can retain validated partial samples. Do not use partial traces as a completed result or as heat input. Inspect the reported error before retrying.
@@ -299,15 +328,18 @@ For native projects, solver sweeps, controller references and saved-result check
 | --- | --- |
 | `npm test -- tests/core/capabilities.test.ts tests/spice/capabilities.test.ts tests/agent/capabilities.test.ts` | Capability schemas/availability, revision and cancellation boundaries, concurrent status/run/cancel and scoped Agent transport using controlled adapters and CLI fixtures |
 | `npm test -- tests/spice/power-examples.test.ts tests/spice/emc-flyback.test.ts` | Native example decks, model integrity, supported edits and rejection of changed topology |
+| `npm test -- tests/spice/reviewed-components.test.ts` | Manufacturer terminal order, external and default selection, native round trip, undo, follower connectivity and rejected inputs |
+| `node scripts/e2e/spice-model-downloads.mjs --live` | Explicit opt-in for real Electron, manufacturer access and bundled ngspice. Run after building. Optional manufacturer keys after `--live` restrict the check. ADI and Toshiba stop at **Review**. Other cases verify the download, local selection, native bytes, solver output and offline reopening with a fresh profile. Only native file dialogs are answered by the test. |
+| `npm test -- tests/spice/model-downloads.test.ts` | Mock manufacturer catalogs and authorization, cache integrity, native import, Save as and Agent draft references |
 | `npm test -- tests/spice/stream.test.ts` | Native raw rows, live sample validation and stream completion |
 | `node scripts/ui/simulation/workbench.mjs` | Isolated mocked renderer: probing/cursors, settings retention, footer errors and Source invalidation |
 | `node scripts/ui/simulation/stream.mjs` | Isolated streaming fixture: live plots, cursor intent, Stop/errors/EOF and finalization |
 | `node scripts/ui/simulation/waveform-layout.mjs` | Isolated human controls and Agent presentation commands: layouts, axes, cursors, view history, removal and atomic invalid-axis rejection |
 | `node scripts/ui/workspace/quantity-input.mjs` | Isolated shared engineering controls: compatible units, display-only conversion, exact untouched values, compact component power fields, invalid drafts, keyboard and IME |
-| `node scripts/ui/simulation/participation.mjs` | Independent simulation tags, conditional tabs and native SPICE flags |
+| `node scripts/ui/simulation/participation.mjs` | Independent downloads, Agent draft and focus, simulation tags, conditional tabs and native SPICE flags |
 | `node scripts/ui/simulation/fields.mjs` | Schematic visibility and selection of simulation fields, pin probing, drag, nudge, undo and reopening |
 | `node scripts/ui/simulation/value.mjs` | Isolated Value binding, editable DC/PULSE sources, hidden model metadata preservation, no-op blur, undo, invalid drafts, IME and reopening |
-| `node scripts/ui/simulation/spice-model-chooser.mjs` | Centered local/TI chooser, themed model dropdown, source waveform conversion, hidden library path, current-file browse hint, declaration discovery, retained native identities, atomic edit/undo, cancellation/retry, invalid drafts, IME and stale-result guards |
+| `node scripts/ui/simulation/spice-model-chooser.mjs` | Standalone downloads, local library selection, themed model dropdown, source waveform conversion, hidden library path, current-file browse hint, declaration discovery, retained native identities, atomic edit/undo, cancellation/retry, invalid drafts, IME and stale-result guards |
 | `node scripts/ui/simulation/properties.mjs` | Isolated editable simulation parameters, shared numeric limits, invalid retry, IME/Escape, engineering units, compact themes, Core refresh/reopen and field edit/undo |
 | `node scripts/ui/examples/simulation.mjs` | Isolated setup for eighteen projects, six source probes across root and child sheets, output trace selection and voltage-source marks with a controlled renderer fixture |
 | `node scripts/ui/examples/text.mjs` | Read-only SVG checks for glyph, symbol, pin-text and wire overlaps on all 36 sheets in the nine Examples and nine Reference circuits |

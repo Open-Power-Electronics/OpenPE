@@ -257,7 +257,7 @@ TI simulation models live in ignored `models/` sidecars. Their sources are pinne
 [reference-models-lock.json](../../resources/reference-models-lock.json) and, for
 LM2596, [lib/reference-models.ts](../../lib/reference-models.ts). Desktop packages
 include the reference designs with their model bindings and omit TI libraries
-and vendor PDFs. Use the [SPICE model chooser](../plugins/spice-simulation.md#portable-models-and-bundled-solver)
+and vendor PDFs. Use [Download SPICE models](../plugins/spice-simulation.md#download-spice-models)
 to obtain TI libraries and [datasheet queries](../components/datasheets.md#submission-and-on-demand-context)
 for the reviewed PDF pages.
 

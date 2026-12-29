@@ -29,7 +29,7 @@ const result = await build({
     {
       name: 'static-rule-host',
       setup(build) {
-        build.onResolve({ filter: /^\.\/Dialog$/ }, ({ importer }) =>
+        build.onResolve({ filter: /^\.\.\/Dialog$/ }, ({ importer }) =>
           path.basename(importer) === 'RuleSettings.tsx'
             ? { path: 'Dialog', namespace: 'rule-static-dialog' }
             : undefined,
@@ -291,7 +291,7 @@ try {
   assert.match(ruleFooter, /^<div class="dialog-footer-toolbar">/);
   assert.match(
     ruleFooter,
-    /<button\b[^>]*aria-label="Reset to default"[^>]*>Reset to default<\/button>/,
+    /<button\b[^>]*aria-label="Reset"[^>]*>Reset<\/button>/,
   );
   assert.match(
     ruleFooter,
@@ -446,7 +446,7 @@ try {
   };
   const currentSeverities = severityStates(ruleControls);
   assert.equal(currentSeverities.get('No model assigned severity'), 'Warning');
-  assert.equal(currentSeverities.size, 35);
+  assert.equal(currentSeverities.size, 15 + 20 + 1, 'Schematic, Layout and Assembly severities.');
   assertSeverityOrder(currentSeverities, [
     'Dangling label',
     'Connected no-connect marker',
@@ -489,7 +489,7 @@ try {
   }
   const severityIcon = (name) =>
     ruleControls.find(({ props }) => props.role === 'combobox' && props['aria-label'] === name)
-      .props.children[0]?.props;
+      .props.children[0].props.children.props;
   assert.equal(
     severityIcon('Minimum copper clearance (board-wide) severity').className,
     'severityError',
@@ -639,9 +639,9 @@ try {
   };
   const beforeReset = renderRuleSettings(customizedRules);
   const reset = beforeReset.controls.find(
-    ({ type, props }) => type === 'button' && props['aria-label'] === 'Reset to default',
+    ({ type, props }) => type === 'button' && props['aria-label'] === 'Reset',
   ).props;
-  assert.equal(reset.title, 'Reset to default');
+  assert.equal(reset.title, 'Reset');
   const resetEditor = beforeReset.controls.find(
     ({ props }) => props.onCompositionStartCapture,
   ).props;

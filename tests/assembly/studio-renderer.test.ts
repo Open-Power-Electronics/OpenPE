@@ -51,6 +51,10 @@ function fixture(settings = defaultRenderSettings) {
         invalidate() {
           calls.invalidations++;
         },
+        invalidateShadows() {
+          state.ready = false;
+          calls.shadowInvalidations++;
+        },
         dispose() {
           calls.previewDisposed++;
         },
@@ -68,9 +72,15 @@ function fixture(settings = defaultRenderSettings) {
     scenes: 0,
     cameras: [] as THREE.Camera[],
     updates: 0,
+    targets: [] as number[],
+    lighting: [] as number[],
+    uniforms: 0,
+    shadowInvalidations: 0,
+    keptGuides: 0,
     sizes: [] as number[][],
     resets: 0,
     samples: 0,
+    presentedAt: [] as number[],
     presents: 0,
     disposed: 0,
     sceneDisposed: 0,
@@ -99,12 +109,19 @@ function fixture(settings = defaultRenderSettings) {
       calls.cameras.push(camera);
       samples = 0;
     },
+    setSampleTarget(target) {
+      calls.targets.push(target);
+    },
+    updateLighting() {
+      calls.uniforms++;
+    },
     resize(width, height) {
       calls.sizes.push([width, height]);
       samples = 0;
     },
-    reset() {
+    reset(keepGuides) {
       calls.resets++;
+      if (keepGuides) calls.keptGuides++;
       samples = 0;
     },
     pause() {
@@ -116,6 +133,7 @@ function fixture(settings = defaultRenderSettings) {
     },
     present(_camera, selected) {
       calls.selections.push(selected);
+      calls.presentedAt.push(samples);
       calls.presents++;
     },
     dispose() {
@@ -128,6 +146,9 @@ function fixture(settings = defaultRenderSettings) {
       assert.equal(input, settings);
       return {
         scene: physical,
+        updateLighting(next) {
+          calls.lighting.push(next.rotation);
+        },
         prepareImages: () => state.images,
         cancelSync() {
           calls.cancelled++;
@@ -185,7 +206,7 @@ test('Render accepts complete bounded settings and converges exactly at the chos
     const settings = { ...defaultRenderSettings, samples, scale: 0.75 };
     assert.ok(isModelRenderSettings(settings));
     const f = fixture(settings);
-    for (let n = 1; n <= samples * 4; n++)
+    for (let n = 0; n <= samples * 4; n++)
       assert.equal(f.studio.render(f.camera, f.options).complete, n === samples * 4);
     assert.deepEqual(f.calls.sizes, [[600, 450]]);
     f.studio.render(f.camera, f.options);
@@ -210,6 +231,103 @@ test('Render accepts complete bounded settings and converges exactly at the chos
   assert.equal(isModelRenderSettings({ samples: 32 }), false);
 });
 
+test('a reached lower target or a changed working size discards accumulated samples', () => {
+  const settings = { ...defaultRenderSettings, samples: 8 };
+  const f = fixture(settings);
+  const draw = () => f.studio.render(f.camera, { ...f.options, continuation: true });
+  for (let i = 0; i < 32; i++) draw();
+  assert.equal(draw().complete, true);
+  f.studio.updateSettings({ ...settings, samples: 16 });
+  assert.deepEqual(draw(), { samples: 8.25, complete: false });
+  f.studio.updateSettings({ ...settings, samples: 32 });
+  assert.equal(draw().samples, 8.5);
+  f.studio.updateSettings({ ...settings, samples: 16 });
+  assert.equal(draw().samples, 8.75);
+  assert.equal(f.calls.resets, 0);
+  f.studio.updateSettings(settings);
+  assert.equal(draw().samples, 0.25);
+  f.studio.updateSettings({ ...settings, scale: 1 });
+  assert.equal(draw().samples, 0.25);
+  assert.deepEqual(f.calls.sizes, [
+    [1600, 1200],
+    [800, 600],
+  ]);
+  assert.equal(f.calls.resets, 2);
+  assert.equal(f.calls.keptGuides, 1);
+  assert.deepEqual(f.calls.targets, [16, 32, 16, 8, 8]);
+  assert.equal(f.calls.uniforms, 0);
+  assert.equal(f.calls.scenes, 1);
+  assert.equal(f.calls.sync, 1);
+  f.studio.dispose();
+});
+
+test('scale settings at the same cap retain a finished image and partial samples', () => {
+  const settings = { ...defaultRenderSettings, samples: 8 };
+  const f = fixture(settings);
+  f.state.css.set(1920, 1080);
+  f.state.drawing.set(3840, 2160);
+  const draw = () => f.studio.render(f.camera, { ...f.options, continuation: true });
+  for (let i = 0; i < 32; i++) draw();
+  assert.equal(draw().complete, true);
+  f.studio.updateSettings({ ...settings, scale: 3 });
+  assert.deepEqual(draw(), { samples: 8, complete: true });
+  f.studio.updateSettings({ ...settings, samples: 16, scale: 2.5 });
+  assert.equal(draw().samples, 8.25);
+  f.studio.updateSettings({ ...settings, samples: 16, scale: 1.5 });
+  assert.equal(draw().samples, 8.5);
+  assert.equal(f.calls.resets, 0);
+  assert.deepEqual(f.calls.sizes, [[2560, 1440]]);
+  f.state.css.set(960, 540);
+  f.state.drawing.set(1920, 1080);
+  assert.equal(draw().samples, 0.25);
+  assert.deepEqual(f.calls.sizes.at(-1), [1440, 810]);
+  f.studio.dispose();
+});
+
+test('lighting reuses the meshes, and only moving the lights refreshes the shadow map', () => {
+  const f = fixture();
+  const draw = () => f.studio.render(f.camera, f.options);
+  draw();
+  f.studio.updateSettings({ ...defaultRenderSettings, rotation: 45 });
+  f.studio.updateSettings({ ...defaultRenderSettings, rotation: 90 });
+  assert.equal(f.studio.samples, 0);
+  assert.equal(draw().samples, 0);
+  assert.equal(draw().samples, 0.25);
+  assert.deepEqual(f.calls.lighting, [90]);
+  assert.equal(f.calls.uniforms, 1);
+  assert.equal(f.calls.invalidations, 1);
+  assert.equal(f.calls.shadowInvalidations, 2);
+  assert.equal(draw().samples, 0.5);
+  assert.equal(f.calls.uniforms, 1);
+  f.studio.updateSettings({ ...defaultRenderSettings, rotation: 90, key: 0 });
+  assert.equal(draw().samples, 0.25);
+  assert.equal(f.calls.shadowInvalidations, 2);
+  assert.equal(f.calls.keptGuides, 3);
+  f.studio.updateSettings({ ...defaultRenderSettings, rotation: 90, floor: '#111111' });
+  assert.equal(draw().samples, 0.25);
+  assert.equal(f.calls.keptGuides, 3, 'The receiver albedo belongs to the guides.');
+  assert.equal(f.calls.scenes, 1);
+  assert.equal(f.calls.sync, 1);
+  f.studio.dispose();
+});
+
+test('a projection change during a shadow refresh reaches the original tracer', () => {
+  const f = fixture();
+  f.studio.render(f.camera, f.options);
+  f.studio.updateSettings({ ...defaultRenderSettings, rotation: 45 });
+  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+  const draw = () => f.studio.render(camera, f.options);
+  f.state.linked = false;
+  assert.equal(draw().preparing, true);
+  f.state.linked = true;
+  assert.equal(draw().samples, 0);
+  assert.equal(draw().samples, 0.25);
+  assert.equal(f.calls.updates, 1);
+  assert.ok(f.calls.cameras.at(-1) instanceof THREE.OrthographicCamera);
+  assert.equal(f.calls.scenes, 1);
+  f.studio.dispose();
+});
+
 test('present only finished reconstructions and repaint selection or capture without new work', () => {
   const f = fixture();
   const next = () => f.studio.render(f.camera, { ...f.options, continuation: true });
@@ -220,11 +338,12 @@ test('present only finished reconstructions and repaint selection or capture wit
   assert.equal(f.state.previews.length, 1);
   assert.equal(f.calls.scenes, 1);
   assert.notEqual(f.calls.cameras[0], f.camera);
-  for (let n = 2; n <= defaultRenderSettings.samples * 4; n++) {
+  for (let n = 1; n <= defaultRenderSettings.samples * 4; n++) {
     const progress = next();
     assert.equal(progress.complete, n === defaultRenderSettings.samples * 4);
     assert.equal(f.calls.presents, Math.floor(n / (4 * studioPresentationInterval)));
   }
+  assert.deepEqual(f.calls.presentedAt, [8, 16, 24, 32, 40, 48, 56, 64]);
   assert.equal(f.state.previews.length, 1);
   assert.equal(f.studio.samples, defaultRenderSettings.samples);
   const { presents, samples } = f.calls;
@@ -254,6 +373,7 @@ test('preparation and compilation keep an interactive preview before and between
   f.state.yieldScene = true;
   const draw = (continuation = false) => f.studio.render(f.camera, { ...f.options, continuation });
   assert.equal(draw().preparing, true);
+  assert.equal(f.studio.backend, 'webgpu', 'Link programs while the physical scene is prepared.');
   assert.equal(f.calls.scenes, 0);
   f.state.yieldScene = false;
   assert.equal(draw().preparing, true);

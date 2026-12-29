@@ -138,15 +138,17 @@ export {
   MAX_PROJECT_BYTES,
   MAX_PROJECT_REQUEST_BYTES,
 } from './size-limits';
-export function projectBoundTiModels(project: Project) {
+export function projectBoundModels(project: Project) {
   const tiModelBindings = new Map(controllerModelSources.map((model) => [`TI:${model.id}`, model]));
   const reviewedIds = new Set<string>();
   const libraries = new Set<string>();
-  for (const part of project.schematic.parts) {
+  for (const part of projectSchematicSymbols(project).parts) {
     const fields = partFields(part);
-    if (!fields['Sim.Library'] || !fields['Sim.Name']) continue;
+    // Browse selects a portable library before the user chooses a declaration.
+    if (!fields['Sim.Library']) continue;
     const model = tiModelBindings.get(fields['Sim.Library']);
-    if (model && fields['Sim.Name'] === model.subcircuit) reviewedIds.add(model.id);
+    if (model && (!fields['Sim.Name'] || fields['Sim.Name'] === model.subcircuit))
+      reviewedIds.add(model.id);
     libraries.add(fields['Sim.Library']);
   }
   return { reviewedIds, libraries };

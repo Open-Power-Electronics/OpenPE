@@ -88,7 +88,7 @@ bundled files. The same hash and grant checks apply to project copies.
 
 ## Home profiles and verification scope
 
-The [nine controller references](README.md#reference-circuits) use the models below. For a packaged project, use **Choose SPICE model** to obtain a required TI library. Simulation support follows embedded pin signatures, model identities and explicit mappings. A controller copied into a project-local symbol library retains support only with the same reviewed model library/name, electrical pin signature, controller value and simulation mapping. Values, sources, loads and initial conditions follow the current schematic. Embedded symbols and loaded PCB packages retain their [native authority](../projects/records.md).
+The [nine controller references](README.md#reference-circuits) use the models below. For a packaged project, use [Download SPICE models](../plugins/spice-simulation.md#download-spice-models) on the Schematic toolbar to obtain a required TI library. Simulation support follows embedded pin signatures, model identities and explicit mappings. A controller copied into a project-local symbol library retains support only with the same reviewed model library/name, electrical pin signature, controller value and simulation mapping. Values, sources, loads and initial conditions follow the current schematic. Embedded symbols and loaded PCB packages retain their [native authority](../projects/records.md).
 
 The controller table links each project to its specific setup, modelling assumptions and comparison window. These checks cover operation at the selected load. They cannot establish regulation, component ratings or thermal qualification.
 

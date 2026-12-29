@@ -162,7 +162,6 @@ export function TagColorEditor({ viewId }: { viewId: string }) {
         composing={composing}
         openOnMount={draft.viewId === viewId}
         disabled={disabled}
-        resetLabel="Reset to original color"
         resetDisabled={draft.text === draft.tag.color}
         onReset={() => change(draft.tag.color)}
         onEdit={change}

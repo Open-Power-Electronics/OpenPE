@@ -41,19 +41,38 @@ Status-checked symbol pages and selected details use the EasyEDA international c
 `easyeda.com/api/products/<code>/components`. The service serializes uncached
 CAD reads and spaces their starts at least one second apart. When a preview
 and background checks are waiting, the preview gets the next available slot.
-Active transfers finish normally and cooldowns still apply. Symbol details
-respect a checked absence of STEP files even if the native CAD lists a model.
-Up to eight JLCPCB
-operations can run at once. Five-minute caches retain 16 catalog pages, 16
-converted details, 1,024 component footprint records and 1,024 STEP availability
-results. The availability check requests the first 100 bytes of each STEP
-file. Partial responses must cover that prefix exactly and report a total
-within the 32 MiB model limit. If a server ignores the range but supplies
+Symbol previews, footprint previews and status checks for the same component
+share the pending drawing transfer and conversion. Each caller can cancel
+independently. The last cancellation stops the read. Cooldowns still apply.
+Symbol details respect a checked absence of STEP files even if the native CAD
+lists a model. Up to eight JLCPCB operations can run at once.
+Before starting an optional drawing check, the host counts actual CAD
+requests in the preceding minute, including retries and selected previews.
+After four starts it skips new optional reads and can still use verified or
+pending drawings. Queued checks recheck the limit after waiting for other
+selections or request spacing. An active transfer keeps its retry policy.
+Unchecked rows remain selectable. This local limit leaves previews and
+required drawing filters subject to the usual spacing and provider cooldowns.
+
+Five-minute caches retain 16 catalog pages, 16 converted details, 1,024
+component footprint records, 1,024 recent supply updates and 1,024 STEP
+availability results. The four most recently viewed component details
+survive eviction by background scans until their original expiry.
+The availability check requests the first 100 bytes
+of each STEP file. Partial responses must cover that prefix exactly and
+report a total within the 32 MiB model limit. If a server ignores the range but supplies
 a bounded known length without content encoding, the check cancels the
 body after the first 100 bytes. Other full responses are read within the
-same limit. Concurrent checks share a read by model reference. STEP checks
-honour valid HTTP 403 and 429 retry delays. HTTP 429 without a delay pauses
-new checks for 60 seconds. This timer is independent of CAD access.
+same limit. Concurrent checks share a read by model reference. For up to
+300 ms after a symbol is selected, its optional STEP check yields to an
+immediate Model request. Required filters and selected previews proceed
+without that wait. During a full download, new optional header checks wait
+within their existing deadline. A successful download also verifies the
+header for that reference. STEP downloads and checks honour valid HTTP 403
+and 429 retry delays. HTTP 429 without a delay pauses STEP reads for 60
+seconds. For a 403 without a delay, the last 32 denied references skip
+automatic probes for 60 seconds. Users can still retry these files directly.
+These limits are independent of CAD access.
 Preview and adoption still require the complete file. HTTP 404 and invalid STEP headers
 confirm unavailability for that reference. A direct ID without a cached
 catalog entry requires an exact catalog lookup first. Catalog and CAD responses
@@ -63,14 +82,13 @@ and STEP checks for the row share another 20 seconds. The batch continues
 across rows and cancels on disconnect. Desktop requests to
 JLCPCB and EasyEDA use Electron's system-network transport. Errors identify the
 catalog, EasyEDA CAD or EasyEDA STEP request that failed. For CAD HTTP 403 or
-429, the service honours a valid upstream `Retry-After`. A first HTTP 403
-without that header gets one automatic retry after two seconds. Continued
-denials without a header pause uncached CAD reads for 60 seconds, with
-successive pauses increasing to at most five minutes. An initial HTTP 429
-without the header starts with a 60-second pause. The error reports the
-remaining wait. Requests during a pause leave its deadline unchanged. The
-first eligible request after a pause probes EasyEDA, and a verified CAD
-response resets the backoff. For one minute after a denial's wait period,
+429, the service stops immediately and honours a valid upstream `Retry-After`.
+Without a positive delay, the first refusal pauses uncached CAD reads for
+60 seconds. Further refusals double the delay up to five minutes. The error
+reports the remaining wait. Requests during a pause leave its deadline
+unchanged. Once it expires, only a selected or required drawing may test
+recovery. A verified CAD response resets the backoff and permits optional
+checks again. For one minute after a denial's wait period,
 background reads wait at least two seconds from the previous CAD start.
 Selected previews retain the usual one-second spacing. A failed append keeps previously accepted
 results and the selected preview. An in-flight preview retry keeps that

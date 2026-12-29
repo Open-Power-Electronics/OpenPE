@@ -41,6 +41,9 @@ export function simulationModelSource(fields: Record<string, string>): Simulatio
 }
 
 export function basicSimulationKind(part: Pick<Part, 'libId'>): BasicSimulationKind | null {
+  // The switching stage has an intrinsic controlled switch and freewheel diode.
+  if (part.libId === 'Transistor_FET:Q_NMOS_GDS') return 'M';
+  if (part.libId === 'Device:D_Schottky') return 'D';
   if (part.libId === 'Simulation_SPICE:IPULSE') return 'I';
   if (
     [

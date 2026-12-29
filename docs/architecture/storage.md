@@ -8,10 +8,10 @@ Use this map to distinguish application state from [original project files](../p
 
 ## Recent projects and storage locations
 
-`electron/recent-projects.cjs` owns the private Recent index. The main process
+`electron/recent-projects.cjs` owns the private indexes of recent and starred projects. The main process
 records accepted native opens and successful saves, serializes atomic index
 writes and returns opaque IDs plus display paths. Listing never reads project
-contents or creates grants. Recent opens resolve those IDs in the host and
+contents or creates grants. Recent and starred project opens resolve those IDs in the host and
 reuse the native reader/acceptance flow. [API](../API.md) defines the protocol and
 bounds; [Design](../projects/home.md) owns presentation.
 `recent-pins.json` stores pinned native locations and the catalog shortcut preferences separately from the native-use index. Pin/Unpin and removal write only these private Recent stores. Recent and discovered
@@ -23,11 +23,13 @@ keyboard/IME-safe Pin/Unpin and removal from the list.
 | Data | Location/lifecycle |
 | --- | --- |
 | Native design and supporting files | Granted project directory with the original design and companion files |
-| Verified portable simulation models | Separate immutable `models/<component>.lib`; available through plugin removal |
+| Verified portable simulation models | Separate immutable `models/<component>.lib`, retained through plugin removal |
+| [Downloaded SPICE libraries](../plugins/SERVICE.md#spice-model-downloads-and-inspection) | Private OpenPE library index and verified bytes. Save carries explicitly bound files as [native sidecars](../plugins/spice-simulation.md#project-files-and-model-identity). |
 | Completed desktop results | Direct `schematic-spice/<native-stem>.*` / `layout-thermal/<native-stem>.*`; project-bound manifest and current success |
 | Completed Pulsim result | `power-simulation/<native-stem>.manifest.json` with a checksummed configuration, grid and solver identity |
 | Workspace recovery | App data `openpe-workspace-v2.json`; an opaque identity and file digest for each saved project, no host destinations/grants/plugin results |
 | Conversations of closed projects | App data `project-conversations-v1/<project identity>.json`; at most 64 files, 32 MiB each and 256 MiB together, removed once recovery holds the project again |
+| Home stars | Desktop app data `starred-projects.json` stores native locations and example IDs. Browser development stores catalog IDs only in `localStorage` under `openpe.starredExamples`. See [Home project access](../projects/desktop.md#recent-projects-and-progress). |
 | Recent native locations and pins | App data `recent-projects.json` and `recent-pins.json`; bounded host-only path indexes, separate from recovery and live grants |
 | Project folders | App data `project-folders.json`; one host-only path for each project, separate from project files, recovery and live grants |
 | Appearance and Layout preferences | App data `appearance-v1.json` and `layout-preferences-v1.json`; independent settings |

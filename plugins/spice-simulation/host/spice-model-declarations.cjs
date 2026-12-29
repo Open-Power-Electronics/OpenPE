@@ -2,6 +2,10 @@
 // from an external library become executable through this parser.
 const { createHash } = require('node:crypto');
 const { reviewedModelEntries } = require('./spice-model-entrypoints.cjs');
+const modelSources = require('../resources/model-sources.json');
+const reviewedLibraries = require('../resources/reviewed-libraries.json');
+const coilcraft = reviewedLibraries.find((entry) => entry.source === 'coilcraft');
+const reviewedLibrary = (file) => reviewedLibraries.find((entry) => entry.file === file);
 const reviewedEntries = new Map(
   reviewedModelEntries.map(({ sha256, names }) => [
     sha256,
@@ -9,8 +13,24 @@ const reviewedEntries = new Map(
   ]),
 );
 const MAX_MODEL_BYTES = 2 * 1024 * 1024;
-const importedTiPath = /^models\/ti\/([0-9a-f]{64})\/([A-Za-z0-9][A-Za-z0-9_.-]{0,95}\.lib)$/;
-const MAX_MODELS = 256;
+// Only the exact reviewed Coilcraft PSpice series file needs a larger bound.
+const modelByteLimit = (file) => (file === coilcraft.file ? 5 * 1024 * 1024 : MAX_MODEL_BYTES);
+const sources = new Set(['local', ...modelSources.map(({ value }) => value)]);
+function importedModelPath(file) {
+  const match =
+    typeof file === 'string' &&
+    /^models\/([a-z]+)\/([0-9a-f]{64})\/([A-Za-z0-9][A-Za-z0-9_.-]{0,95}\.lib)$/.exec(file);
+  if (
+    !match ||
+    !sources.has(match[1]) ||
+    /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])\./i.test(match[3])
+  )
+    return null;
+  return { source: match[1], hash: match[2], filename: match[3] };
+}
+// Manufacturer series libraries can contain hundreds of devices, e.g. WE-PD.
+const modelLimit = (source) =>
+  source === 'coilcraft' ? 8192 : source && source !== 'ti' ? 1024 : 256;
 // Full BQ79616-Q1 package, including its exposed ground pad.
 const MAX_PORTS = 65;
 const token = /^[A-Za-z0-9_+.$:#-]{1,128}$/;
@@ -60,8 +80,13 @@ function instanceModel(line) {
   });
 }
 
-function spiceModelDeclarations(bytes, tiImport = false) {
-  if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > MAX_MODEL_BYTES)
+function spiceModelDeclarations(bytes, source) {
+  const large =
+    source === 'coilcraft' &&
+    Buffer.isBuffer(bytes) &&
+    bytes.length <= modelByteLimit(coilcraft.file) &&
+    createHash('sha256').update(bytes).digest('hex') === coilcraft.sha256;
+  if (!Buffer.isBuffer(bytes) || !bytes.length || (bytes.length > MAX_MODEL_BYTES && !large))
     throw new Error('Choose a nonempty SPICE library up to 2 MiB.');
   // Declaration names and ports are ASCII. Vendor comment/body bytes are opaque
   // 8-bit text, preserving current pinned libraries without transcoding them.
@@ -92,11 +117,12 @@ function spiceModelDeclarations(bytes, tiImport = false) {
   const subcircuits = [];
   const dependencies = new Map();
   let control = false;
-  const add = (declaration, source) => {
+  const limit = modelLimit(source === 'coilcraft' && !large ? 'local' : source);
+  const add = (declaration, definition) => {
     const identity = declaration.name.toLowerCase();
     if (ambiguous.has(identity)) return;
     if (names.has(identity)) {
-      if (names.get(identity) === source) return;
+      if (names.get(identity) === definition) return;
       ambiguous.add(identity);
       const previous = models.findIndex((model) => model.name.toLowerCase() === identity);
       const label = models[previous].name;
@@ -104,8 +130,8 @@ function spiceModelDeclarations(bytes, tiImport = false) {
       issues.push(`Skipped ambiguous model: ${label}.`);
       return;
     }
-    if (names.size >= MAX_MODELS) throw new Error('A SPICE library may expose at most 256 models.');
-    names.set(identity, source);
+    if (names.size >= limit) throw new Error(`A SPICE library may expose at most ${limit} models.`);
+    names.set(identity, definition);
     models.push(declaration);
   };
   for (const entry of logical) {
@@ -151,7 +177,10 @@ function spiceModelDeclarations(bytes, tiImport = false) {
     } else if (/^\.ends(?:\s|$)/i.test(line)) {
       const name = line.split(/\s+/)[1];
       const current = subcircuits.pop();
-      if (!current || (!tiImport && name && name.toLowerCase() !== current.name.toLowerCase()))
+      if (
+        !current ||
+        (source !== 'ti' && name && name.toLowerCase() !== current.name.toLowerCase())
+      )
         throw new Error('Unmatched SPICE subcircuit end.');
       const references = [...current.references].filter(
         (reference) => !current.locals.has(reference),
@@ -194,17 +223,22 @@ function spiceModelDeclarations(bytes, tiImport = false) {
 }
 
 function inspectSpiceModelLibrary(bytes, file) {
-  const imported = importedTiPath.exec(file);
-  if (imported && createHash('sha256').update(bytes).digest('hex') !== imported[1])
-    throw new Error('The TI model file has changed. Restore its original bytes.');
+  const imported = importedModelPath(file);
+  if (imported && createHash('sha256').update(bytes).digest('hex') !== imported.hash)
+    throw new Error('The SPICE model file has changed. Restore its original bytes.');
   // TI packages can contain stale optional .ENDS names. Inspect the balanced
   // block structure without rewriting the received bytes or compiling them.
-  return spiceModelDeclarations(bytes, !!imported);
+  const reviewed = reviewedLibrary(file);
+  if (reviewed && createHash('sha256').update(bytes).digest('hex') !== reviewed.sha256)
+    throw new Error('The reviewed SPICE model file has changed. Restore its original bytes.');
+  return spiceModelDeclarations(bytes, imported?.source ?? reviewed?.source);
 }
 
 module.exports = {
   MAX_MODEL_BYTES,
-  importedTiPath,
+  modelByteLimit,
+  modelLimit,
+  importedModelPath,
   inspectSpiceModelLibrary,
   spiceModelDeclarations,
 };

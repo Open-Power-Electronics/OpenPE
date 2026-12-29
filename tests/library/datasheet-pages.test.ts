@@ -5,6 +5,7 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
+import type { Worker } from 'node:worker_threads';
 import { temporaryDirectory } from '../fixtures/temporary-directory';
 import {
   createDatasheetService,
@@ -12,6 +13,8 @@ import {
   renderDatasheetPage,
 } from '../../server/datasheets.mjs';
 import { datasheetRecord } from '../../lib/example-datasheets';
+import { previewAccept, readPreviewResponse } from '../../lib/library/preview-response';
+import { createLibraryDatasheetReader } from '../../server/library/datasheets.mjs';
 import { agentCapabilityContent } from '../../server/agent/agent-capabilities.mjs';
 import { startAgentMCP } from '../../server/agent/agent-mcp.mjs';
 import { runAgent } from '../../server/agent/service.mjs';
@@ -84,6 +87,86 @@ test('full PDF reads text and actual diagram pixels from first and last pages', 
   await assert.rejects(renderDatasheetPage(bytes, 3, false, 2, signal()), /page/i);
 });
 
+test('catalog PDF previews wait for clean worker exit and stay cancellable after rendering', async () => {
+  for (const cancel of [false, true]) {
+    const owner = new AbortController();
+    const closed = Promise.withResolvers<void>();
+    let exitCode: number | undefined;
+    const detach: Array<() => void> = [];
+    const observe = (worker: Worker) => {
+      // The TypeScript loader can start its own worker alongside the PDF reader.
+      const rendered = (result: { page?: number; image?: { mimeType: string } }) => {
+        if (result?.page !== 1 || result.image?.mimeType !== 'image/png') return;
+        worker.once('exit', (code) => {
+          exitCode = code;
+          closed.resolve();
+        });
+        if (cancel) owner.abort(new Error('Closed PDF preview'));
+      };
+      worker.once('message', rendered);
+      detach.push(() => worker.off('message', rendered));
+    };
+    process.on('worker', observe);
+    try {
+      const request = AbortSignal.any([signal(), owner.signal]);
+      const preview = renderDatasheetPage(bytes, 1, true, 2, request, { includeText: false });
+      if (cancel) {
+        await assert.rejects(preview, /Closed PDF preview/);
+        await closed.promise;
+      } else {
+        await preview;
+        assert.equal(exitCode, 0);
+      }
+    } finally {
+      process.off('worker', observe);
+      for (const remove of detach) remove();
+    }
+  }
+});
+
+test('cold catalog pages share one PDF download and cancel independently while the reader starts', async () => {
+  const shutdown = new AbortController();
+  const first = new AbortController();
+  const opened = Promise.withResolvers<void>();
+  const body = Promise.withResolvers<void>();
+  let lookups = 0;
+  let transfers = 0;
+  const read = createLibraryDatasheetReader({
+    shutdown: shutdown.signal,
+    reference: async () => {
+      lookups++;
+      return { value: 'https://file.elecfans.com/web2/M00/27/D5/fixture.pdf' };
+    },
+    fetcher: async (_url: string, { signal }: { signal: AbortSignal }) => {
+      transfers++;
+      opened.resolve();
+      await body.promise;
+      signal.throwIfAborted();
+      return new Response(bytes);
+    },
+  });
+  const input = { id: 'NextPCB:9728_Example', source: 'huaqiu', kind: 'symbols', page: 1 };
+  try {
+    const pending = assert.rejects(read(input, first.signal), /Could not load/);
+    await opened.promise;
+    const second = read({ ...input, page: 2 }, signal());
+    await assert.rejects(read(input, signal()), /busy/);
+    first.abort();
+    body.resolve();
+    const page = await second;
+    await pending;
+    assert.equal(page.page, 2);
+    assert.equal(page.image.mimeType, 'image/png');
+    const { page: _page, ...document } = input;
+    assert.deepEqual(await read({ ...document, operation: 'download' }, signal()), bytes);
+    assert.equal(lookups, 1);
+    assert.equal(transfers, 1);
+  } finally {
+    body.resolve();
+    shutdown.abort();
+  }
+});
+
 test('chooser previews switch suppliers by exact part identity and isolate PDF bytes per source', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'openpe-library-datasheet-'));
   const next = 'https://file.elecfans.com/web2/M00/27/D5/fixture.pdf';
@@ -98,7 +181,7 @@ test('chooser previews switch suppliers by exact part identity and isolate PDF b
     ['Retry', next.replace('fixture', 'retry')],
     ['Cancel', next.replace('fixture', 'cancel')],
   ]);
-  let retry = false;
+  let retries = 0;
   let cancelStarted!: () => void;
   let cancelObserved!: () => void;
   const started = new Promise<void>((resolve) => (cancelStarted = resolve));
@@ -170,9 +253,9 @@ test('chooser previews switch suppliers by exact part identity and isolate PDF b
         return Response.redirect('https://foreign.example/document.pdf');
       if (String(url).includes('large'))
         return new Response(bytes, { headers: { 'Content-Length': String(33 * 1024 * 1024) } });
-      if (String(url).includes('retry') && !retry) {
-        retry = true;
-        return new Response('<html>Temporary provider page</html>');
+      if (String(url).includes('retry') && retries++ < 2) {
+        const html = '<html>Temporary provider page</html>';
+        return new Response(html, { headers: { 'Content-Length': String(html.length) } });
       }
       if (String(url).includes('cancel')) {
         const requestSignal = init?.signal;
@@ -183,13 +266,13 @@ test('chooser previews switch suppliers by exact part identity and isolate PDF b
           reject(requestSignal.reason);
         }, { once: true }));
       }
-      return new Response(bytes);
+      return new Response(bytes, { headers: { 'Content-Length': String(bytes.length) } });
     },
   });
-  const request = (body: object, token = host.token, requestSignal?: AbortSignal) =>
+  const request = (body: object, token = host.token, requestSignal?: AbortSignal, accept = 'application/json') =>
     fetch(`${host.base}/api/library-datasheet`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-OpenPE-Token': token },
+      headers: { 'Content-Type': 'application/json', 'X-OpenPE-Token': token, Accept: accept },
       body: JSON.stringify(body),
       signal: requestSignal,
     });
@@ -218,10 +301,18 @@ test('chooser previews switch suppliers by exact part identity and isolate PDF b
     }
     assert.deepEqual(downloads, []);
     for (const [page, source] of [[1, 'huaqiu'], [1, 'jlcpcb'], [2, 'huaqiu'], [2, 'jlcpcb']]) {
-      const response = await request({ id: 'Device:Fixture', kind: 'symbols', source, page });
+      const response = await request(
+        { id: 'Device:Fixture', kind: 'symbols', source, page }, host.token, signal(), previewAccept,
+      );
       assert.equal(response.status, 200, `${source} page ${page}`);
       assert.equal(response.headers.get('cache-control'), 'no-store');
-      const preview = await response.json();
+      const updates: unknown[] = [];
+      const preview = await readPreviewResponse(response, signal(), (value) => updates.push(value));
+      assert.deepEqual(updates, page === 1 ? [
+        { completed: 0, total: bytes.length },
+        { completed: bytes.length, total: bytes.length },
+        undefined,
+      ] : [], 'Only uncached files have a measured transfer.');
       assert.deepEqual(Object.keys(preview).sort(), ['image', 'page', 'pageCount']);
       assert.equal(preview.page, page);
       assert.equal(preview.pageCount, 2);
@@ -246,7 +337,7 @@ test('chooser previews switch suppliers by exact part identity and isolate PDF b
     assert.ok(matches[0].boxes.length > 0);
     assert.equal((await request({ ...identity, operation: 'search', page: 1, query: ' ' })).status, 400);
     assert.equal((await request({ ...identity, operation: 'download', path: 'example.pdf' })).status, 400);
-    const original = await request({ ...identity, operation: 'download' });
+    const original = await request({ ...identity, operation: 'download' }, host.token, signal(), previewAccept);
     assert.equal(original.headers.get('content-type'), 'application/pdf');
     assert.deepEqual(Buffer.from(await original.arrayBuffer()), bytes);
     assert.deepEqual(downloads, [next, jlc]);
@@ -287,6 +378,9 @@ test('chooser previews switch suppliers by exact part identity and isolate PDF b
     for (const name of ['Mismatched', 'Redirect', 'Large', 'Retry']) {
       assert.equal((await request({ ...nextInput, id: 'NextPCB:9728_' + name })).status, 422);
     }
+    const rejected = await request({ ...nextInput, id: 'NextPCB:9728_Retry' }, host.token, signal(), previewAccept);
+    assert.match(rejected.headers.get('content-type')!, /^application\/x-ndjson/);
+    await assert.rejects(readPreviewResponse(rejected, signal()), /^Error: Could not load the datasheet\. Try again\.$/);
     assert.equal((await request({ ...nextInput, id: 'NextPCB:9728_Retry' })).status, 200);
     const controller = new AbortController();
     const pending = assert.rejects(

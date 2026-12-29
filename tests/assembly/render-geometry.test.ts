@@ -6,7 +6,10 @@ import {
   packStudioGeometry,
 } from '../../components/assembly/render/model-render-geometry';
 import { prepareStudioTriangles } from '../../components/assembly/render/model-render-job';
-import { packStudioTriangles } from '../../components/assembly/render/model-render-triangles';
+import {
+  packStudioTriangles,
+  threadStudioNodes,
+} from '../../components/assembly/render/model-render-triangles';
 import { studioTree } from '../../components/assembly/render/model-render-tree';
 import { studioBatch, studioTraceGrid } from '../../components/assembly/render/model-render-webgpu';
 import { traceColumns, traceRows } from '../../components/assembly/render/model-render-kernel';
@@ -143,6 +146,54 @@ test('non-indexed meshes get normals without mutating their source and invalid c
   );
 });
 
+test('guide timing sizes the first sample within safe tile limits', () => {
+  const first = (guideMs: number) => studioBatch(1920, 1440, { guideMs });
+  assert.deepEqual(first(0), { rows: 3, count: 1 });
+  assert.deepEqual(first(10), { rows: 5, count: 1 });
+  assert.deepEqual(first(1000), studioBatch(1920, 1440));
+  assert.deepEqual(studioBatch(1, 1, { guideMs: 0 }), { rows: 1, count: 1 });
+});
+
+test('sample timing keeps early submissions short and batches fast full frames', () => {
+  const next = (rows: number, count: number, durationMs: number, completed = 1) =>
+    studioBatch(1920, 1440, { rows, count, durationMs, completed });
+  assert.deepEqual(next(3, 1, 48), { rows: 4, count: 1 });
+  assert.deepEqual(next(3, 1, 48, 6), { rows: 2, count: 1 });
+  assert.deepEqual(next(3, 1, 900), { rows: 6, count: 1 });
+  assert.deepEqual(next(12, 1, 1), { rows: 6, count: 1 });
+  assert.deepEqual(next(1, 1, 9), { rows: 1, count: 2 });
+  assert.deepEqual(next(1, 2, 15), { rows: 1, count: 4 });
+  assert.deepEqual(next(1, 4, 15), { rows: 1, count: 4 });
+  assert.deepEqual(next(1, 4, 24), { rows: 1, count: 4 });
+  assert.deepEqual(next(1, 4, 48), { rows: 1, count: 2 });
+});
+
+test('shadow shortcuts keep exact sidedness and exclude coverage, transmission and acrylic', () => {
+  const scene = new THREE.Scene();
+  const geometry = new THREE.PlaneGeometry();
+  const paints = [
+    new THREE.MeshPhysicalMaterial({ side: THREE.FrontSide }),
+    new THREE.MeshPhysicalMaterial({ side: THREE.BackSide }),
+    new THREE.MeshPhysicalMaterial({ side: THREE.DoubleSide }),
+    new THREE.MeshPhysicalMaterial({ vertexColors: true }),
+    new THREE.MeshPhysicalMaterial({ map: new THREE.Texture() }),
+    new THREE.MeshPhysicalMaterial({ opacity: 0.99 }),
+    new THREE.MeshPhysicalMaterial({ transmission: 0.26 }),
+    new THREE.MeshPhysicalMaterial({ transmission: 0.92 }),
+  ];
+  paints.at(-1)!.userData.modelRenderAcrylic = true;
+  for (const paint of paints) scene.add(new THREE.Mesh(geometry, paint));
+  const { instances } = describeModelGeometry(scene);
+  const { vertices } = packStudioTriangles(structuredClone(instances));
+  for (let i = 0; i < paints.length; i++) {
+    for (let corner = 0; corner < 4; corner++) {
+      const offset = (4 * i + corner) * 12;
+      assert.equal(vertices[offset + 10], i < 3 ? paints[i].side : -1);
+      assert.equal(vertices[offset + 11], Number(i === paints.length - 1));
+    }
+  }
+});
+
 test('ordered and reversed unpainted, RGB and RGBA parts retain exact vertex coverage', () => {
   const scene = new THREE.Scene();
   const paints = [null, [64, 128, 255], [128, 32, 220, 96]];
@@ -264,23 +315,35 @@ test('WebGPU threaded BVH skips entire missed branches and keeps every material 
   const { instances } = describeModelGeometry(source());
   const baked = packStudioGeometry(structuredClone(instances));
   const packed = packStudioTriangles(instances);
-  const { order } = studioTree(baked.positions, baked.index);
+  const { order, nodes } = studioTree(baked.positions, baked.index);
+  const original = new Uint32Array(nodes.buffer);
   const nodeWords = new Uint32Array(packed.nodes.buffer);
+  assert.equal(nodeWords.length, original.length);
   const corners = new Uint32Array(packed.triangles.buffer);
   const slots = new Uint32Array(packed.vertices.buffer);
   const indices = baked.index;
   assert.equal(packed.triangles.length, 36 * 12);
   assert.equal(packed.vertices.length, 72 * 12);
   const seen = new Set<number>();
-  const check = (id: number): number => {
+  const check = (id: number, back: number): number => {
     const at = id * 8;
-    const skip = nodeWords[at + 3];
-    const count = nodeWords[at + 7];
+    const skip = original[at + 3];
+    const count = original[at + 7];
+    const a = nodeWords[at + 3];
+    const b = nodeWords[at + 7];
+    assert.equal(a > b, count === 0);
+    assert.equal((a & 0x7ff) | ((b & 0x7ff) << 11), back);
+    for (const k of [0, 1, 2, 4, 5, 6]) assert.equal(nodeWords[at + k], original[at + k]);
     if (!count) {
-      const end = check(check(id + 1));
+      const right = check(id + 1, back);
+      assert.equal(id + 2 + 2 * (b >>> 11), right);
+      const end = check(right, id + 1);
+      assert.equal(id + 1 + 2 * (a >>> 11), end);
       assert.equal(skip, end);
       return end;
     }
+    assert.equal((a >>> 11) | ((b >>> 7) & 0x300000), skip);
+    assert.equal((b >>> 11) & 0xffff, count);
     for (let i = skip; i < skip + count; i++) {
       assert.ok(!seen.has(i));
       seen.add(i);
@@ -301,12 +364,55 @@ test('WebGPU threaded BVH skips entire missed branches and keeps every material 
     }
     return id + 1;
   };
-  assert.equal(check(0), packed.nodes.length / 8);
+  const total = packed.nodes.length / 8;
+  assert.equal(check(0, total), total);
   assert.equal(seen.size, 36);
   assert.deepEqual(
     [...order].sort((a, b) => a - b),
     Array.from({ length: 36 }, (_, i) => i),
   );
+});
+
+test('reverse escapes and triangle offsets span the high bits of the packed node', () => {
+  // Use real preorder links with up to 65,535 triangles per leaf. Only the
+  // two link words matter here, so no multi-million-face mesh is necessary.
+  const leaves = 2048;
+  const total = 2 * leaves - 1;
+  const nodes = new Float32Array(8 * total);
+  const words = new Uint32Array(nodes.buffer);
+  const offsets: number[] = [];
+  let i = 0,
+    start = 0;
+  function build(n: number) {
+    const at = i++ * 8;
+    if (n === 1) {
+      offsets.push(start);
+      words[at + 3] = start;
+      words[at + 7] = offsets.length <= 40 ? 65535 : 1;
+      start += words[at + 7];
+    } else {
+      build(n / 2);
+      build(n / 2);
+      words[at + 3] = i;
+    }
+  }
+  build(leaves);
+  threadStudioNodes(nodes);
+  const hits: number[] = [];
+  for (let id = 0, steps = 0; id < total; steps++) {
+    assert.ok(steps < total);
+    const a = words[id * 8 + 3],
+      b = words[id * 8 + 7];
+    if (a > b) {
+      id += 2 + 2 * (b >>> 11);
+    } else {
+      const offset = (a >>> 11) | ((b >>> 7) & 0x300000);
+      hits.push(offset);
+      assert.equal((b >>> 11) & 0xffff, offset < 40 * 65535 ? 65535 : 1);
+      id = (a & 0x7ff) | ((b & 0x7ff) << 11);
+    }
+  }
+  assert.deepEqual(hits, offsets.reverse());
 });
 
 test('compute tree encloses every indexed corner on flat, mirrored and coincident surfaces', () => {
@@ -404,6 +510,7 @@ test('compute paint and camera packets preserve exact role data, optical slots a
     [1440, 2560],
   ]) {
     let batch = studioBatch(width, height);
+    let completed = 0;
     for (const ms of [200, 200, 200, 5, 5, 5, 5, 5, 5, 1000, 25]) {
       const seen = new Set<number>();
       assert.ok(batch.rows >= 1 && batch.rows <= Math.ceil(height / traceRows));
@@ -421,7 +528,8 @@ test('compute paint and camera packets preserve exact role data, optical slots a
         }
       }
       assert.equal(seen.size, height);
-      batch = studioBatch(width, height, { ...batch, ms });
+      completed += batch.count;
+      batch = studioBatch(width, height, { ...batch, durationMs: ms * batch.rows, completed });
     }
   }
 });

@@ -19,7 +19,7 @@ import {
 } from '../../lib/simulation/models';
 import {
   prepareProjectModelFiles,
-  prepareBoundTiModelFiles,
+  prepareBoundModelFiles,
   readProjectModelFile,
   writeProjectModelFile,
 } from '../../server/project/model-files.mjs';
@@ -481,14 +481,14 @@ test('TI packages require a current search and return only bounded declared mode
     };
     const bundle = projectNativeFiles(project, 'imported.kicad_pro');
     const destination = path.join(root, 'imported.kicad_pro');
-    await prepareBoundTiModelFiles(project, bundle, destination, null, root);
+    await prepareBoundModelFiles(project, bundle, destination, null, root);
     const sidecar = bundle.files.find(({ name }) => name === library)!;
     assert.equal(sidecar.source, modelSource);
     assert.equal(projectFromNativeFiles(bundle).simulationModels, undefined);
     assert.throws(() => buildSpiceDeck(project.schematic, defaultTransient(project.schematic)));
     sidecar.source += '* modified';
     await assert.rejects(
-      prepareBoundTiModelFiles(project, bundle, destination, null, root),
+      prepareBoundModelFiles(project, bundle, destination, null, root),
       /has changed/,
     );
     const noPart = await search({ fileId, partNumber: 'UNKNOWN-PART' });
@@ -561,6 +561,9 @@ test('TI packages require a current search and return only bounded declared mode
     assert.equal(downloads, 1);
     granted = true;
     colocated = false;
+    assert.equal((await select({ fileId, archive })).status, 422, 'The previous destination cannot authorize a download.');
+    assert.equal(downloads, 1);
+    assert.equal((await search({ fileId, partNumber: 'LM5001' })).status, 200);
     const changed = await select({ fileId, archive });
     assert.equal(changed.status, 422);
     assert.match((await changed.json()).error, /integrity/);
@@ -593,7 +596,7 @@ test('TI bindings carry verified sidecars into Save as before the first complete
     const destination = path.join(root, 'copy.kicad_pro');
     await mkdir(path.join(root, 'original', 'models'), { recursive: true });
     await writeFile(path.join(root, 'original', file), bytes);
-    await prepareBoundTiModelFiles(project, bundle, destination, source, root);
+    await prepareBoundModelFiles(project, bundle, destination, source, root);
     const added = bundle.files.find(({ name }) => name === file);
     assert.ok(added);
     assert.ok(added.encoding !== 'fcstd');
@@ -601,7 +604,7 @@ test('TI bindings carry verified sidecars into Save as before the first complete
     assert.equal(projectFromNativeFiles(bundle).simulationModels, undefined);
     assert.equal(project.simulationModels, undefined);
     const previous = structuredClone(bundle);
-    await prepareBoundTiModelFiles(project, bundle, destination, source, root);
+    await prepareBoundModelFiles(project, bundle, destination, source, root);
     assert.deepEqual(bundle, previous);
   } finally {
     assert.ok(path.resolve(root).startsWith(path.resolve(os.tmpdir()) + path.sep));

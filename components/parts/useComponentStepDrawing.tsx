@@ -177,6 +177,11 @@ export function useComponentStepDrawing({
     };
   }, [fileId, footprint?.models, packageDraft, project, savedFootprint]);
   const [referenceRetry, setReferenceRetry] = useState(0);
+  const [referenceProgress, setReferenceProgress] = useState<{
+    source: NonNullable<typeof references>;
+    completed: number;
+    total: number;
+  }>();
   const [referenceState, setReferenceState] = useState<{
     source: NonNullable<typeof references>;
     loaded: ComponentModelReference[];
@@ -189,8 +194,12 @@ export function useComponentStepDrawing({
     void (async () => {
       const loaded: ComponentModelReference[] = [];
       let error = '';
-      for (const [index, model] of references.models.entries()) {
-        if (model.hidden || model.opacity === 0) continue;
+      const visible = [...references.models.entries()].filter(
+        ([, model]) => !model.hidden && model.opacity !== 0,
+      );
+      let completed = 0;
+      for (const [index, model] of visible) {
+        setReferenceProgress({ source: references, completed, total: visible.length });
         try {
           loaded.push({ model, meshes: await references.load(index, control.signal) });
         } catch (cause) {
@@ -198,7 +207,9 @@ export function useComponentStepDrawing({
           error ||= (cause as Error).message;
         }
         if (control.signal.aborted) return;
+        completed++;
       }
+      setReferenceProgress(undefined);
       setReferenceState({ source: references, loaded, error });
     })();
     return () => control.abort();
@@ -866,8 +877,12 @@ export function useComponentStepDrawing({
       }
     >
       {references && !currentReferences && (
-        <div className="model-preview-status" role="status">
-          Loading imported models…
+        <div className="model-preview-status">
+          <WorkspaceLoading
+            panel
+            label="Loading imported models…"
+            progress={referenceProgress?.source === references ? referenceProgress : undefined}
+          />
         </div>
       )}
       {currentReferences?.error && (

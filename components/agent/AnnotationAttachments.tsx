@@ -53,14 +53,15 @@ export default function AnnotationAttachments({
     if (row.top < bounds.top) container.scrollTop += row.top - bounds.top;
     else if (row.bottom > bounds.bottom) container.scrollTop += row.bottom - bounds.bottom;
   }, [annotations, files]);
+  const pending = Boolean(onChange || onFilesChange);
   const selected = annotations.find((a) => a.id === opened);
   return (
     <div
       ref={tray}
-      className={`annotation-attachments${onChange ? ' annotation-attachments-pending' : ''}`}
+      className={`annotation-attachments${pending ? ' annotation-attachments-pending' : ''}`}
       aria-label={
         files.length
-          ? onChange
+          ? pending
             ? 'Pending attachments'
             : 'Message attachments'
           : onChange
@@ -207,23 +208,16 @@ export default function AnnotationAttachments({
           className="agent-file-dialog"
           onClose={() => setOpenedFile(null)}
         >
-          <p className="agent-file-name">{openedFile.name}</p>
-          {openedFile.kind === 'pdf-text' && (
-            <p className="muted">
-              Extracted text only. Attach screenshots to include diagrams or scanned pages.
-            </p>
-          )}
+          <p className="agent-file-name">
+            {openedFile.name}
+            {openedFile.kind === 'pdf-text' && ' · PDF text only'}
+          </p>
           {openedFile.kind === 'image' ? (
             <img src={openedFile.image.dataUrl} alt={openedFile.name} />
           ) : (
             <pre tabIndex={0} role="region" aria-label="File contents">
               {openedFile.text}
             </pre>
-          )}
-          {onFilesChange && (
-            <p className="muted">
-              Stored with this conversation. Sent to the Agent when you send the message.
-            </p>
           )}
         </Dialog>
       )}

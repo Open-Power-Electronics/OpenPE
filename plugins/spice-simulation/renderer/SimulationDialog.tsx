@@ -34,6 +34,7 @@ import {
   readSimulationEvents,
 } from '@/plugins/spice-simulation/renderer/simulation-stream';
 import { displayPartValue } from '@/lib/library/catalog';
+import { isFollower } from '../domain/spice-follower';
 import { exampleSimulationProfile } from '@/plugins/spice-simulation/domain/spice-examples';
 import { isEmcFlyback } from '@/plugins/spice-simulation/domain/spice-emc-flyback';
 import { powerProfile } from '@/plugins/spice-simulation/domain/spice-power';
@@ -140,7 +141,7 @@ export default function SimulationDialog({
   }, [project]);
   const curatedExample =
     isEmcFlyback(schematic) || !!powerProfile(schematic) || !!exampleSimulationProfile(schematic);
-  const curatedCircuit = curatedExample;
+  const curatedCircuit = curatedExample || isFollower(schematic);
   const initial = useMemo(() => defaultTransient(schematic), [schematic]);
   const supportError = useMemo(() => simulationSupportError(schematic), [schematic]);
   const [selection, setSelection] = useState(initial);
@@ -896,6 +897,11 @@ export default function SimulationDialog({
                     <input
                       type="checkbox"
                       checked={keepFullWaveforms}
+                      aria-description={
+                        keepFullWaveforms
+                          ? 'Full samples for Power Integrity can use several GB.'
+                          : 'Compact curves retain peaks and endpoints.'
+                      }
                       disabled={running || loadingSaved || sourcePending}
                       onChange={(event) =>
                         executeSimulation('simulation.configure', {
@@ -905,13 +911,11 @@ export default function SimulationDialog({
                     />
                     Keep full waveforms
                   </label>
-                  <span>
-                    {keepFullWaveforms
-                      ? 'For Power Integrity. Large runs can use several GB.'
-                      : result && storedResult?.full
-                        ? 'Run will replace the full waveforms with sampled curves.'
-                        : 'Save compact curves with peaks and endpoints.'}
-                  </span>
+                  {!keepFullWaveforms && result && storedResult?.full && (
+                    <span role="status">
+                      Run will replace the full waveforms with sampled curves.
+                    </span>
+                  )}
                 </div>
               )}
               {!!libraries?.length && (
@@ -935,6 +939,7 @@ export default function SimulationDialog({
               {canRestoreTiming && (
                 <button
                   className="dialog-button secondary"
+                  title={`Duration ${formatted(initial.stop * 1000)} ms, max. time step ${formatted(initial.step * 1000000)} µs`}
                   disabled={running || sourcePending}
                   onClick={() => {
                     executeSimulation('simulation.configure', {
@@ -942,8 +947,7 @@ export default function SimulationDialog({
                     });
                   }}
                 >
-                  Use default timing ({formatted(initial.stop * 1000)} ms,{' '}
-                  {formatted(initial.step * 1000000)} µs)
+                  Reset
                 </button>
               )}
             </div>
@@ -994,7 +998,7 @@ export default function SimulationDialog({
             result={sourcePending ? null : result}
             selected={selected}
             onSelected={(selected) => executeSimulation('simulation.probes', { selected })}
-            frequency={curatedExample ? null : (runConfig ?? config).frequency}
+            frequency={curatedCircuit ? null : (runConfig ?? config).frequency}
             running={running}
             stopped={stopped}
             resultKey={resultKey}

@@ -1,15 +1,16 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const {
-  MAX_MODEL_BYTES,
+  modelByteLimit,
+  importedModelPath,
   inspectSpiceModelLibrary,
-  spiceModelDeclarations,
 } = require('../host/spice-model-declarations.cjs');
 const { createProjectDirectoryReader } = require('../../../electron/project-directory.cjs');
 const { assertContainedPath, canonicalDirectory } = require('../../../server/host-path.cjs');
 
 const projectModelDirectory = 'models';
 const extensions = ['lib', 'mod', 'cir', 'sp', 'spice'];
+const packageExtensions = [...extensions, 'zip', 'spi', 'sub', 'prm', 'txt', 'sp2', 'sp3'];
 const normalize = (file) =>
   process.platform === 'win32' ? path.resolve(file).toLowerCase() : path.resolve(file);
 
@@ -44,7 +45,7 @@ const sameFile = (before, after) =>
     (key) => before[key] === after[key],
   );
 
-async function readSpiceModelFile(file, fileSystem = fs) {
+async function readSelectedBytes(file, fileSystem, limit) {
   const before = await fileSystem.lstat(file, { bigint: true });
   if (!before.isFile() || before.isSymbolicLink())
     throw new Error('Choose a regular SPICE model file without links.');
@@ -55,21 +56,20 @@ async function readSpiceModelFile(file, fileSystem = fs) {
     message: 'Choose a regular SPICE model file without links.',
     kind: 'file',
   });
-  if (!before.size || before.size > BigInt(MAX_MODEL_BYTES))
-    throw new Error('Choose a nonempty SPICE library up to 2 MiB.');
+  if (!before.size || before.size > BigInt(limit))
+    throw new Error(`Choose a nonempty SPICE file up to ${limit / 1024 / 1024} MiB.`);
   const handle = await fileSystem.open(file, 'r');
   try {
     if (!sameFile(before, await handle.stat({ bigint: true })))
       throw new Error('The model file changed. Choose it again.');
-    const first = Buffer.alloc(MAX_MODEL_BYTES + 1);
+    const first = Buffer.alloc(Number(before.size) + 1);
     let length = 0;
     while (length < first.length) {
       const { bytesRead } = await handle.read(first, length, first.length - length, length);
       if (!bytesRead) break;
       length += bytesRead;
     }
-    if (length > MAX_MODEL_BYTES || BigInt(length) !== before.size)
-      throw new Error('The model file changed or exceeds 2 MiB. Choose it again.');
+    if (BigInt(length) !== before.size) throw new Error('The model file changed. Choose it again.');
     const verify = Buffer.alloc(length);
     let checked = 0;
     while (checked < length) {
@@ -89,16 +89,75 @@ async function readSpiceModelFile(file, fileSystem = fs) {
         normalize(path.join(rooted.canonical, path.basename(file)))
     )
       throw new Error('The model file changed. Choose it again.');
-    return spiceModelDeclarations(first.subarray(0, length));
+    return first.subarray(0, length);
   } finally {
     await handle.close();
   }
 }
 
-// The native selection authorizes bounded declaration inspection only. No model
-// bodies, includes or controls are returned, copied, followed or executed.
-function registerSpiceModelPicker({ ipcMain, authorize, grants, dialog, getWindow, readPrepared }) {
+async function readSpiceModelFile(file, fileSystem = fs, library) {
+  const bytes = await readSelectedBytes(file, fileSystem, modelByteLimit(library));
+  return inspectSpiceModelLibrary(bytes, library);
+}
+
+// Browse prepares a project copy. Only Import publishes to the local index.
+function registerSpiceModelPicker({
+  ipcMain,
+  authorize,
+  grants,
+  dialog,
+  getWindow,
+  readPrepared,
+  library,
+  openPage,
+}) {
   let picking = false;
+  ipcMain.handle('openpe:list-spice-models', (event, fileId) => {
+    authorize(event);
+    return library.list(fileId, () => authorize(event));
+  });
+  ipcMain.handle('openpe:open-spice-model-page', (event, fileId, options) => {
+    authorize(event);
+    return library.openPage(fileId, options, () => authorize(event), openPage);
+  });
+  ipcMain.handle('openpe:import-spice-model', (event, fileId) => {
+    authorize(event);
+    return library.importPackage(
+      fileId,
+      () => authorize(event),
+      async (check) => {
+        if (picking) throw new Error('A SPICE model picker is already open.');
+        picking = true;
+        try {
+          const result = await dialog.showOpenDialog(getWindow(), {
+            title: 'Add a downloaded SPICE file',
+            buttonLabel: 'Import',
+            filters: [{ name: 'SPICE library or ZIP', extensions: packageExtensions }],
+            properties: ['openFile'],
+          });
+          await check();
+          if (result.canceled) return null;
+          const file = result.filePaths?.[0];
+          if (
+            !Array.isArray(result.filePaths) ||
+            result.filePaths.length !== 1 ||
+            typeof file !== 'string' ||
+            !path.isAbsolute(file) ||
+            file.length > 4096 ||
+            /[\0\r\n]/.test(file) ||
+            !packageExtensions.includes(path.extname(file).slice(1).toLowerCase())
+          )
+            throw new Error('Select one SPICE library or ZIP archive.');
+          const limit = /\.zip$/i.test(file)
+            ? 8 * 1024 * 1024
+            : modelByteLimit(`models/${path.basename(file)}`);
+          return { filename: path.basename(file), bytes: await readSelectedBytes(file, fs, limit) };
+        } finally {
+          picking = false;
+        }
+      },
+    );
+  });
   ipcMain.handle('openpe:inspect-spice-model', async (event, fileId, library) => {
     authorize(event);
     if (typeof library !== 'string') throw new Error('Invalid current SPICE model path.');
@@ -142,7 +201,7 @@ function registerSpiceModelPicker({ ipcMain, authorize, grants, dialog, getWindo
     try {
       const result = await dialog.showOpenDialog(getWindow(), {
         title: 'Choose SPICE model',
-        buttonLabel: 'Select model',
+        buttonLabel: 'Select',
         ...(defaultPath ? { defaultPath } : {}),
         filters: [{ name: 'SPICE model', extensions }],
         properties: ['openFile'],
@@ -160,18 +219,21 @@ function registerSpiceModelPicker({ ipcMain, authorize, grants, dialog, getWindo
         !extensions.includes(path.extname(file).slice(1).toLowerCase())
       )
         throw new Error('Select a .lib, .mod, .cir, .sp or .spice model file.');
-      const declarations = await readSpiceModelFile(file);
-      current();
-      // Retain current project model identities when selecting their own
-      // model file; all other user-selected locations remain absolute.
       const projectModels = location && path.join(path.dirname(location), projectModelDirectory);
-      return {
-        ...declarations,
-        path:
-          projectModels && normalize(path.dirname(file)) === normalize(projectModels)
-            ? `${projectModelDirectory}/${path.basename(file)}`
-            : path.resolve(file),
-      };
+      const filename = path.basename(file);
+      const relative =
+        projectModels && `models/${path.relative(projectModels, file).split(path.sep).join('/')}`;
+      if (
+        relative &&
+        (normalize(path.dirname(file)) === normalize(projectModels) || importedModelPath(relative))
+      ) {
+        const declarations = await readSpiceModelFile(file, fs, relative);
+        current();
+        return { ...declarations, path: relative };
+      }
+      const bytes = await readSelectedBytes(file, fs, modelByteLimit(`models/${filename}`));
+      current();
+      return await library.prepareFile(fileId, current, filename, bytes);
     } finally {
       picking = false;
     }

@@ -78,6 +78,10 @@ const defaultProfile: VisualProfile = {
   contentStyle: 'regular',
   codeStyle: 'regular',
 };
+
+export const defaultHomeColumns = 3;
+export const homeColumnOptions = [1, 2, 3, 4, 5, 6] as const;
+
 export type Appearance = {
   leftButtonDrag: LeftButtonDrag;
   schematicLayers: SchematicLayers;
@@ -98,6 +102,7 @@ export type Appearance = {
   contrast: number;
   smartPunctuation: boolean;
   fullWidth: boolean;
+  homeColumns?: number;
 };
 
 export const appearanceKey = 'openpe.appearance.v1';
@@ -154,8 +159,12 @@ export function validateAppearance(value: unknown): Appearance {
     throw new Error('Invalid appearance settings');
   const settings = value as Record<string, unknown>;
   if (
-    Object.keys(settings).length !== Object.keys(defaultAppearance).length ||
-    Object.keys(settings).some((key) => !Object.hasOwn(defaultAppearance, key)) ||
+    Object.keys(defaultAppearance).some((key) => !Object.hasOwn(settings, key)) ||
+    Object.keys(settings).some(
+      (key) => key !== 'homeColumns' && !Object.hasOwn(defaultAppearance, key),
+    ) ||
+    (Object.hasOwn(settings, 'homeColumns') &&
+      !homeColumnOptions.some((columns) => columns === settings.homeColumns)) ||
     (Object.hasOwn(settings, 'leftButtonDrag') &&
       !leftButtonDragOptions.some((option) => option.value === settings.leftButtonDrag)) ||
     (Object.hasOwn(settings, 'gridSpacing') &&

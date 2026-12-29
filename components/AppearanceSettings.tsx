@@ -13,6 +13,8 @@ import {
 import {
   appearanceKey,
   defaultAppearance,
+  defaultHomeColumns,
+  homeColumnOptions,
   defaultLayoutPreferences,
   layoutPreferencesKey,
   parseAppearance,
@@ -308,12 +310,14 @@ function AppearanceSelect(props: ComponentProps<typeof Select>) {
 
 export function ToggleSetting({
   label,
+  description,
   checked,
   disabled,
   onChange,
   className = 'appearance-row',
 }: {
   label: string;
+  description?: string;
   checked: boolean;
   disabled: boolean;
   onChange: (value: boolean) => void;
@@ -327,6 +331,7 @@ export function ToggleSetting({
         role="switch"
         className="appearance-toggle"
         aria-label={label}
+        aria-description={description}
         aria-checked={checked}
         disabled={disabled}
         onKeyDown={(event) => {
@@ -496,7 +501,6 @@ export default function AppearanceSettings({
                 text={draft?.text}
                 disabled={!ready}
                 composing={composingColor}
-                resetLabel="Use theme color"
                 resetDisabled={override === null}
                 onReset={() => change({ value: null })}
                 onEdit={(text) => change({ ...draft, text })}
@@ -533,6 +537,29 @@ export default function AppearanceSettings({
         <summary>
           Advanced <ChevronDown size={14} aria-hidden="true" />
         </summary>
+        <h4 className="settings-group-heading">Home</h4>
+        <div className="appearance-card appearance-group">
+          <ToggleSetting
+            label="Full-width content"
+            checked={appearance.fullWidth}
+            disabled={!ready}
+            onChange={(fullWidth) => update({ ...appearance, fullWidth })}
+          />
+          <div className="appearance-row">
+            <span>Home cards per row</span>
+            <AppearanceSelect
+              label="Home cards per row"
+              disabled={!ready}
+              value={String(appearance.homeColumns ?? defaultHomeColumns)}
+              options={homeColumnOptions.map((count) => ({
+                value: String(count),
+                label: String(count),
+              }))}
+              onChange={(value) => update({ ...appearance, homeColumns: Number(value) })}
+            />
+          </div>
+        </div>
+        <h4 className="settings-group-heading">Typography</h4>
         <div className="appearance-card appearance-group">
           <NumberSetting
             label="Interface text size"
@@ -555,8 +582,6 @@ export default function AppearanceSettings({
             disabled={!ready}
             onChange={(codeSize) => update({ ...appearance, codeSize })}
           />
-        </div>
-        <div className="appearance-card appearance-group">
           {profileSelect('Interface font style', 'uiStyle', fontStyleOptions)}
           {profileSelect('Content font', 'contentFont', [
             { value: 'inherit', label: 'Inherit' },
@@ -565,6 +590,9 @@ export default function AppearanceSettings({
           {profileSelect('Content font style', 'contentStyle', fontStyleOptions)}
           {profileSelect('Code font', 'codeFont', codeFontOptions)}
           {profileSelect('Code font style', 'codeStyle', fontStyleOptions)}
+        </div>
+        <h4 className="settings-group-heading">Interface</h4>
+        <div className="appearance-card appearance-group">
           <ToggleSetting
             label="Translucent sidebar"
             checked={appearance.translucentSidebar}
@@ -606,18 +634,13 @@ export default function AppearanceSettings({
             </div>
           </div>
         </div>
+        <h4 className="settings-group-heading">Editing</h4>
         <div className="appearance-card appearance-group">
           <ToggleSetting
             label="Smart punctuation"
             checked={appearance.smartPunctuation}
             disabled={!ready}
             onChange={(smartPunctuation) => update({ ...appearance, smartPunctuation })}
-          />
-          <ToggleSetting
-            label="Full-width content"
-            checked={appearance.fullWidth}
-            disabled={!ready}
-            onChange={(fullWidth) => update({ ...appearance, fullWidth })}
           />
           <div className="appearance-row">
             <span>Source indentation</span>

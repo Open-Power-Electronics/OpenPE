@@ -167,10 +167,12 @@ async function mount(recover, chrome = 'overlay') {
               resolve(accept ? { name: 'power-stage.kicad_pro', source, openId: 7 } : null);
             };
           }),
-        openDefaultExample: async (key) => {
+        openDefaultExample: async (key, onProgress) => {
           if (key !== 'example:emc-flyback-demo') throw new Error('Unexpected example.');
           await new Promise((resolve, reject) => {
+            window.reportExampleRead = onProgress;
             window.finishExampleOpen = (failure) => {
+              delete window.reportExampleRead;
               delete window.finishExampleOpen;
               if (failure) reject(new Error(failure));
               else resolve();
@@ -312,11 +314,13 @@ async function expectWorkspaceLoading(loading, stage, detail, chrome = 'overlay'
 try {
   const recovered = await mount('saved');
   const restoreStage = 'Restoring saved project 1 of 1';
+  // The host has not issued a file ID yet. The initial title uses the saved filename.
   await expectWorkspaceLoading(
     recovered.getByRole('status', { name: restoreStage, exact: true }),
     restoreStage,
-    projectName,
+    'project',
   );
+  assert.equal(await recovered.getByRole('progressbar').count(), 0);
   await recovered.screenshot({ path: `${uiOutput}/workspace-loading-recovery.png` });
   const railAction = (page, name) =>
     page.locator('.home-sidebar').getByRole('button', { name, exact: true });
@@ -328,12 +332,13 @@ try {
   assert.equal(await duringRestore.isVisible(), true, 'Restoring the editor cannot close Settings.');
   await duringRestore.getByRole('button', { name: 'Done', exact: true }).click();
   await recovered.getByTestId('schematic-canvas').waitFor();
-  const fallback = await recovered.evaluate(() => window.admissionMetrics);
-  assert.equal(fallback.imports, 0);
-  assert.equal(fallback.stages, 0);
-  assert.equal(fallback.reads, 2);
-  assert.equal(fallback.hits, 0);
-  assert.equal(fallback.fallbacks, 2);
+  const restored = await recovered.evaluate(() => window.admissionMetrics);
+  assert.equal(restored.imports, 0);
+  assert.equal(restored.stages, 0);
+  assert.equal(restored.reads, 2);
+  assert.equal(restored.hits, 2);
+  assert.equal(restored.fallbacks, 0);
+  assert.equal(await recovered.locator('.header-project-title').innerText(), projectName);
   assert.equal(await recovered.locator('.project-navigation .dirty-dot').count(), 0);
   await recovered.setViewportSize({ width: 1120, height: 760 });
   await recovered.screenshot({
@@ -392,6 +397,9 @@ try {
 
   const reopened = await mount('example', 'inset');
   const reopenStage = 'Reopening project 1 of 1';
+  await reopened.waitForFunction(() => typeof window.reportExampleRead === 'function');
+  await reopened.evaluate(() => window.reportExampleRead({ completed: 8, total: 32 }));
+  await reopened.locator('[role="progressbar"][aria-valuenow="8"][aria-valuemax="32"]').waitFor();
   await expectWorkspaceLoading(
     reopened.getByRole('status', { name: reopenStage, exact: true }),
     reopenStage,
@@ -420,7 +428,12 @@ try {
     await page.waitForFunction(() => typeof window.finishExampleOpen === 'function');
     const folder = page.locator(`[data-project-id="${secondId}"] .project-folder > button`);
     await folder.waitFor();
-    assert.ok(await page.getByRole('status', { name: 'Reopening project 1 of 2' }).isVisible());
+    const recovery = page.getByRole('status', { name: 'Reopening project 1 of 2' });
+    assert.ok(await recovery.isVisible());
+    const meter = recovery.getByRole('progressbar');
+    assert.equal(await meter.getAttribute('aria-valuenow'), '1');
+    assert.equal(await meter.getAttribute('aria-valuemax'), '2');
+    assert.doesNotMatch(await recovery.innerText(), /%/);
     assert.equal(await page.locator('.project-folder').count(), 1);
     await folder.click();
     await page.getByTestId('schematic-canvas').waitFor();
@@ -538,7 +551,7 @@ try {
   await expectWorkspaceLoading(
     browserPage.getByRole('status', { name: restoreStage, exact: true }),
     restoreStage,
-    projectName,
+    'project',
     null,
   );
   await browserPage.evaluate(() => window.finishRecoveredOpen());
@@ -567,7 +580,7 @@ try {
       entries: [{ id: 'recent:fixture', title: 'project.kicad_pro', description: '/fixture/project.kicad_pro' }],
       warnings: [],
     });
-    window.openpe.previewRecent = async () => null;
+    window.openpe.previewRecent = async () => { throw new Error('Preview unavailable.'); };
     window.openpe.openRecent = async () => window.recentOpened
       ? { fileId: 'native-recent' }
       : { source, name: 'project.kicad_pro', openId: 3 };
@@ -664,10 +677,18 @@ try {
   };
   await beginRailOpen();
   await page.evaluate(
+    (name) => window.emitNativeOpenProgress({
+      stage: 'reading', name, progress: { completed: 3, total: 5 },
+    }),
+    nativeFilename,
+  );
+  await loading.locator('[role="progressbar"][aria-valuenow="3"][aria-valuemax="5"]').waitFor();
+  await page.evaluate(
     (name) => window.emitNativeOpenProgress({ stage: 'validating', name }),
     nativeFilename,
   );
   await expectOpeningBackdrop('Validating project files', 'power-stage');
+  assert.equal(await loading.getByRole('progressbar').count(), 0);
   const narrowWidth = 360;
   await page.setViewportSize({ width: narrowWidth, height: 920 });
   const longProjectName = 'long-project-name-'.repeat(10);
@@ -738,7 +759,7 @@ try {
   await page.getByText(failure, { exact: true }).waitFor();
   assert.equal(await canvas.isVisible(), false);
 
-  const expectLogo = async (container, foreground, accent) => {
+  const expectLogo = async (container, foreground) => {
     const colors = await page.locator(container + ' .openpe-logo').evaluate((mark) => {
       const body = mark.querySelector('.openpe-logo-body');
       return [
@@ -747,9 +768,9 @@ try {
         getComputedStyle(mark.querySelector('.openpe-logo-signal')).backgroundColor,
       ];
     });
-    assert.deepEqual(colors, [foreground, accent, accent], container);
+    assert.deepEqual(colors, [foreground, 'rgb(71, 147, 60)', 'rgb(119, 206, 81)'], container);
   };
-  await expectLogo('.app-header', 'rgb(32, 32, 32)', 'rgb(71, 147, 60)');
+  await expectLogo('.app-header', 'rgb(32, 32, 32)');
   const checkRail = async (rail, adjacent) => {
     const bounds = await page.locator(rail).boundingBox();
     assert.equal(bounds.width, 44);
@@ -770,15 +791,17 @@ try {
   await page.getByRole('option', { name: 'Graphite', exact: true }).click();
   await settings.getByRole('textbox', { name: 'Accent color', exact: true }).fill('#b492ff');
   const ink = 'rgb(41, 41, 41)';
-  await expectLogo('.home-brand', ink, 'rgb(71, 147, 60)');
+  await expectLogo('.home-brand', ink);
   await settings.getByRole('button', { name: 'Done', exact: true }).click();
   await settings.waitFor({ state: 'hidden' });
-  const accent = 'rgb(180, 146, 255)';
-  await expectLogo('.app-header', ink, accent);
-  await expectLogo('.home-brand', ink, accent);
+  assert.equal(await page.evaluate(() =>
+    getComputedStyle(document.documentElement).getPropertyValue('--profile-accent').trim(),
+  ), '#b492ff');
+  await expectLogo('.app-header', ink);
+  await expectLogo('.home-brand', ink);
   homeBackdrop = await readBackdrop(homeTexture);
   await beginExampleOpen();
-  await expectLogo('.loading-screen', ink, accent);
+  await expectLogo('.loading-screen', ink);
   await page.screenshot({ path: `${uiOutput}/workspace-loading-themed.png` });
   // Retry before the host returns. The new open owns the shared read.
   await page.evaluate(() => { window.pendingRead = window.finishExampleOpen; });
@@ -786,6 +809,10 @@ try {
   await expectCompactHome();
   await beginExampleOpen();
   assert.ok(await page.evaluate(() => window.pendingRead === window.finishExampleOpen));
+  await page.evaluate(() => window.reportExampleRead({ completed: 4, total: 17 }));
+  await loading.locator('[role="progressbar"][aria-valuenow="4"][aria-valuemax="17"]').waitFor();
+  await page.evaluate(() => window.reportExampleRead());
+  await expectOpeningBackdrop('Opening project', 'EMC Flyback');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await settings.waitFor();
   await page.evaluate(() => window.finishExampleOpen());
@@ -802,7 +829,7 @@ try {
   await page.locator('.desktop-titlebar').waitFor();
   assert.ok(await page.locator('.desktop-titlebar [aria-label="Edit"]').isEnabled());
   assert.equal(await page.locator('.app-header .header-project-title').innerText(), projectName);
-  await expectLogo('.app-header', ink, accent);
+  await expectLogo('.app-header', ink);
   await page.screenshot({
     path: `${uiOutput}/workspace-header-themed.png`,
     clip: { x: 0, y: 0, width: 1480, height: 240 },
@@ -980,9 +1007,9 @@ try {
   assert.deepEqual(await readNativeFiles(page), opened);
   await page.close();
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({ admitted, fallback }));
+  console.log(JSON.stringify({ admitted, restored }));
   console.log(
-    'Project admission passed: desktop caption and browser loading, editor switching, cancellation from Home and Source, failure and retry, exact Source handoff through Strict Mode, native bytes/undo and independent recovery fallback.',
+    'Project admission passed: desktop caption and browser loading, editor switching, cancellation from Home and Source, failure and retry, exact Source handoff through Strict Mode, native bytes/undo and independent recovery.',
   );
 } finally {
   await browser.close();

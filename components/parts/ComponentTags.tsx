@@ -263,14 +263,16 @@ export default function ComponentTags({
             className="icon-button"
             title="Apply tag"
             aria-label="Apply tag"
+            aria-description={
+              draft.original && draft.original.count > 1
+                ? 'Changes apply to all components with this tag.'
+                : undefined
+            }
             disabled={disabled || !!stale}
             onClick={apply}
           >
             <Check size={17} aria-hidden />
           </button>
-          {draft.original && draft.original.count > 1 && (
-            <small>Changes apply to all components with this tag.</small>
-          )}
         </div>
       )}
       {(stale || error) && (

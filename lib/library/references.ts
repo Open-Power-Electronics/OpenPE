@@ -1,4 +1,5 @@
 import { api } from '../bridge';
+import { previewAccept, readPreviewResponse, type PreviewProgress } from './preview-response';
 import {
   isLibraryDatasheetSource,
   isLibraryPriceSource,
@@ -107,15 +108,17 @@ export async function readLibraryPrice(
 export async function readLibraryDatasheet(
   input: CatalogPdf & { page: number; operation?: 'thumbnail' },
   signal: AbortSignal,
+  onProgress?: PreviewProgress,
 ): Promise<DatasheetPage | null> {
   if (!isLibraryDatasheetSource(input.id, input.kind, input.source))
     throw new Error('Unsupported datasheet source for this catalog.');
   const response = await api('library-datasheet', {
     method: 'POST',
     body: JSON.stringify(input),
+    headers: onProgress ? { Accept: previewAccept } : undefined,
     signal,
   });
-  const value: unknown = await response.json();
+  const value: unknown = await readPreviewResponse(response, signal, onProgress);
   signal.throwIfAborted();
   if (value !== null && !isDatasheetPage(value, input.page))
     throw new Error('Invalid datasheet preview.');

@@ -22,9 +22,9 @@ struct Frame {
   floorPaint: vec4f,
   lights: array<Panel,3>,
 }
-struct Node { low:vec3f, skip:u32, high:vec3f, count:u32 }
+struct Node { low:vec3f, linkA:u32, high:vec3f, linkB:u32 }
 struct Triangle { base:vec3f, a:u32, u:vec3f, b:u32, v:vec3f, c:u32 }
-struct Vertex { normal:vec3f, material:u32, tint:vec4f, uv:vec2f, pad:vec2f }
+struct Vertex { normal:vec3f, material:u32, tint:vec4f, uv:vec2f, blockerSide:f32, acrylic:f32 }
 struct Material {
   base:vec4f,
   finish:vec4f,
@@ -39,6 +39,7 @@ struct Ray { origin:vec3f, direction:vec3f }
 struct Hit { distance:f32, index:u32, uv:vec2f }
 const PI=3.14159265359;
 const miss=0xffffffffu;
+const blocked=0xfffffffeu;
 const distant=1e20;
 
 @group(0) @binding(0) var<uniform> frame:Frame;
@@ -67,16 +68,33 @@ fn random(seed:u32)->f32 {
 fn pair(seed:u32, sampleId:u32)->vec2f{
   return fract(vec2f(random(seed),random(seed+1u))+f32(sampleId)*vec2f(0.754877666,0.569840296));
 }
+// A digitally shifted 2D Sobol net. The six-bit Pascal transform gives
+// the second coordinate for a 64-sample block. Every power-of-two prefix
+// covers both axes evenly, including the first eight samples of thin ink.
+fn cameraJitter(seed:u32,sequence:u32)->vec2f{
+  let x=sequence&63u;
+  var y=x^((x>>1u)&0x15u);
+  y^=(y>>2u)&0x33u;
+  y^=y>>4u;
+  // Odd multiplication permutes every low-bit prefix before reversal,
+  // breaking up diagonal alignments without losing the strata.
+  let bits=reverseBits(vec2u(x*5u,y))^vec2u(hash(seed+31u),hash(seed+32u));
+  return vec2f(bits>>vec2u(8u))*(1.0/16777216.0);
+}
 fn unit(v:vec3f)->vec3f { return v*inverseSqrt(max(1e-28,dot(v,v))); }
 fn epsilon(p:vec3f)->f32 {
   return 0.00004+max(max(abs(p.x),abs(p.y)),abs(p.z))*0.00000032;
 }
 
-fn intersect(ray:Ray,maximum:f32)->Hit{
+fn intersect(ray:Ray,maximum:f32,shadow:bool)->Hit{
   let d=ray.direction;
   let inv=vec3f(1.0)/select(d,vec3f(1e-20),abs(d)<vec3f(1e-20));
   var best=Hit(maximum,miss,vec2f(0.0));
   var nearest=distant;
+  var cutoff=maximum;
+  // The tree partitions low centres first. Approach the higher parts of
+  // the board first on downward rays. Keep shadows in forward order.
+  let backwards=!shadow && d.z<0.0;
   var i=0u;
   let total=arrayLength(&nodes);
   while (i<total) {
@@ -86,33 +104,54 @@ fn intersect(ray:Ray,maximum:f32)->Hit{
     let hi=max(a,b);
     let lo=min(a,b);
     let enter=max(0.0,max(lo.x,max(lo.y,lo.z)));
-    let leave=min(min(maximum,nearest),min(hi.x,min(hi.y,hi.z)));
+    let leave=min(cutoff,min(hi.x,min(hi.y,hi.z)));
     let within=leave>=enter;
-    i=select(i+1u,node.skip,!within && node.count==0u);
-    if(!within){continue;}
-    for(var j=node.skip;j<node.skip+node.count;j++){
+    // See threadStudioNodes. Each branch carries the forward escape, the
+    // right child and the reverse escape without enlarging the 32-byte node.
+    let branch=node.linkA>node.linkB;
+    let first=node.linkA>>11u;
+    let second=node.linkB>>11u;
+    let back=(node.linkA&0x7ffu)|((node.linkB&0x7ffu)<<11u);
+    let forward=select(i+1u,i+1u+2u*first,branch && !within);
+    let reverse=select(back,i+2u+2u*second,branch && within);
+    i=select(forward,reverse,backwards);
+    if(!within || branch){continue;}
+    let start=first|((second&0x30000u)<<4u);
+    let count=second&0xffffu;
+    for(var j=start;j<start+count;j++){
       let tri=triangles[j];
       let p=cross(d,tri.v);
       let det=dot(tri.u,p);
-      if(abs(det)<1e-14){continue;}
       let delta=ray.origin-tri.base;
-      let u=dot(delta,p)/det;
-      if(u< -1e-6 || u>1.000001){continue;}
       let q=cross(delta,tri.u);
-      let v=dot(d,q)/det;
-      if(v< -1e-6 || u+v>1.000001){continue;}
-      let t=dot(tri.v,q)/det;
-      if(t<=0.000001 || t>=maximum || t>=nearest){continue;}
+      // Share a guarded reciprocal and reject all three coordinates
+      // together so adjacent rays can traverse the leaf in lockstep.
+      let valid=abs(det)>=1e-14;
+      let reciprocal=1.0/select(1.0,det,valid);
+      let u=dot(delta,p)*reciprocal;
+      let v=dot(d,q)*reciprocal;
+      let t=dot(tri.v,q)*reciprocal;
+      if(!valid || u< -1e-6 || u>1.000001 || v< -1e-6 || u+v>1.000001 ||
+         t<=0.000001 || t>=maximum || t>nearest || (shadow && t==nearest)){continue;}
+      // Only a guaranteed opaque blocker can terminate a visibility ray.
+      // Cutouts and painted or transmitting layers still need ordered hits.
+      if(shadow && frontAllowed(vertices[tri.a].blockerSide,dot(faceNormal(tri),d)<0.0)){
+        return Hit(t,blocked,vec2f(0.0));
+      }
       // The next origin offset would step through a frame or screw sitting
       // flush against a PMMA exit. Give the backing precedence within that
       // offset, including in other BVH leaves. Never move the actual hit.
       var rank=t;
-      if(det<0.0 && materials[vertices[tri.a].material].flags.w==2.0){
+      if(det<0.0 && vertices[tri.a].acrylic!=0.0){
         rank+=epsilon(surfacePoint(tri,vec2f(u,v)));
       }
-      if(rank<nearest){
+      // Equal distances keep the original triangle order in either walk.
+      if(rank<nearest || (rank==nearest && j<best.index)){
         best=Hit(t,j,vec2f(u,v));
         nearest=rank;
+        // Slab and triangle distances round differently on grazing rays.
+        // Relax only the box cutoff. Never move a hit or extend the ray.
+        cutoff=min(maximum,rank*1.0001+0.0001);
       }
     }
   }
@@ -181,8 +220,9 @@ fn visibility(origin:vec3f,direction:vec3f,distance:f32)->vec3f{
   var travel=distance;
   var tint=vec3f(1.0);
   for(var layer=0u;layer<4u;layer++){
-    let hit=intersect(ray,travel);
+    let hit=intersect(ray,travel,true);
     if(hit.index==miss){return tint;}
+    if(hit.index==blocked){return vec3f(0.0);}
     let tri=triangles[hit.index];
     let id=vertices[tri.a].material;
     let outward=faceNormal(tri);
@@ -304,23 +344,24 @@ fn sampleDirection(n:vec3f,v:vec3f,alpha:f32,specular:bool,randoms:vec2f)->vec3f
   let halfVector=unit(t*(alpha*h.x)+b*(alpha*h.y)+n*max(0.0,h.z));
   return reflect(-v,halfVector);
 }
-// One shifted Hammersley set per emitter. Odd strides permute the 32 key
-// and 16 fill/rim locations so the first eight samples span the softboxes.
+// One shifted Hammersley set per emitter. The odd stride visits every slot
+// and spreads the first four key and two fill/rim points over both axes.
 fn panelPoint(panel:u32,seed:u32,sequence:u32)->vec2f{
   let key=panel==0u;
   let slot=select(sequence/4u,sequence/2u,key);
-  let index=select((slot*5u)&15u,(slot*13u)&31u,key);
+  let index=(slot*25u)&select(15u,31u,key);
   let step=select(1.0/16.0,1.0/32.0,key);
   let point=vec2f(f32(index)*step,f32(reverseBits(index))*(1.0/4294967296.0));
   let offset=seed+panel*2u+1u;
   return fract(point+vec2f(random(offset),random(offset+1u)))-vec2f(0.5);
 }
-fn direct(s:Surface,v:vec3f,point:vec3f,face:vec3f,seed:u32,sequence:u32,receiver:bool)->vec3f{
-  // Rotate key, fill, key, rim by pixel and bounce. Every completed block
-  // contains two key samples, one fill sample and one rim sample.
-  let order=(sequence+hash(seed))&3u;
+fn direct(s:Surface,v:vec3f,point:vec3f,face:vec3f,seed:u32,sequence:u32,stepId:u32,receiver:bool)->vec3f{
+  // Neighbouring shadow rays aim at the same panel, with independent
+  // positions. Rotate the order at each bounce and every four samples.
+  let order=(sequence+sequence/4u+stepId)&3u;
   let panelIndex=select(1u+order/2u,0u,(order&1u)==0u);
   let light=frame.lights[panelIndex];
+  if(all(light.emission.rgb==vec3f(0.0))){return vec3f(0.0);}
   let uv=panelPoint(panelIndex,seed,sequence);
   let delta=light.center.xyz+light.right.xyz*uv.x+light.up.xyz*uv.y-point;
   let length2=dot(delta,delta);
@@ -359,7 +400,7 @@ fn path(start:Ray,pixelSeed:u32,sequence:u32)->vec3f{
     if(bounces>=3u){break;}
     let seed=pixelSeed+stepId*41u;
     let limit=floorDistance(ray);
-    let h=intersect(ray,limit);
+    let h=intersect(ray,limit,false);
     if(bsdfPdf>0.0){radiance+=through*visibleEmission(ray,h.distance,bsdfPdf,spread);}
     spread=0.0;
     if(h.index==miss){
@@ -370,7 +411,7 @@ fn path(start:Ray,pixelSeed:u32,sequence:u32)->vec3f{
         var ground=frame.background.rgb;
         if(fade<1.0){
           var floorSurface:Surface;
-          let lit=direct(floorSurface,-ray.direction,point+up*epsilon(point),up,seed+21u,sequence,true);
+          let lit=direct(floorSurface,-ray.direction,point+up*epsilon(point),up,seed+21u,sequence,stepId,true);
           let ambient=frame.floorPaint.rgb*vec3f(0.18,0.195,0.215)*frame.background.w;
           ground=mix(lit+ambient,frame.background.rgb,fade);
         }
@@ -473,7 +514,7 @@ fn path(start:Ray,pixelSeed:u32,sequence:u32)->vec3f{
     s.topAlpha=max(0.025,finish.w*finish.w);
     s.specChance=clamp(0.17+metal*0.75+0.12*s.coat,0.1,0.95);
     let startPoint=point+face*eps;
-    radiance+=through*(materials[id].emission.rgb+direct(s,v,startPoint,face,seed+21u,sequence,false));
+    radiance+=through*(materials[id].emission.rgb+direct(s,v,startPoint,face,seed+21u,sequence,stepId,false));
     bounces++;
     if(bounces>=3u){break;}
     let choice=fract(random(seed+8u)+f32(sequence)*0.31662479036);
@@ -496,19 +537,20 @@ fn cameraRay(xy:vec2u,jitter:vec2f)->Ray{
   let ndc=(vec2f(xy)+jitter)*2.0/vec2f(frame.size.xy)-vec2f(1.0);
   let cameraPoint=frame.inverseProjection*vec4f(ndc,-1.0,1.0);
   let origin=(frame.world*vec4f(cameraPoint.xyz/cameraPoint.w,1.0)).xyz;
-  let direction=select(unit(origin-frame.world[3].xyz),-unit(frame.world[2].xyz),frame.batch.z==1u);
+  // Rotate a camera-space direction directly. Subtracting the world-space
+  // eye from a nearby origin loses angular precision on distant close-ups.
+  let perspective=(frame.world*vec4f(cameraPoint.xyz,0.0)).xyz;
+  let direction=unit(select(perspective,-frame.world[2].xyz,frame.batch.z==1u));
   return Ray(origin,direction);
 }
 
 // Compute centre-ray guides once per camera. Use the same geometry, material
-// UVs and paired acrylic interfaces as the integrator. The view depth is
-// recovered from the inverse projection for both supported projections.
+// UVs and paired acrylic interfaces as the integrator. Keep linear view
+// depth so close surfaces far from a perspective eye remain distinct.
 fn guidePoint(index:u32,p:vec3f,n:vec3f,paintValue:vec4f) {
   let rotation=transpose(mat3x3f(frame.world[0].xyz,frame.world[1].xyz,frame.world[2].xyz));
-  let z=dot(p-frame.world[3].xyz,frame.world[2].xyz);
-  let m=frame.inverseProjection;
-  let ndc=(m[3].z-m[3].w*z)/(m[2].w*z-m[2].z);
-  mean[index]=vec4f(rotation*n,clamp(0.5*ndc+0.5,0.0,1.0));
+  let depth=dot(frame.world[3].xyz-p,frame.world[2].xyz);
+  mean[index]=vec4f(unit(rotation*n),depth);
   pixels[index]=vec2u(pack2x16float(paintValue.rg),pack2x16float(paintValue.ba));
 }
 @compute @workgroup_size(8,8)
@@ -520,7 +562,7 @@ fn guideFrame(@builtin(global_invocation_id) gid:vec3u){
   var medium=miss;
   for(var layer=0u;layer<6u;layer++){
     let limit=floorDistance(ray);
-    let h=intersect(ray,limit);
+    let h=intersect(ray,limit,false);
     if(h.index==miss){
       if(limit<distant){
         let point=ray.origin+limit*ray.direction;
@@ -573,19 +615,9 @@ fn integrate(@builtin(global_invocation_id) gid:vec3u){
     let sequence=frame.size.z+s;
     // Shift the 64-sample light and optical strata independently for each further block.
     let seed=hash(index+(sequence>>6u)*0x9e3779b9u);
-    let jitter=pair(seed+31u,sequence);
+    let jitter=cameraJitter(seed,sequence);
     sum+=path(cameraRay(xy,jitter),seed,sequence);
   }
   mean[index]=vec4f(sum/f32(frame.size.z+frame.batch.x),1.0);
-}
-
-// Snapshot only complete presentation intervals for GPU reconstruction.
-// The accumulated linear buffer stays in full precision on the device.
-@compute @workgroup_size(8,8)
-fn resolveFrame(@builtin(global_invocation_id) gid:vec3u){
-  if(any(gid.xy>=frame.size.xy)){return;}
-  let i=gid.y*frame.size.x+gid.x;
-  let color=mean[i];
-  pixels[i]=vec2u(pack2x16float(color.rg),pack2x16float(color.ba));
 }
 `;

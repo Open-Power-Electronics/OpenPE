@@ -290,7 +290,7 @@ createRoot(document.getElementById('root')).render(<Harness/>);`,
               `
               window.renderPhaseTimings ??= {compilations:[],sceneUploads:[],cameraTypes:[]};
               const owner = new AbortController();
-              window.inspectPathTracer=()=>({samples:complete,compiling:!pipelines||!prepared,
+              window.inspectPathTracer=()=>({samples:complete,pendingFilter,advancing,compiling:!pipelines||!prepared,
                 quality:{samples:target,workingSize:[width,height]},
                 maskMaterials:(window.traceMaterials??[]).filter(material=>material.name==='OpenPE Render mask')
                   .map(material=>({normal:!!material.normalMap,clearcoatNormal:!!material.clearcoatNormalMap,transmission:material.transmission}))});
@@ -304,10 +304,10 @@ createRoot(document.getElementById('root')).render(<Harness/>);`,
               const shader = device.createShaderModule({`,
             ],
             [
-              'return { device, trace, resolve, guide, filter };',
+              'return { device, trace, guide, filter };',
               `
               window.renderPhaseTimings.compilations.push({elapsedMs:performance.now()-compileStarted,shaderLength:studioComputeShader.length});
-              return { device, trace, resolve, guide, filter };`,
+              return { device, trace, guide, filter };`,
             ],
             [
               'return ready;',
@@ -321,11 +321,11 @@ createRoot(document.getElementById('root')).render(<Harness/>);`,
               'const uploadStarted=performance.now(); const packed = job.take();',
             ],
             [
-              'return { entries, packet };',
+              'return { entries, packet, lights: job.lights };',
               `
               window.renderPhaseTimings.sceneUploads.push(performance.now()-uploadStarted);
               window.traceMaterials=job.materials;
-              return { entries, packet };`,
+              return { entries, packet, lights: job.lights };`,
             ],
             [
               'device.queue.writeBuffer(out.uniforms, 0, model.packet);',
@@ -336,6 +336,16 @@ createRoot(document.getElementById('root')).render(<Harness/>);`,
             // Test-only snapshots of two actual integrals. Production never
             // requests readback permission for these buffers.
             ['const publish = end && (', 'const publish = end && (next===1 || '],
+            [
+              'const done = device.queue.onSubmittedWorkDone();',
+              `
+              const done = device.queue.onSubmittedWorkDone().then(async () => {
+                if (!filtering && publish && next===target && window.holdFinalTrace) {
+                  window.holdFinalTrace=false;
+                  await new Promise(resolve=>window.releaseFinalTrace=resolve);
+                }
+              });`,
+            ],
             [
               'dispatch(encoder, trace, out.main, ...studioTraceGrid(width, height, row, rows));',
               `
@@ -353,12 +363,12 @@ createRoot(document.getElementById('root')).render(<Harness/>);`,
               dispatch(encoder, trace, out.main, ...grid);`,
             ],
             [
-              'if (publish) displayed = next;',
+              'displayed = complete = next;',
               `
-              if(publish&&(next===1||next===target)&&!window.renderAccumulationStats?.some(item=>item.samples===next)){
-                window.readIntegral=window.modelGPUProbe.read('Assembly resolve').then(data=>window.recordAccumulation(next,new Float16Array(data),width,20,height-100));
+              if((next===1||next===target)&&!window.renderAccumulationStats?.some(item=>item.samples===next)){
+                window.readIntegral=window.modelGPUProbe.read('Assembly HDR').then(data=>window.recordAccumulation(next,new Float32Array(data),width,20,height-100));
               }
-              if(publish)displayed=next;
+              displayed = complete = next;
               if(next===target)window.renderSamplingCompleted??=performance.now();`,
             ],
             [
@@ -388,7 +398,7 @@ createRoot(document.getElementById('root')).render(<Harness/>);`,
         plugin.onLoad({ filter: /[\\/]model-studio-renderer\.ts$/ }, async ({ path: filename }) => {
           let source = await readFile(filename, 'utf8');
           if (lifecycleOnly)
-            source = source.replace('const target = settings.samples;', 'const target = 1;');
+            source = source.replace('let target = settings.samples;', 'let target = 1;');
           for (const [marker, replacement] of [
             [
               'if (tracer.samples < target) tracer.renderSample();',
@@ -815,9 +825,18 @@ try {
     }),
   );
   await button.click();
-  await page.waitForFunction(() => typeof window.releaseRenderShader === 'function', undefined, {
-    timeout: 130000,
-  });
+  await page.waitForFunction(
+    () =>
+      typeof window.releaseRenderShader === 'function' &&
+      window.renderPhaseTimings.sceneUploads.length > 0,
+    undefined,
+    { timeout: 130000 },
+  );
+  assert.equal(
+    await page.evaluate(() => window.modelGPUProbe.stats.submits['Assembly surface guides'] ?? 0),
+    0,
+    'Scene uploads can finish before program publication. Guide rays still wait for the programs.',
+  );
   // Hold only publication of the real linked program. The GPU shader is real;
   // idle accumulation ticks must retain its already-painted raster preview.
   const preparingRasterFrames = await page.evaluate(() => window.renderRasterFrames);
@@ -907,6 +926,7 @@ try {
   const samplingElapsedMs = await page.evaluate(
     () => window.renderSamplingCompleted - window.renderSamplingStarted,
   );
+  assert.ok(Number.isFinite(samplingElapsedMs) && samplingElapsedMs > 0);
   const preparationElapsedMs = await page.evaluate(
     () => window.renderSamplingStarted - window.renderEnabledAt,
   );
@@ -916,6 +936,14 @@ try {
     return window.renderAccumulationStats;
   });
   const samplingWork = await page.evaluate(() => ({
+    // In this small fixture only working images occupy full-size storage.
+    imageBytes: [...window.modelGPUProbe.buffers.keys()]
+      .filter(
+        (b) =>
+          (b.usage & GPUBufferUsage.STORAGE) !== 0 &&
+          b.size >= window.modelGPUProbe.stats.resolvePixels * 8,
+      )
+      .reduce((n, b) => n + b.size, 0),
     tiles: window.renderTraceTiles,
     pixels: window.tracePixels,
     frames: window.renderSamplingFrames,
@@ -939,6 +967,11 @@ try {
   const target = { samples: expectedRenderSamples, workingSize };
   assert.deepEqual(quality, target);
   assert.equal(deviceStats.resolvePixels, workingSize[0] * workingSize[1]);
+  assert.equal(
+    samplingWork.imageBytes,
+    deviceStats.resolvePixels * 56,
+    'Only the mean, two guides and two reconstruction buffers occupy working images.',
+  );
   assert.ok(
     await page.evaluate(
       ({ samples, workingSize }) =>
@@ -1369,17 +1402,37 @@ try {
         return [...position.toArray(), ...quaternion.toArray(), ...up.toArray(), zoom];
       });
     const pose = await cameraPose();
+    const work = () =>
+      page.evaluate(() => ({
+        pixels: window.tracePixels,
+        guides: window.modelGPUProbe.stats.submits['Assembly surface guides'],
+        shadows: window.modelGPUProbe.stats.submits['Assembly shadow'],
+        uploads: window.renderPhaseTimings.sceneUploads.length,
+      }));
+    const save = (next) => page.evaluate((settings) => window.saveRenderSettings(settings), next);
+    const waitForSamples = (samples) =>
+      page.waitForFunction(
+        (target) => {
+          const view = document.querySelector('.pcb-model-canvas')?.dataset;
+          return view?.renderTarget === target && view.renderSamples === target;
+        },
+        String(samples),
+        { timeout: 90000 },
+      );
+    const lighting = {
+      ...defaultRenderSettings,
+      samples: 8,
+      scale: 0.75,
+      background: '#334455',
+      floor: '#887766',
+      key: 150,
+      rotation: 90,
+    };
+    const beforeSettings = await work();
+    let firstPass;
     for (const [index, samples] of [8, 128].entries()) {
-      const expected = {
-        ...defaultRenderSettings,
-        samples,
-        scale: 0.75,
-        background: '#334455',
-        floor: '#887766',
-        key: 150,
-        rotation: 90,
-      };
-      if (!index) await page.evaluate((settings) => window.saveRenderSettings(settings), expected);
+      const expected = { ...lighting, samples };
+      if (!index) await save(expected);
       else {
         await dragRender('Samples per pixel', 4, String(samples));
         assert.deepEqual(
@@ -1390,21 +1443,31 @@ try {
           'Quick settings preserve studio colors and lighting.',
         );
       }
-      await page.waitForFunction(
-        (target) => {
-          const view = document.querySelector('.pcb-model-canvas')?.dataset;
-          return view?.renderTarget === target && view.renderSamples === target;
-        },
-        String(samples),
-        { timeout: 90000 },
-      );
+      await waitForSamples(samples);
       assert.equal(
         await page.evaluate(() => window.renderBackendStarts),
-        backendStarts + 3 + index,
+        backendStarts + 2,
+        'Quality and lighting changes keep the current studio.',
       );
       assert.deepEqual(await cameraPose(), pose, 'Render settings preserve the live camera.');
       const refreshed = await page.evaluate(() => window.inspectPathTracer().quality);
       assert.equal(refreshed.samples, samples);
+      if (!index) {
+        firstPass = await work();
+        assert.equal(
+          firstPass.uploads,
+          beforeSettings.uploads,
+          'Lighting keeps the uploaded scene.',
+        );
+        assert.equal(firstPass.shadows, beforeSettings.shadows + 1);
+      } else {
+        const [w, h] = refreshed.workingSize;
+        assert.deepEqual(
+          await work(),
+          { ...firstPass, pixels: firstPass.pixels + w * h * (samples - 8) },
+          'Continue from the eighth sample without rebuilding the scene or guides.',
+        );
+      }
       const programs = await page.evaluate(() => ({
         linked: window.renderPhaseTimings.compilations.length,
         devices: window.modelGPUProbe.stats.devices,
@@ -1414,6 +1477,95 @@ try {
       assert.ok(refreshed.workingSize[0] < quality.workingSize[0]);
       assert.ok(refreshed.workingSize[1] < quality.workingSize[1]);
     }
+    // Hide after the last trace submission but before its completion callback.
+    // Resuming can filter this integral without submitting any more rays.
+    await page.evaluate(() => (window.holdFinalTrace = true));
+    await save({ ...lighting, scale: 2.5 });
+    await page.waitForFunction(() => typeof window.releaseFinalTrace === 'function');
+    await page.evaluate(() => window.setRenderActive(false));
+    await page.waitForFunction(() => !window.inspectPathTracer().advancing);
+    const paused = await work();
+    const passes = await page.evaluate(() => window.renderDenoisePasses);
+    await page.evaluate(() => window.releaseFinalTrace());
+    await page.waitForFunction(() => window.inspectPathTracer().pendingFilter === 8);
+    assert.ok((await page.evaluate(() => window.inspectPathTracer().samples)) < 8);
+    assert.equal(await page.evaluate(() => window.renderDenoisePasses), passes);
+    await page.evaluate(() => window.setRenderActive(true));
+    await waitForSamples(8);
+    const capped = await work();
+    assert.deepEqual(capped, paused, 'Resuming a pending reconstruction preserves the integral.');
+    assert.equal(await page.evaluate(() => window.renderDenoisePasses), passes + 4);
+    const grid = await page.evaluate(() => window.inspectPathTracer().quality.workingSize);
+    await save({ ...lighting, scale: 3, samples: 16 });
+    await waitForSamples(16);
+    assert.deepEqual(
+      await page.evaluate(() => window.inspectPathTracer().quality.workingSize),
+      grid,
+    );
+    assert.deepEqual(
+      await work(),
+      { ...capped, pixels: capped.pixels + grid[0] * grid[1] * 8 },
+      'Scale limits with the same capped grid continue from the previous integral.',
+    );
+    const beforeResize = await work();
+    const resized = { ...lighting, scale: 1 };
+    await save(resized);
+    await waitForSamples(8);
+    const [w, h] = await page.evaluate(() => window.inspectPathTracer().quality.workingSize);
+    assert.deepEqual([w, h], [906, 747]);
+    assert.deepEqual(
+      await work(),
+      {
+        ...beforeResize,
+        pixels: beforeResize.pixels + w * h * 8,
+        guides: beforeResize.guides + 1,
+      },
+      'Changing resolution retraces every pixel and retains the scene upload.',
+    );
+    const beforeRotation = await work();
+    const rotated = { ...resized, rotation: 180 };
+    await save(rotated);
+    await page.waitForFunction(
+      (previous) =>
+        window.modelGPUProbe.stats.submits['Assembly shadow'] > previous &&
+        document.querySelector('.pcb-model-canvas')?.dataset.renderSamples === '8',
+      beforeRotation.shadows,
+    );
+    const beforeDark = await work();
+    assert.deepEqual(
+      beforeDark,
+      {
+        ...beforeRotation,
+        pixels: beforeRotation.pixels + w * h * 8,
+        shadows: beforeRotation.shadows + 1,
+      },
+      'Light rotation refreshes shadows and radiance without tracing new surface guides.',
+    );
+    await save({ ...rotated, samples: 1024 });
+    await page.waitForFunction(() => window.inspectPathTracer().quality.samples === 1024);
+    await beginImportExport();
+    await save({ ...rotated, key: 0, fill: 0, rim: 0, environment: 0, background: '#000000' });
+    assert.match(
+      (await page.evaluate(() => window.importRenderExport)).error ?? '',
+      /changed or was stopped/,
+      'Changing settings cancels a pending export even when the studio is retained.',
+    );
+    await page.waitForFunction(
+      () =>
+        window.inspectPathTracer().quality.samples === 8 &&
+        document.querySelector('.pcb-model-canvas')?.dataset.renderSamples === '8',
+    );
+    const dark = await work();
+    assert.equal(dark.uploads, beforeDark.uploads);
+    assert.equal(dark.shadows, beforeDark.shadows);
+    assert.equal(dark.guides, beforeDark.guides);
+    assert.ok(
+      await page.evaluate(async () => {
+        const image = new Float32Array(await window.modelGPUProbe.read('Assembly HDR'));
+        return image.every((channel, i) => i % 4 === 3 || channel === 0);
+      }),
+      'Switching off every light leaves no stale radiance in the non-emissive fixture.',
+    );
   }
   await button.click();
   await page.evaluate(() => window.setRenderMounted(false));

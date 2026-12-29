@@ -109,6 +109,22 @@ own part IDs. Both online sources use storefront availability before CAD reads.
 Filtered pages contain availability only. The chooser requests actual tiers
 on selection and downloads a PDF only when opened.
 
+As soon as the built desktop window loads, Electron schedules one background
+connection hint per host on the next event-loop turn. Each store has three fixed
+HTTPS hosts for metadata, drawings and assets. This can contact both stores
+even if the chooser stays closed. No query, cookies or HTTP asset requests
+are sent by the hints. Test mode and the development renderer skip startup
+hints. Closing the window cancels pending startup work.
+
+Validated storefront searches with drawing checks recheck the selected
+store even on cached pages. They also prepare a connection to its dedicated
+PDF host, `file.elecfans.com` or `jlc-prod-smt.oss-eu-central-1.aliyuncs.com`.
+The fixed origins receive no document paths or signed links. Electron skips
+hints while offline and within 30 seconds of a previous hint for the same
+store group or PDF host. The check uses elapsed time without
+probing socket health. Actual reads proceed independently with their
+usual validation and retry rules.
+
 Ordinary catalog queries do not read CAD for result rows. The symbol chooser
 requests status-checked pages via `library.search`. An ordinary checked page
 considers up to 16 candidates. JLCPCB checks up to 32 symbols when all active
@@ -121,29 +137,38 @@ JLCPCB component code with required drawing checks, the host returns the
 first candidate separately so later suggestions cannot delay that result.
 Package queries and JLCPCB price, stock and PDF filters can scan the rest
 of a native page to find those candidates.
-Online batches can cross a provider page boundary. Follow the returned cursor
-even after an empty page. The KiCad worker uses
-the resolved symbol's footprint assignment for checked rows and details.
+Online batches can cross a provider page boundary. JLCPCB can stream eligible
+rows from the first page while the next page loads. The combined cursor waits
+for both pages. Follow the returned cursor even after an empty page.
+
+The KiCad worker uses the resolved symbol's footprint assignment for checked rows and details.
 It checks each distinct linked footprint once per page, shares the small native
 facts with pin and pad filters and keeps the geometry in the worker until requested.
 An unresolved link or temporary read failure leaves the status unknown.
+
 NextPCB starts native checks as soon as the order numbers match.
 Overlapping pages share four active checks and up to four waiting checks,
 leaving room for previews, searches, categories and prices. Each page starts
 optional checks for ten seconds from its first check. Checks already in
 progress can finish until second 20. Cancelling the page releases its reads.
-Footprint, model, datasheet and terminal-count filters use windows of four
+Footprint, model, datasheet, pin count and pad count filters use windows of four
 candidates so required reads can start within the native concurrency limit.
 Each required symbol check retains its own operation deadline. A failed
 package transfer or temporary network failure during a required drawing
 check keeps the current cursor available for retry.
+
+For either online catalog a connection failure cancels the page's remaining
+optional drawing checks. Independently selected previews can keep using a
+shared transfer. Offline interfaces, unreachable routes, failed proxy
+connections and unresolved hosts do not trigger immediate retries.
+
 JLCPCB overlaps one row's STEP check with the next
 row's serialized EasyEDA CAD read. It checks each row's references in order
 through the first available STEP or confirms
 that each supported link is absent or unusable. Browsing and storefront-only
 filters keep JLCPCB rows and cursors during an EasyEDA CAD or STEP check pause,
-timeout or interrupted connection. Remaining checks on that page stop after
-a connection failure. Unverified drawings stay unknown.
+timeout, interrupted connection or [local limit on automatic checks](jlcpcb.md).
+Unverified drawings stay unknown.
 An individual STEP denial or exhausted transient HTTP retry leaves the
 affected status unknown. Filters requiring drawing evidence report these
 errors and retain the current cursor for retry. Other failed JLCPCB checks
@@ -175,7 +200,17 @@ Agents receive only the completed result.
 
 The shared read-only catalog transport retries a transient connection
 failure or HTTP 408, 500, 502, 503 or 504 once after 200–400 ms within the
-original deadline. EasyEDA CAD waits at least one second between attempts.
+original deadline. For HQ Online and JLCPCB storefront reads, NextPCB index
+lookups, explicit or required product reads and full catalog STEP and PDF
+downloads, the first attempt has ten seconds to return headers. A NextPCB
+product read started by an optional drawing check keeps its full deadline,
+including when a preview joins it. Only full downloads also check
+for an idle body. Six seconds without new STEP bytes or twelve seconds
+without new PDF bytes cancels that attempt. Either stall consumes the same
+single retry. Discard partial bytes and restart the file and its progress
+from zero. The retry stays within the original operation deadline. Drawing
+reads and STEP header probes have no separate stall timer.
+EasyEDA CAD waits at least one second between attempts.
 The transport skips automatic retries on an active Retry-After, cancellation,
 denial, rate limiting, redirects and invalid content. EasyEDA's separate
 denial policy appears below. Concurrent identical JLCPCB catalog requests

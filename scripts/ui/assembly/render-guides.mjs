@@ -13,8 +13,8 @@ const uiOutput = await createCheckOutput(import.meta.url);
 const bundle = await build({
   stdin: {
     contents: `
-import { checkAcrylicEdge, checkAcrylicGuides, checkPanelRadiance, checkSurfaceFilter } from './scripts/ui/support/render-optics.mjs';
-Object.assign(window, {checkAcrylicEdge, checkAcrylicGuides, checkPanelRadiance, checkSurfaceFilter});`,
+import { checkAcrylicEdge, checkAcrylicGuides, checkPanelRadiance, checkSubpixelCoverage, checkSurfaceFilter } from './scripts/ui/support/render-optics.mjs';
+Object.assign(window, {checkAcrylicEdge, checkAcrylicGuides, checkPanelRadiance, checkSubpixelCoverage, checkSurfaceFilter});`,
     resolveDir: process.cwd(),
     loader: 'ts',
   },
@@ -57,6 +57,7 @@ try {
     await window.checkAcrylicGuides(0.01),
   ]);
   report.lighting = await page.evaluate(() => window.checkPanelRadiance());
+  report.coverage = await page.evaluate(() => window.checkSubpixelCoverage());
   report.edge = await page.evaluate(() => window.checkAcrylicEdge(0));
   report.finishedEdge = await page.evaluate(() => window.checkAcrylicEdge(0.16));
   report.graphics = await verifyGraphicsContexts(page);
@@ -65,13 +66,32 @@ try {
     JSON.stringify(report, null, 2) + '\n',
   );
   assert.equal(report.acrylic.pixels, 257 * 127);
+  assert.ok(report.planeError < 0.001, 'Off-axis reconstruction follows the sloped surface.');
+  console.log('WebGPU subpixel coverage', JSON.stringify(report.coverage));
+  assert.deepEqual(
+    report.coverage.results.map((s) => s.samples),
+    [8, 16, 32, 64, 8],
+  );
+  for (const sample of report.coverage.results)
+    assert.ok(sample.maxError < 0.001, 'Thin strokes retain their one-eighth pixel coverage.');
+  assert.ok(report.coverage.floorError < 0.001 && report.coverage.strokeError < 0.001);
+  assert.equal(report.coverage.layers.length, 4);
+  for (const { error } of report.coverage.layers)
+    assert.ok(error < 0.001, 'Both BVH walks retain the first tied face and prefer a closer face.');
   console.log('WebGPU acrylic edges', JSON.stringify([report.edge, report.finishedEdge]));
   assert.ok(report.edge.minGreen > 0.8 && report.edge.maxGreen < 1.1, 'Polished edge');
   assert.ok(report.finishedEdge.minGreen > 0.5 && report.finishedEdge.maxGreen < 1.1, 'CAD edge');
   console.log('WebGPU softboxes', JSON.stringify(report.lighting));
   assert.deepEqual(
-    report.lighting.map((s) => s.samples),
-    [8, 64],
+    report.lighting.map((s) => [s.label, s.samples]),
+    [
+      ['direct', 8],
+      ['direct', 64],
+      ['opaque', 8],
+      ['culled', 8],
+      ['translucent', 8],
+      ['cutout', 8],
+    ],
   );
   for (const sample of report.lighting)
     assert.ok(Number.isFinite(sample.maximumError) && sample.maximumError < 0.001);
@@ -95,26 +115,18 @@ try {
   const close = (actual, expected, message) =>
     assert.ok(Math.abs(actual - expected) < 0.002, `${message}: ${actual} versus ${expected}`);
   close(report.solid.normalDepth[2], 1, 'Front normal points toward the camera');
-  close(report.solid.normalDepth[3], (4.5 - 0.1) / 9.9, 'Opaque cutout paint retains front depth');
+  close(report.solid.normalDepth[3], 4.5, 'Opaque cutout paint retains front depth');
   close(report.solid.albedo[0], linear(204), 'Mapped colour is linear, without tone mapping');
-  close(
-    report.hole.normalDepth[3],
-    (5 - 0.1) / 9.9,
-    'Alpha-test aperture reveals actual rear geometry',
-  );
+  close(report.hole.normalDepth[3], 5, 'Alpha-test aperture reveals actual rear geometry');
   close(report.hole.albedo[0], linear(64), 'Aperture reveals rear albedo, not a solid rectangle');
   close(report.optical.albedo[3], 0.6, 'Optical strength retains authored alpha/transmission');
-  close(
-    report.optical.normalDepth[3],
-    (4.5 - 0.1) / 9.9,
-    'Optical guide describes the nearest surface',
-  );
+  close(report.optical.normalDepth[3], 4.5, 'Optical guide describes the nearest surface');
   assert.deepEqual(
     report.optical.albedo,
     report.opticalNeighbour,
     'Ordinary transparent components retain their own first-surface guide.',
   );
-  close(report.rear.depth, (5 - 0.1) / 9.9, 'CAD acrylic uses the surface behind the cover');
+  close(report.rear.depth, 5, 'CAD acrylic uses the surface behind the cover');
   close(report.rear.mark, 1, 'The guide preserves rear lettering');
   close(report.rear.neighbour, linear(64), 'The guide distinguishes the rear board');
   assert.ok(
@@ -132,6 +144,12 @@ try {
   assert.ok(
     Math.abs(report.outputFlat.mean - report.inputFlat.mean) < 0.01,
     'Denoising retains mean linear radiance.',
+  );
+  assert.ok(
+    Math.abs(report.shadow.mean - 0.16) < 0.02 &&
+      Math.abs(report.besideShadow.mean - 0.25) < 0.01 &&
+      report.besideShadow.mean - report.shadow.mean > 0.065,
+    'An eight-pixel shadow without a guide boundary keeps most of its 0.09 contrast.',
   );
   assert.ok(
     report.outputReflection.variance < report.inputReflection.variance * 0.17 &&

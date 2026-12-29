@@ -47,7 +47,7 @@ export function SolidAppearance({
   onMaterial: (value: ModelCadObject['material']) => void;
   opacity: ReactNode;
   disabled: boolean;
-  color: Omit<ComponentProps<typeof ColorField>, 'label' | 'hexLabel' | 'disabled' | 'resetLabel'>;
+  color: Omit<ComponentProps<typeof ColorField>, 'label' | 'hexLabel' | 'disabled'>;
 }) {
   return (
     <section className="layout-property-section" aria-label="Solid appearance">
@@ -66,13 +66,7 @@ export function SolidAppearance({
       {opacity}
       <div className={styles.colorField} role="group" aria-label="Color">
         <span>Color</span>
-        <ColorField
-          label="Solid color"
-          hexLabel="Solid HEX color"
-          disabled={disabled}
-          resetLabel="Use material color"
-          {...color}
-        />
+        <ColorField label="Solid color" hexLabel="Solid HEX color" disabled={disabled} {...color} />
       </div>
     </section>
   );

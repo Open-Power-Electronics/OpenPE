@@ -73,6 +73,22 @@ try {
   const color = dialog.getByRole('textbox', { name: 'Background', exact: true });
   await page.waitForFunction(() => document.documentElement.dataset.motion === 'full');
   await color.waitFor();
+  const alignment = await dialog.evaluate((settings) => {
+    const field = settings.querySelector('.appearance-row .color-field-value');
+    const dropdown = settings.querySelector('.appearance-row .select-trigger');
+    const center = (node) => {
+      const { left, right } = node.getBoundingClientRect();
+      return (left + right) / 2;
+    };
+    return {
+      swatch:
+        center(field.querySelector('.color-field-swatch > span')) -
+        field.getBoundingClientRect().left,
+      hex: center(field.querySelector('input')) - center(field),
+      arrow: center(field.querySelector('svg')) - center(dropdown.querySelector('.select-chevron')),
+    };
+  });
+  assert.deepEqual(alignment, { swatch: 15, hex: 0, arrow: 0 });
   for (const theme of ['dark', 'light']) {
     const styles = await page.evaluate((theme) => {
       document.documentElement.dataset.theme = theme;
@@ -105,7 +121,7 @@ try {
     }, theme);
     assert.deepEqual(styles.solderMaskSwatch, styles.appearanceSwatch, `${theme} swatch`);
     assert.deepEqual(styles.solderMaskField, styles.appearanceField, `${theme} color field`);
-    assert.deepEqual(styles.actionColor, ['rgb(71, 147, 60)']);
+    assert.deepEqual(styles.actionColor, ['rgb(119, 206, 81)']);
     assert.deepEqual(styles.previewWire, ['rgb(71, 147, 60)']);
   }
   const original = await color.inputValue();
@@ -138,6 +154,19 @@ try {
   await dialog.getByText('Advanced', { exact: true }).click();
   for (const label of ['Reduce motion', 'Separate light and dark settings', 'Editing mode'])
     assert.equal(await dialog.getByText(label, { exact: true }).count(), 0);
+  const columns = dialog.getByRole('combobox', { name: 'Home cards per row', exact: true });
+  assert.equal(await columns.getAttribute('aria-description'), '3');
+  await columns.click();
+  await columns.press('ArrowDown');
+  await columns.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
+  assert.equal(await columns.getAttribute('aria-expanded'), 'true');
+  assert.equal(await columns.getAttribute('aria-description'), '3');
+  await columns.press('Enter');
+  assert.equal(await columns.getAttribute('aria-description'), '4');
+  assert.equal(
+    await page.evaluate(() => JSON.parse(localStorage.getItem('openpe.appearance.v1')).homeColumns),
+    4,
+  );
   const size = dialog.getByRole('spinbutton', { name: 'Interface text size', exact: true });
   const originalSize = await size.inputValue();
   await size.fill('999');
@@ -273,7 +302,7 @@ try {
   await palette.waitFor({ state: 'hidden' });
   assert.equal(await dialog.isVisible(), true, 'Escape closes only the palette.');
   await picker.click();
-  await palette.getByRole('button', { name: 'Use theme color' }).click();
+  await palette.getByRole('button', { name: 'Reset', exact: true }).click();
   assert.equal(await accent.inputValue(), themeAccent);
   await picker.click();
   const plane = palette.getByRole('slider', { name: 'Saturation and brightness' });
@@ -356,7 +385,7 @@ try {
   const accepted = await readPalette();
   assert.equal(accepted.canvas, '#273132');
   assert.equal(accepted.accent, '#73a540');
-  assert.equal(accepted.actionColor, 'rgb(115, 165, 64)');
+  assert.equal(accepted.actionColor, 'rgb(119, 206, 81)');
   assert.deepEqual(accepted.profile, {
     ...applied.profile,
     preset: 'graphite',

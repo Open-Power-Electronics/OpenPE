@@ -37,7 +37,11 @@ const bundle = await build({
         const [flat,setFlat] = useState(false);
         const [long,setLong] = useState(false);
         const [actionLabel,setActionLabel] = useState('');
+        const [leading,setLeading] = useState(false);
+        const [trailing,setTrailing] = useState(true);
         window.configure = config => {
+          if ('leading' in config) setLeading(config.leading);
+          if ('trailing' in config) setTrailing(config.trailing);
           if ('lazy' in config) {setLazy(config.lazy);setLoaded(false);}
           if ('loaded' in config) setLoaded(config.loaded);
           if ('value' in config) setValue(config.value);
@@ -64,6 +68,8 @@ const bundle = await build({
           ] : catalog},
         ];
         return <><Select label="Library" options={options} value={value}
+          icon={leading ? <svg width="18" height="18" aria-hidden/> : undefined}
+          showChevron={trailing}
           selectedLabel={label} disabled={disabled} popupMaxHeight={180}
           onChange={next=>{window.fixture.changes.push(next);setValue(next);}}
           onExpand={next=>window.fixture.expands.push(next)}
@@ -147,6 +153,41 @@ try {
     'A selected child supplies the trigger label.',
   );
   await assertCenteredValue(trigger);
+  for (const [leading, trailing] of [
+    [true, true],
+    [true, false],
+    [false, false],
+    [false, true],
+  ]) {
+    await configure({ leading, trailing });
+    await page.waitForFunction(
+      ([start, end]) => {
+        const button = document.querySelector('[aria-label="Library"]');
+        return (
+          !!button.querySelector('.select-leading-icon') === start &&
+          !!button.querySelector('.select-chevron') === end
+        );
+      },
+      [leading, trailing],
+    );
+    const metrics = await trigger.evaluate((button) => {
+      const box = button.getBoundingClientRect();
+      const rect = (selector) => button.querySelector(selector)?.getBoundingClientRect();
+      const start = rect('.select-leading-icon > svg');
+      const end = rect('.select-chevron');
+      const label = rect('.select-value');
+      return {
+        start: start && start.left + start.width / 2 - box.left,
+        end: end && box.right - end.left - end.width / 2,
+        left: label.left - box.left,
+        right: box.right - label.right,
+      };
+    });
+    if (leading) assert.equal(metrics.start, 15);
+    if (trailing) assert.equal(metrics.end, 15);
+    assert.equal(metrics.left, leading ? 35 : 9);
+    assert.equal(metrics.right, trailing ? 35 : 9);
+  }
   assert.deepEqual(await page.evaluate(() => window.fixture.expands), []);
   await trigger.click();
   const catalogLabel = row('Library', 'KiCad').locator('strong');

@@ -49,6 +49,7 @@ test('appearance persists across service origins without creating or changing pr
       theme: 'dark',
       textSize: 'large',
       motion: 'reduced',
+      homeColumns: 4,
       sourceWhitespace: 'rainbow',
       gridSpacing: 5,
       modelGridSpacing: 10,
@@ -137,6 +138,7 @@ test('appearance persists across service origins without creating or changing pr
       { ...chosen, contrast: 101 },
       { ...chosen, sidebarOpacity: 0 },
       { ...chosen, fullWidth: 'true' },
+      ...[null, 0, 7, 1.5, '3', true].map((homeColumns) => ({ ...chosen, homeColumns })),
       {
         ...chosen,
         profiles: {

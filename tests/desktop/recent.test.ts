@@ -31,6 +31,7 @@ test('desktop Recent uses accepted native files, reactivates grants and rejects 
   let window!: TestWindow;
   let canceled = false;
   let nativeSessionResets = 0;
+  const releasedModels: string[] = [];
   let saved: { name: string; path: string } | null = null;
   let selected = nativePath;
   let pausePicker: (() => Promise<void>) | undefined;
@@ -100,6 +101,9 @@ test('desktop Recent uses accepted native files, reactivates grants and rejects 
     '../plugins/spice-simulation/electron/spice-model-picker.cjs': {
       registerSpiceModelPicker() {},
     },
+    '../plugins/spice-simulation/electron/model-fetch.cjs': {
+      fetchModelRedirect: () => assert.fail('Opening Recent must not fetch a SPICE model.'),
+    },
     './plugin-installer.cjs': { registerPluginInstaller: () => {} },
     './agent-cli-picker.cjs': { registerAgentCliPicker: () => {} },
     './agent-notifications.cjs': require('../../electron/agent-notifications.cjs'),
@@ -109,6 +113,12 @@ test('desktop Recent uses accepted native files, reactivates grants and rejects 
     '../server/index.mjs': {
       startServer: async () => ({
         base: 'http://127.0.0.1:12345',
+        spiceModels: {
+          cancel() {},
+          release(fileId: string) {
+            releasedModels.push(fileId);
+          },
+        },
         resetAgentSessions() {
           nativeSessionResets++;
         },
@@ -132,7 +142,7 @@ test('desktop Recent uses accepted native files, reactivates grants and rejects 
       'loadModule(',
     ),
   ).runInNewContext({
-    process: { platform: 'win32', env: {} },
+    process: { platform: 'win32', env: { OPENPE_TEST: '1' } },
     AbortController,
     Buffer,
     __dirname: path.resolve('electron'),
@@ -233,7 +243,23 @@ test('desktop Recent uses accepted native files, reactivates grants and rejects 
     /Unknown example/,
   );
   assert.deepEqual(await call('list-recent'), beforePreview);
+  assert.match(hierarchy.recentId, /^recent:[a-f0-9]{64}$/);
+  await assert.rejects(call('star-project', nativePath, true), /Unknown example/);
+  await assert.rejects(
+    handlers.get('openpe:star-project')!({ sender: {}, senderFrame: {} }, entry.id, true),
+    /Unauthorized/,
+  );
+  await call('star-project', hierarchy.id, true);
+  await call('star-project', entry.id, true);
+  const { starred } = await call('list-recent');
+  assert.equal(starred.entries[0].id, entry.id);
+  assert.equal(starred.examples[0], hierarchy.id);
+  assert.equal(starred.examples.length, 1);
+  await call('remove-recent', entry.id);
+  assert.equal((await call('list-recent')).entries.length, 0);
+  assert.equal((await call('preview-recent', entry.id)).title, preview.title);
   assert.equal((await call('open-recent', entry.id)).fileId, grant);
+  await call('star-project', entry.id, false);
   assert.equal((await call('list-recent')).entries.length, 1);
   await assert.rejects(call('open-recent', nativePath), /Unknown recent/);
   await assert.rejects(
@@ -251,6 +277,7 @@ test('desktop Recent uses accepted native files, reactivates grants and rejects 
   const reopening = call('open-recent', entry.id);
   await started;
   await call('release-file', grant);
+  assert.deepEqual(releasedModels, [grant]);
   pauseRecentWrite = undefined;
   resumeWrite();
   const racedOpen = await reopening;
@@ -297,6 +324,7 @@ test('desktop Recent uses accepted native files, reactivates grants and rejects 
   selected = path.join(projectDir, 'design.kicad_sch');
   assert.equal((await call('open')).fileId, recovered);
   await call('release-file', recovered);
+  assert.deepEqual(releasedModels, [grant, racedGrant, recovered]);
   // Another editor can change the files at any time. Every way in then reads them again.
   const schematic = readFileSync(selected, 'utf8');
   const status = async (id: string) => (await call('reveal-file', id)).status;

@@ -99,7 +99,11 @@ const mountRenderer = await buildRendererFixture({
             const matches = !input.category ? jlcAllRows : ['20','228'].includes(input.category) ? jlcRows : [];
             if (input.query === 'SOIC-8' && !input.category)
               return {entries:[jlc],total:1,nextOffset:null,libraries:['JLCPCB']};
-            if (input.query === 'blocked') return {entries:[jlc],total:1,nextOffset:null,libraries:['JLCPCB']};
+            if (input.query === 'blocked') {
+              onProgress({type:'entry',entry:jlc});
+              await new Promise(resolve => {fixture.finishBlockedPage=resolve;});
+              return {entries:[jlc],total:1,nextOffset:null,libraries:['JLCPCB']};
+            }
             if (input.query === 'live-page') {
               if (input.offset === 0) {
                 for (const entry of jlcRows.slice(0,12))
@@ -370,7 +374,7 @@ try {
     await page.waitForFunction(
       (expected) =>
         document.querySelector('.library-detail-id')?.textContent === expected &&
-        !document.querySelector('.dialog-button.primary')?.disabled,
+        !!document.querySelector('.dialog-footer button[aria-label="Place"]:enabled'),
       id,
     );
   };
@@ -565,23 +569,54 @@ try {
     assert.equal(await loader.getByRole('progressbar').count(), 0);
   };
   await libraryLoading.getByText('7 / 16', { exact: true }).waitFor();
-  await assertLoadingScan(libraryLoading);
+  const checkMeasuredScan = async (loading, label, completed, total, size) => {
+    const meter = loading.getByRole('progressbar', { name: label });
+    await meter.waitFor();
+    assert.equal(await meter.getAttribute('aria-valuenow'), String(completed));
+    assert.equal(await meter.getAttribute('aria-valuemax'), String(total));
+    assert.doesNotMatch(await loading.innerText(), /%/);
+    const geometry = await loading.evaluate((node) => {
+      const signal = node.querySelector('.loading-signal');
+      const meter = node.querySelector('[role=progressbar]');
+      const trace = getComputedStyle(signal, '::after');
+      return {
+        animation: trace.animationName,
+        fill: trace.backgroundColor,
+        position: new DOMMatrixReadOnly(trace.transform).m41 / signal.clientWidth,
+        markOnly: meter.children.length === 1 && meter.firstChild.classList.contains('loading-mark'),
+        width: meter.clientWidth,
+        height: meter.clientHeight,
+        fits: node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight,
+      };
+    });
+    assert.equal(geometry.animation, 'none');
+    assert.equal(geometry.fill, 'rgb(119, 206, 81)');
+    assert.ok(geometry.width === size && geometry.height === size && geometry.fits && geometry.markOnly,
+      JSON.stringify(geometry));
+    assert.ok(Math.abs(geometry.position - (12 + 43 * (completed / total)) / 64) < 0.001);
+  };
+  await checkMeasuredScan(libraryLoading, 'Loading library', 7, 16, 80);
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await libraryLoading.locator('.loading-signal').waitFor({ state: 'hidden' });
-  await libraryLoading.locator('.loading-mark .openpe-logo-signal').waitFor();
+  await checkMeasuredScan(libraryLoading, 'Loading library', 7, 16, 80);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   const libraryCaption = libraryLoading.locator('.loading-caption');
   assert.deepEqual(await libraryCaption.allInnerTexts(), ['Loading library', '7 / 16']);
   assert.equal(await libraryLoading.getAttribute('aria-description'), '7 / 16');
   assert.ok(await page.locator('.loading-mark .openpe-logo-body').count());
   assert.equal(await page.locator('.loading-mark').count(), 1);
+  const actionSizes = await chooser.locator('.dialog-footer .dialog-footer-text').evaluateAll(
+    (buttons) => buttons.map((button) => [button.clientWidth, button.clientHeight]),
+  );
+  assert.equal(actionSizes.length, 2);
+  assert.deepEqual(actionSizes[0], actionSizes[1], 'Refresh and Place share one button size.');
   await page.screenshot({ path: `${uiOutput}/loading.png` });
   await page.evaluate(() => fixture.releaseSearch());
   await libraryLoading.waitFor({ state: 'hidden' });
   await waitForDetail('NextPCB:1001');
   const waitForLoaded = (count) =>
     page.waitForFunction(
-      (n) => document.querySelector('.library-result-status').textContent === n + ' results loaded',
+      (n) => document.querySelector('.library-result-status').textContent ===
+        n + (n === 1 ? ' result loaded' : ' results loaded'),
       count,
     );
   const approachEnd = async () => {
@@ -1202,7 +1237,9 @@ try {
     'true',
   );
   await categoryLevel(1).press('Escape');
-  const retryCategories = chooser.getByRole('button', { name: 'Retry categories', exact: true });
+  const refresh = chooser.getByRole('button', { name: 'Refresh', exact: true });
+  const retryCategories = refresh.and(chooser.getByTitle('Retry categories'));
+  const retryResults = refresh.and(chooser.getByTitle('Retry loading results'));
   assert.equal(await retryCategories.isEnabled(), true);
   const categoryRequestCount = () =>
     page.evaluate(
@@ -1234,6 +1271,7 @@ try {
   await page
     .getByText('NextPCB categories are temporarily unavailable.', { exact: true })
     .waitFor();
+  assert.match(await chooser.getByRole('alert').innerText(), /^Categories · /);
   assert.equal(
     await retryCategories.isEnabled(),
     true,
@@ -1256,7 +1294,7 @@ try {
   assert.equal(await rows.count(), 0);
   assert.equal(await page.locator('.library-detail-id').count(), 0);
   assert.equal(await place.isDisabled(), true);
-  await chooser.getByRole('button', { name: 'Retry loading results' }).click();
+  await retryResults.click();
   await waitForDetail('NextPCB:1001');
   await waitForLoaded(32);
 
@@ -1594,7 +1632,7 @@ try {
     .waitFor();
   assert.equal(await place.isDisabled(), true);
   assert.equal(await resultCount.textContent(), 'Unavailable');
-  await page.getByRole('button', { name: 'Retry loading results', exact: true }).click();
+  await retryResults.click();
   await waitForDetail('NextPCB:1002');
   assert.equal(await rows.count(), 1);
   assert.equal(await search.inputValue(), 'amplifier 2');
@@ -1621,7 +1659,7 @@ try {
   assert.equal(await resultCount.textContent(), '32 results loaded');
   assert.equal(await page.locator('.library-detail-id').textContent(), 'NextPCB:2000');
   assert.equal(await place.isDisabled(), false);
-  await page.getByRole('button', { name: 'Retry loading results', exact: true }).click();
+  await retryResults.click();
   await page.waitForFunction(() =>
     window.fixture.requests.some(
       (request) => request.action === 'library.search' && request.input.offset === 32,
@@ -1727,7 +1765,7 @@ try {
   assert.equal(await rows.count(), 44);
   assert.equal(await resultCount.textContent(), '44 results loaded');
   assert.equal(await page.locator('.library-detail-id').textContent(), 'NextPCB:4000');
-  await page.getByRole('button', { name: 'Retry loading results', exact: true }).click();
+  await retryResults.click();
   await page.waitForFunction(
     () => document.querySelectorAll('.library-results button[data-index]').length === 52,
   );
@@ -1860,7 +1898,7 @@ try {
     .locator('.library-results')
     .getByRole('status', { name: 'Loading more components' });
   await appendLoading.getByText('5 / 12', { exact: true }).waitFor();
-  await assertLoadingScan(appendLoading);
+  await checkMeasuredScan(appendLoading, 'Loading more components', 5, 12, 20);
   assert.equal(await appendLoading.getAttribute('aria-description'), '5 / 12');
   assert.ok(await appendLoading.evaluate((row) => {
     const items = [...row.querySelectorAll('.loading-mark, .loading-caption')];
@@ -1869,7 +1907,7 @@ try {
       return top + height / 2;
     });
     return centers.length === 3 && Math.max(...centers) - Math.min(...centers) <= 1;
-  }), 'The scan, loading status and count share one line.');
+  }), 'The waveform, loading status and count share one line.');
   assert.equal(await chooser.getByRole('button', { name: 'Load more', exact: true }).count(), 0);
   await page.evaluate(() => fixture.streamJlcRow());
   await checking.waitFor();
@@ -2013,7 +2051,7 @@ try {
   assert.deepEqual((await statuses(1)).slice(0, 2), ['unknown', 'unknown']);
   await rows.nth(1).click();
   await waitForDetail('JLCPCB:C9000');
-  await footer.getByRole('button', { name: 'Retry loading results' }).click();
+  await retryResults.click();
   await waitForLoaded(2);
   assert.deepEqual((await statuses(1)).slice(0, 2), ['yes', 'no']);
   assert.equal(await uniqueIds(), 2);
@@ -2044,8 +2082,8 @@ try {
   );
   assert.equal(
     await footer.locator('.library-footer-feedback').getByRole('button').count(),
-    1,
-    'Retry appears next to the request error.',
+    0,
+    'The error message does not add a second refresh button.',
   );
   assert.equal(await chooser.evaluate((node) => getComputedStyle(node).boxShadow), 'none');
   const jlcTier = pricing.getByRole('cell', { name: '$0.08', exact: true });
@@ -2056,7 +2094,11 @@ try {
     fixture.blockedCad = false;
     fixture.heldDetails.add('JLCPCB:C7593');
   });
-  const retryPreview = footer.getByRole('button', { name: 'Retry loading preview' });
+  const retryPreview = refresh.and(footer.getByTitle('Retry loading preview'));
+  assert.equal(await retryPreview.innerText(), 'Refresh');
+  assert.equal(await retryPreview.evaluate((button) => button.nextElementSibling?.getAttribute('aria-label')), 'Place');
+  assert.equal(await chooser.locator('.library-results').getAttribute('aria-busy'), 'true');
+  assert.equal(await retryPreview.isEnabled(), true, 'Other drawing checks cannot block preview retry.');
   await retryPreview.click();
   await page.waitForFunction(() => fixture.pendingDetails.has('JLCPCB:C7593'));
   await retryPreview.waitFor({ state: 'detached' });
@@ -2066,6 +2108,9 @@ try {
   assert.equal(await searchCount(), beforeRetrySearches);
   await page.evaluate(() => fixture.releaseDetail('JLCPCB:C7593'));
   await waitForDetail('JLCPCB:C7593');
+  assert.equal(await place.isEnabled(), true);
+  await page.evaluate(() => fixture.finishBlockedPage());
+  await waitForLoaded(1);
   assert.equal(await jlcTier.isVisible(), true);
   assert.equal(requestedSources('JLCPCB:C7593').length, beforeRetryQuotes);
   await footer.getByRole('alert').waitFor({ state: 'detached' });
@@ -2076,6 +2121,22 @@ try {
   await submit.click();
   const empty = chooser.getByRole('heading', { name: 'No matching symbols.', exact: true });
   await empty.waitFor();
+  assert.equal(await refresh.innerText(), 'Refresh');
+  assert.equal(await refresh.evaluate((button) => button.nextElementSibling?.getAttribute('aria-label')), 'Place');
+  const beforeRefresh = await searchCount();
+  await search.fill('Unsubmitted draft');
+  await refresh.click();
+  await page.waitForFunction(
+    (before) => fixture.requests.filter((request) => request.action === 'library.search').length > before,
+    beforeRefresh,
+  );
+  await empty.waitFor();
+  assert.equal(await searchCount(), beforeRefresh + 1);
+  assert.equal(await search.inputValue(), 'Unsubmitted draft');
+  assert.equal(
+    await page.evaluate(() => fixture.requests.findLast((request) => request.action === 'library.search').input.query),
+    'Missing model',
+  );
   assert.equal(await chooser.locator('.library-result-columns').count(), 0);
   assert.equal(await chooser.locator('.library-detail').isVisible(), false);
   assert.equal(await place.isEnabled(), false);

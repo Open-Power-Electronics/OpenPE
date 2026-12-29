@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/Open-Power-Electronics/OpenPE/actions/workflows/ci.yml"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/actions/workflow/status/Open-Power-Electronics/OpenPE/ci.yml?branch=main&amp;style=flat-square&amp;label=CI&amp;labelColor=30363d"><img src="https://img.shields.io/github/actions/workflow/status/Open-Power-Electronics/OpenPE/ci.yml?branch=main&amp;style=flat-square&amp;label=CI" alt="CI status"></picture></a>
-  <a href="https://github.com/Open-Power-Electronics/OpenPE/releases"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/v/release/Open-Power-Electronics/OpenPE?include_prereleases&amp;style=flat-square&amp;label=release&amp;labelColor=30363d"><img src="https://img.shields.io/github/v/release/Open-Power-Electronics/OpenPE?include_prereleases&amp;style=flat-square&amp;label=release" alt="Latest release"></picture></a>
+  <a href="https://github.com/Open-Power-Electronics/OpenPE/releases"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/v/release/Open-Power-Electronics/OpenPE?style=flat-square&amp;label=release&amp;labelColor=30363d"><img src="https://img.shields.io/github/v/release/Open-Power-Electronics/OpenPE?style=flat-square&amp;label=release" alt="Latest release"></picture></a>
   <a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square&amp;labelColor=30363d"><img src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" alt="Apache-2.0 license"></picture></a>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS%20arm64%20%7C%20Linux%20x64-465363?style=flat-square&amp;labelColor=30363d">
@@ -46,9 +46,9 @@ Download OpenPE for Windows x64, macOS arm64 or Linux x64 from [GitHub Releases]
 
 ### Open an example
 
-Choose an [example project](docs/examples/README.md#catalog) in **Home → Examples**. Desktop opens the original files. Use **Save as** first to keep the example intact. With Git installed, OpenPE prepares [local history](docs/projects/version-history.md#per-project-opening-and-concurrency) when you open an example. Browser development opens an editable copy.
+Choose an [example project](docs/examples/README.md#catalog) in **Home → Examples**. Click the star at the top left of any project card to show it first in Examples. Click again to remove the star. Home shows three Recent cards and six Examples cards by default. Swipe horizontally or use the arrows to see more. Set the shared number of columns in **Settings → Appearance → Advanced → Home**. Desktop opens the original files. Use **Save as** first to keep the example intact. With Git installed, OpenPE prepares [local history](docs/projects/version-history.md#per-project-opening-and-concurrency) when you open an example. Browser development opens an editable copy.
 
-Start with the [primary loop in EMC Flyback](docs/examples/emc-flyback.md#loop-tags). Trace the same components in Schematic and Layout, then [inspect the enclosure](docs/examples/emc-flyback.md#enclosure-cad) in Assembly. The nine featured projects include the LM5116 buck, ADP1074 forward converter and LT8710 SEPIC. All nine include editable enclosures and models for [transient experiments](docs/examples/TESTBENCHES.md#power-hardware-transients). Select **Load more** for nine [controller references](docs/examples/README.md#reference-circuits).
+Start with the [primary loop in EMC Flyback](docs/examples/emc-flyback.md#loop-tags). Trace the same components in Schematic and Layout, then [inspect the enclosure](docs/examples/emc-flyback.md#enclosure-cad) in Assembly. The nine featured projects include the LM5116 buck, ADP1074 forward converter and LT8710 SEPIC. All nine include editable enclosures and models for [transient experiments](docs/examples/TESTBENCHES.md#power-hardware-transients). The catalog also includes nine [controller references](docs/examples/README.md#reference-circuits).
 
 Read the [verification limits](docs/examples/README.md#verification-limits) for each design before building hardware.
 
@@ -121,6 +121,8 @@ Editing and [supported simulations](docs/README.md#analysis) work without an Age
 | [PE Layout Skill](docs/plugins/pe-layout-skill.md) | Guides Agents on power electronics PCB design | No autorouting |
 
 Open [Plugins](docs/plugins/README.md) to enable or disable features and manage supported provider extensions. The [local plugin SDK](docs/plugins/SDK.md) shows how to publish a read-only command with declared inputs and optional project access.
+
+Use **Download SPICE models** beside **Add component** on the Schematic toolbar to add [manufacturer models](docs/plugins/spice-simulation.md#download-spice-models) to your local library. In component Properties, choose a local model or a supported default, or use the sparkle button beside **File** to ask the Agent for a `.lib` file containing the model. Run requires a supported circuit and [verified models](docs/plugins/spice-simulation.md#reviewed-manufacturer-models).
 
 SPICE saves compact waveforms by default in a new project. To import SPICE results into Power Integrity, select **Keep full waveforms** before running. See [analysis workflows and limits](docs/README.md#analysis).
 

@@ -52,7 +52,7 @@ export function ModelTransparencySettings() {
           type="button"
           className="icon-button"
           aria-label="Reset highlight transparency"
-          title="Reset highlight transparency"
+          title="Reset"
           disabled={transparencyRows.every(
             ([key]) => transparency[key] === defaultModelTransparency[key],
           )}
