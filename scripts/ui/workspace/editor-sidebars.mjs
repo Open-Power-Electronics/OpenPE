@@ -555,8 +555,14 @@ try {
       await actions
         .locator('button:visible')
         .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))),
-      ['List', 'Git', 'Rules', ...(mode === 'Source' ? [] : ['Toggle right sidebar'])],
-      'Rules occupies the rightmost slot before dock visibility.',
+      [
+        'List',
+        'Git',
+        'Rules',
+        'Split editor',
+        ...(mode === 'Source' ? [] : ['Toggle right sidebar']),
+      ],
+      'Rules precedes the split and sidebar controls.',
     );
   };
   const assertWindowActions = async (toolbar, plugin) => {
@@ -664,7 +670,7 @@ try {
   assert.equal(await rightToggle.count(), 0, 'Source has no right dock to toggle.');
   assert.equal(
     await page
-      .locator('.source-editor-actions')
+      .locator('.source-tools')
       .getByRole('button', { name: 'Visualization', exact: true })
       .count(),
     0,
@@ -1419,7 +1425,7 @@ try {
   await sidebar.getByRole('checkbox', { name: 'Show airwires for OUT', exact: true }).uncheck();
   await sidebar.getByRole('button', { name: 'Highlight OUT', exact: true }).click();
   assert.ok(
-    (await canvas.locator('[data-net-id][opacity="0.2"]').count()) > 0,
+    (await canvas.locator('[data-net-id][opacity="0.4"]').count()) > 0,
     'Net highlighting reaches the actual drawing.',
   );
   await sidebar.getByRole('button', { name: 'Clear net highlight', exact: true }).click();
@@ -1679,9 +1685,12 @@ try {
     [],
     'Hover hints explain icon controls without duplicating visible text or graphic metadata.',
   );
-  assert.equal(await button('Copy').getAttribute('title'), 'Copy');
-  assert.equal(await button('Apply').innerText(), 'Apply');
-  assert.equal(await button('Apply').getAttribute('title'), null);
+  assert.deepEqual(
+    await sourceEditor.locator('.source-tools button').evaluateAll((buttons) =>
+      buttons.map((button) => button.getAttribute('aria-label')),
+    ),
+    ['Toggle Source file list', 'Revert project to last save', 'Undo', 'Redo'],
+  );
   assert.deepEqual(
     await page
       .locator('[title]')

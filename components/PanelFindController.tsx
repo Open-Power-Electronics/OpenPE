@@ -69,7 +69,9 @@ export default memo(function PanelFindController({
     if (!scope) return;
     const element = scope === 'agent' ? agent : preview;
     if (!element) return;
-    const surface = element.querySelector<HTMLElement>('.file-editor-surface:not([hidden])');
+    const surface = element.querySelector<HTMLElement>(
+      '.file-editor-surface:not([hidden]):is([data-active], :not([data-pane]))',
+    );
     const canvas = surface?.querySelector<SVGSVGElement>(
       'svg[data-testid="schematic-canvas"], svg[data-testid="layout-canvas"]',
     );

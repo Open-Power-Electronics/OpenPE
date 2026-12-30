@@ -87,8 +87,8 @@ outside the editable native bundle, so Save as does not duplicate the archive.
 
 ## Verification
 
-Source test helpers read selected text through Copy and complete file sets
-through the public file list; parse settings as JSON and designs as native
+Workbench tests read selected text through **File → Copy file contents** and complete file sets
+through the public file list. Parse settings as JSON and designs as native
 S-expressions. Helpers retain encoding/selection and edit existing files only.
 
 | Check | Scope |

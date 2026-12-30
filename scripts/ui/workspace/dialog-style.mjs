@@ -92,7 +92,7 @@ try {
         ['footprint', 'Footprints', 'Assign'],
         ['placement', 'Footprint placement', 'Place', ['Refresh']],
         ['assignment', 'Choose component model', 'Update'],
-        ['settings', 'Settings', 'Done', ['Reset', 'Apply']],
+        ['settings', 'Settings', 'Done', ['Apply']],
         ['models', 'Component models', 'Done'],
       ]) {
         await page.evaluate((mode) => window.show(mode), mode);

@@ -124,6 +124,8 @@ Confirmed unavailable library previews return HTTP 422 with `{error:string,code:
 `Appearance.leftButtonDrag` is `drag-any`, `drag-selected` or `select`, shared by
 Schematic and Layout. Saved appearance settings require all base fields; incomplete records and retired values are rejected. It controls pointer selection only and grants no design mutation.
 
+`Appearance.showSubsheetPreviews` and `Appearance.showLayoutScaleBar` are optional booleans. Each view shows the corresponding element by default. These preferences affect the editing canvas only and stay outside project recovery.
+
 `Appearance.homeColumns` is an optional integer from 1 to 6. Home defaults to three columns. This setting does not limit saved history or change File menus.
 
 `Appearance.modelGridSpacing` accepts 0.5, 1, 2, 5 or 10 mm, independently of

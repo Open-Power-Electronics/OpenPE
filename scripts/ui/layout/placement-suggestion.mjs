@@ -15,7 +15,7 @@ const mountRenderer = await buildRendererFixture({
       import LayoutEditor from './components/layout/LayoutEditor';
       import SettingsDialog from './components/SettingsDialog';
       import RawKiCadChat from './components/agent/RawKiCadChat';
-      import {useAppearance} from './components/AppearanceSettings';
+      import {useAppearance} from './components/useAppearance';
       import {defaultAgentPreferences} from './lib/workspace-state';
       function Test(){const [board,setBoard]=useState(window.fixture.board);
         const [settings,setSettings]=useState(false);
@@ -31,6 +31,7 @@ const mountRenderer = await buildRendererFixture({
           onDetect={async()=>{}} preferences={defaultAgentPreferences}
           onExit={async()=>{window.rawExits++;setRaw(false)}}/>;
         return <><LayoutEditor board={board} schematic={window.fixture.schematic} active={!settings}
+          showScaleBar={appearance.appearance.showLayoutScaleBar}
           placementSuggestionRevision={appearance.layoutPreferences.enabled && !blocked ? revision : undefined}
           getRevision={getRevision}
           onCommit={next=>{window.lastBoard=next;window.commits++;setBoard(next);return true}}
@@ -114,9 +115,12 @@ try {
   const settingsTab = (name) => settings.getByRole('tab', { name, exact: true });
   const workspace = settings.getByRole('tabpanel', { name: 'Workspace', exact: true });
   const settingsSwitch = workspace.getByRole('switch', {
-    name: 'Layout shadow suggestions',
+    name: 'Show placement suggestions',
     exact: true,
   });
+  const scaleBar = page.getByRole('img', { name: /^Layout scale:/, includeHidden: true });
+  const scaleSwitch = workspace.getByRole('switch', { name: 'Show scale bar' });
+  const subsheets = workspace.getByRole('switch', { name: 'Show subsheet previews' });
   const shadows = canvas.locator('[data-suggested-footprint]');
   const commits = () => page.evaluate(() => window.commits);
   const marquee = async () => {
@@ -135,6 +139,7 @@ try {
     await page.mouse.up();
   };
   await canvas.waitFor();
+  await scaleBar.waitFor();
   await marquee();
   assert.equal(await shadows.count(), 0);
   await canvas.press('Tab');
@@ -143,13 +148,27 @@ try {
   await page.evaluate(() => window.openLayoutTestSettings());
   await settingsTab('Appearance').waitFor();
   assert.equal(
-    await settings.getByRole('switch', { name: 'Layout shadow suggestions' }).count(),
+    await settings.getByRole('switch', { name: 'Show placement suggestions' }).count(),
     0,
   );
   await settingsTab('Appearance').press('ArrowDown');
   await workspace.waitFor();
-  assert.equal(await workspace.getByRole('combobox').count(), 0);
+  assert.equal(await workspace.getByRole('combobox').count(), 1);
   assert.equal(await workspace.getByRole('switch').count(), 1);
+  assert.ok(await subsheets.isChecked());
+  assert.equal(await settingsSwitch.count(), 0);
+  assert.deepEqual(await workspace.getByRole('tab').allTextContents(), [
+    'Schematic',
+    'Layout',
+    'Assembly',
+    'Render',
+  ]);
+  await settingsTab('Schematic').press('ArrowRight');
+  assert.equal(await settingsTab('Layout').getAttribute('aria-selected'), 'true');
+  assert.equal(await workspace.getByRole('switch').count(), 2);
+  assert.ok(await scaleSwitch.isChecked());
+  await scaleSwitch.click();
+  await scaleBar.waitFor({ state: 'detached' });
   await settingsTab('Workspace').dispatchEvent('keydown', { key: 'End', keyCode: 229 });
   assert.equal(await settingsTab('Workspace').getAttribute('aria-selected'), 'true');
   await settingsTab('Workspace').press('End');
@@ -204,7 +223,10 @@ try {
   await canvas.waitFor();
   await page.evaluate(() => window.openLayoutTestSettings());
   await settingsTab('Workspace').click();
+  await settingsTab('Layout').click();
   await settingsSwitch.waitFor();
+  assert.equal(await scaleSwitch.isChecked(), false);
+  assert.equal(await scaleBar.count(), 0);
   assert.equal(await settingsSwitch.getAttribute('aria-checked'), 'true');
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await marquee();
@@ -216,23 +238,30 @@ try {
 
   await page.evaluate(() => window.openLayoutTestSettings());
   await settingsTab('Workspace').click();
-  assert.deepEqual(
-    await page
-      .getByRole('tab', { name: /^(Appearance|Workspace|Render|Limits|Agents)$/ })
-      .allTextContents(),
-    ['Appearance', 'Workspace', 'Render', 'Agents'],
-  );
+  const categories = settings.getByRole('tablist', { name: 'Settings sections' }).getByRole('tab');
+  assert.deepEqual(await categories.allTextContents(), ['Appearance', 'Workspace', 'Agents']);
   await settingsTab('Workspace').press('End');
   assert.equal(await settingsTab('Agents').getAttribute('aria-selected'), 'true');
   await settingsTab('Agents').press('ArrowUp');
-  assert.equal(await settingsTab('Render').getAttribute('aria-selected'), 'true');
-  await settingsTab('Render').press('ArrowUp');
   assert.equal(await settingsTab('Workspace').getAttribute('aria-selected'), 'true');
-  assert.deepEqual(await workspace.getByRole('heading', { level: 4 }).allTextContents(), [
-    'Layout',
-    'Assembly preview',
+  assert.equal(await settingsTab('Schematic').getAttribute('aria-selected'), 'true');
+  assert.ok(await subsheets.isChecked());
+  await subsheets.click();
+  assert.equal(await workspace.getByRole('combobox', { name: /grid spacing/i }).count(), 0);
+  assert.equal(await workspace.getByRole('switch', { name: 'Pin names' }).count(), 0);
+  const drag = workspace.getByRole('combobox', { name: 'Left button drag' });
+  await drag.click();
+  await page.getByRole('option', { name: 'Draw selection rectangle', exact: true }).click();
+  const savedPrefs = () =>
+    page.evaluate(() => JSON.parse(localStorage.getItem('openpe.appearance.v1')));
+  assert.equal((await savedPrefs()).leftButtonDrag, 'select');
+  await settingsTab('Assembly').click();
+  const assembly = workspace.getByRole('tabpanel', { name: 'Assembly', exact: true });
+  assert.deepEqual(await assembly.getByRole('heading', { level: 4 }).allTextContents(), [
+    'Preview limits',
     'Highlight transparency',
   ]);
+  await settingsTab('Layout').click();
   await settingsTab('Agents').click();
   const agents = settings.getByRole('tabpanel', { name: 'Agents', exact: true });
   assert.deepEqual(await agents.getByRole('heading', { level: 4 }).allTextContents(), [
@@ -246,31 +275,31 @@ try {
   assert.equal(await harness.count(), 1);
   await settingsTab('Workspace').click();
   assert.equal(
-    await workspace
-      .getByRole('region', { name: 'Layout' })
-      .getByRole('switch', { name: 'Layout shadow suggestions' })
-      .count(),
+    await workspace.getByRole('switch', { name: 'Show placement suggestions' }).count(),
     1,
   );
-  const modelPreview = workspace.getByRole('region', { name: 'Assembly preview' });
+  await settingsTab('Workspace').click();
+  await settingsTab('Assembly').click();
+  const modelPreview = assembly.getByRole('region', { name: 'Preview limits' });
   assert.equal(await modelPreview.getByRole('spinbutton').count(), 3);
-  const transparency = workspace.getByRole('group', { name: 'Highlight transparency' });
+  const transparency = assembly.getByRole('group', { name: 'Highlight transparency' });
   assert.equal(await transparency.getByRole('slider').count(), 3);
   const copper = transparency.getByRole('slider', { name: 'Copper layers transparency' });
-  assert.equal(await copper.inputValue(), '40');
+  assert.equal(await copper.inputValue(), '10');
   await copper.press('ArrowRight');
   assert.deepEqual(
     await page.evaluate(() => JSON.parse(localStorage.getItem('openpe.model-transparency'))),
-    { highlighted: 64, other: 88, copper: 41 },
+    { highlighted: 28, other: 60, copper: 11 },
   );
   await settingsTab('Appearance').click();
   await settingsTab('Workspace').click();
-  assert.equal(await copper.inputValue(), '41');
-  await transparency.getByRole('button', { name: 'Reset highlight transparency' }).click();
-  assert.equal(await copper.inputValue(), '40');
-  const appearance = settings.getByRole('tabpanel', { name: 'Appearance' });
+  await settingsTab('Assembly').click();
+  assert.equal(await copper.inputValue(), '11');
+  await settings.getByRole('button', { name: 'Reset assembly settings' }).click();
+  assert.equal(await copper.inputValue(), '10');
+  const fonts = settings.getByRole('tabpanel', { name: 'Fonts' });
   const checkFontMenu = async (label, names) => {
-    const trigger = appearance.getByRole('combobox', { name: label, exact: true });
+    const trigger = fonts.getByRole('combobox', { name: label, exact: true });
     await trigger.scrollIntoViewIfNeeded();
     await trigger.focus();
     await page.evaluate(
@@ -303,6 +332,7 @@ try {
     );
     await settingsTab('Agents').click();
     await followUps.scrollIntoViewIfNeeded();
+    await workflow.screenshot({ path: `${uiOutput}/agent-workflow-${width}.png` });
     const trigger = await followUps.boundingBox();
     assert.ok(trigger && trigger.width === 128);
     for (const bounds of previewFields) {
@@ -327,25 +357,40 @@ try {
     assert.match(await options.last().getAttribute('aria-description'), /active Codex turn/);
     await followUps.press('Escape');
     await popup.waitFor({ state: 'hidden' });
-    await settingsTab('Appearance').click();
-    const advanced = appearance.locator('details');
-    if ((await advanced.getAttribute('open')) === null) await advanced.locator('summary').click();
-    const appearanceFields = appearance
-      .getByRole('combobox')
-      .or(appearance.getByRole('spinbutton'))
-      .or(appearance.locator('.color-field-value'));
-    for (const field of await appearanceFields.all()) {
-      const bounds = await field.boundingBox();
-      assert.deepEqual(
-        bounds && [bounds.width, bounds.height],
-        [trigger.width, trigger.height],
-        `${await field.getAttribute('aria-label')} at ${width}px`,
-      );
-      if (width === 1100) assert.ok(Math.abs(bounds.x - trigger.x) < 1);
+    for (const section of [
+      'Workspace',
+      'Schematic',
+      'Layout',
+      'Appearance',
+      'Theme',
+      'Home',
+      'Fonts',
+    ]) {
+      await settingsTab(section).click();
+      if (section === 'Appearance' || section === 'Workspace') continue;
+      const panel = settings.getByRole('tabpanel', { name: section, exact: true });
+      const fields = panel
+        .getByRole('combobox')
+        .or(panel.getByRole('spinbutton'))
+        .or(panel.locator('.color-field-value:visible'));
+      await settings.screenshot({
+        path: uiOutput + '/settings-' + section.toLowerCase() + '-' + width + '.png',
+      });
+      for (const field of await fields.all()) {
+        const bounds = await field.boundingBox();
+        assert.deepEqual(
+          bounds && [bounds.width, bounds.height],
+          [trigger.width, trigger.height],
+          `${await field.getAttribute('aria-label')} at ${width}px`,
+        );
+        if (width === 1100) assert.ok(Math.abs(bounds.x - trigger.x) < 1);
+      }
     }
     await checkFontMenu('Interface font', interfaceFonts);
+    await settingsTab('Workspace').click();
+    await settingsTab('Assembly').click();
     await settingsTab('Render').click();
-    const renderPanel = settings.getByRole('tabpanel', { name: 'Render' });
+    const renderPanel = settings.getByRole('tabpanel', { name: 'Render', exact: true });
     const renderFields = renderPanel
       .getByRole('combobox')
       .or(renderPanel.locator('.color-field-value'));
@@ -355,12 +400,13 @@ try {
       if (width === 1100) assert.ok(Math.abs(bounds.x - trigger.x) < 1);
     }
     assert.ok(await renderPanel.evaluate((node) => node.scrollWidth === node.clientWidth));
-    await settingsTab('Workspace').click();
+    await settingsTab('Assembly').click();
   }
   await page.setViewportSize({ width: 1100, height: 760 });
   await settingsTab('Appearance').click();
-  const textSize = appearance.getByRole('spinbutton', { name: 'Text size', exact: true });
-  const codeSize = appearance.getByRole('spinbutton', { name: 'Code text size', exact: true });
+  await settingsTab('Fonts').click();
+  const textSize = fonts.getByRole('spinbutton', { name: 'Base text size', exact: true });
+  const codeSize = fonts.getByRole('spinbutton', { name: 'Code text size', exact: true });
   const savedTypography = () =>
     page.evaluate(() => JSON.parse(localStorage.getItem('openpe.appearance.v1')));
   const waitForUiSize = (size) =>
@@ -371,11 +417,11 @@ try {
   await codeSize.fill('24');
   await codeSize.press('Enter');
   await textSize.focus();
-  await settingsTab('Appearance').focus();
+  await settingsTab('Fonts').focus();
   assert.equal(
     (await savedTypography()).codeSize,
     24,
-    'Visiting the main field retains advanced sizing.',
+    'Visiting the main field retains individual text sizes.',
   );
   await textSize.fill('16');
   await textSize.dispatchEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true });
@@ -391,12 +437,51 @@ try {
   await textSize.press('Escape');
   assert.equal(await textSize.inputValue(), '16');
   await textSize.fill('12');
-  await settingsTab('Appearance').focus();
+  await settingsTab('Fonts').focus();
   await waitForUiSize(12);
   assert.equal((await savedTypography()).codeSize, 12);
   await textSize.fill('20');
   await textSize.press('Enter');
   await waitForUiSize(20);
+  for (const width of [450, 640, 800]) {
+    await page.setViewportSize({ width, height: 760 });
+    for (const tab of await categories.all()) {
+      await tab.click();
+      const panel = settings.locator('.settings-pane:not([hidden])');
+      for (const inner of await panel.getByRole('tab').all()) {
+        await inner.click();
+        assert.ok(
+          await inner.evaluate((button) => {
+            const label = document.createRange();
+            label.selectNodeContents(button);
+            return label.getClientRects().length === 1;
+          }),
+          'Tab labels stay on one line at large text sizes',
+        );
+        if ((await inner.innerText()) === 'Home') {
+          for (const [name, count] of [
+            ['Content width', 2],
+            ['Cards per row', 6],
+          ]) {
+            const preview = panel.getByRole('radiogroup', { name });
+            assert.equal(await preview.getByRole('radio').count(), count);
+            assert.ok(
+              await preview.evaluate((choices) => choices.scrollWidth <= choices.clientWidth),
+            );
+          }
+          if (width === 450)
+            await settings.screenshot({ path: uiOutput + '/home-large-text-450.png' });
+        }
+      }
+      assert.ok(
+        await panel.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
+        (await tab.innerText()) + ' fits at ' + width + ' px with large text',
+      );
+    }
+  }
+  await page.setViewportSize({ width: 1100, height: 760 });
+  await settingsTab('Appearance').click();
+  await settingsTab('Fonts').click();
   await checkFontMenu('Interface font', interfaceFonts);
   await checkFontMenu('Content font', ['Inherit', ...interfaceFonts]);
   await checkFontMenu('Code font', ['System', 'Consolas', 'Courier New']);
@@ -404,6 +489,7 @@ try {
   await textSize.press('Enter');
   await waitForUiSize(15);
   await settingsTab('Workspace').click();
+  await settingsTab('Assembly').click();
   const surfaceVertices = modelPreview.getByRole('spinbutton', {
     name: 'Surface vertices per operation',
   });
@@ -418,9 +504,27 @@ try {
   assert.match(await modelPreview.getByRole('alert').innerText(), /100,000 to 200,000/);
   await settingsTab('Agents').click();
   await settingsTab('Workspace').click();
+  await settingsTab('Assembly').click();
   assert.equal(await surfaceVertices.inputValue(), '200001');
   await surfaceVertices.press('Escape');
   assert.equal(await surfaceVertices.inputValue(), '151234');
+  await settings.getByRole('button', { name: 'Reset assembly settings' }).click();
+  assert.equal(await surfaceVertices.inputValue(), '200000');
+  await settingsTab('Workspace').click();
+  await settingsTab('Schematic').click();
+  assert.equal(await subsheets.isChecked(), false);
+  await settings.getByRole('button', { name: 'Reset schematic settings' }).click();
+  assert.equal((await savedPrefs()).leftButtonDrag, 'drag-selected');
+  assert.ok(await subsheets.isChecked());
+  await settingsTab('Layout').click();
+  assert.equal(await scaleSwitch.isChecked(), false);
+  assert.ok(await settingsSwitch.isChecked());
+  await settings.getByRole('button', { name: 'Reset layout settings' }).click();
+  assert.ok(await scaleSwitch.isChecked());
+  await scaleBar.waitFor();
+  assert.equal((await savedPrefs()).showLayoutScaleBar, undefined);
+  assert.equal(await settingsSwitch.getAttribute('aria-checked'), 'false');
+  assert.equal(await commits(), 0);
   const assertCompositionGuard = async (toggle) => {
     for (const init of [
       { key: 'Enter', isComposing: true },
@@ -468,7 +572,7 @@ try {
 
   assert.deepEqual(errors, []);
   console.log(
-    'Layout shadow suggestions and OpenPE harness: settings order, persistence, preview, keyboard guards and exact placement.',
+    'Show placement suggestions and OpenPE harness: settings order, persistence, preview, keyboard guards and exact placement.',
   );
   await page.close();
 } finally {

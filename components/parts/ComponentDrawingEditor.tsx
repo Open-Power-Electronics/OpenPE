@@ -106,7 +106,7 @@ import {
   translateDrawingSelection,
 } from './component-drawing-geometry';
 import styles from './ComponentDrawingEditor.module.css';
-import { isCommandModifier } from '@/lib/command-modifier';
+import { isCommandModifier, projectSaveShortcut } from '@/lib/command-modifier';
 import {
   catalogSource,
   onlineFootprintLibrary,
@@ -263,6 +263,7 @@ const initialPlanarDraft = (tab: Tab): PlanarDraft => {
 };
 
 export type ComponentDrawingHandle = {
+  toggleSidebar: () => void;
   switchToProjectView: () => void;
   draftRevision: () => number | null;
   prepareProjectSave: (signal?: AbortSignal) => Promise<void>;
@@ -697,7 +698,13 @@ export default function ComponentDrawingEditor({
   function close() {
     if (!busy && !projectSaving && !accepted.length && !composing && !setupOpen && !confirmNew) onClose();
   }
+  function toggleSidebar() {
+    if (gesture.current || step.dragging || composing) return;
+    if (sidebar) sidebar.onToggle();
+    else setLocalPropertiesVisible((visible) => !visible);
+  }
   useImperativeHandle(ref, () => ({
+    toggleSidebar,
     switchToProjectView() {
       if (!busy && !projectSaving && !accepted.length && !composing && !setupOpen && !confirmNew)
         onClose(drawingModes[activeTab].editor);
@@ -2124,10 +2131,11 @@ export default function ComponentDrawingEditor({
       aria-busy={busy}
       onKeyDown={(event) => {
         event.stopPropagation();
-        if (isCommandModifier(event) && event.key.toLowerCase() === 's') {
+        const shortcut = projectSaveShortcut(event);
+        if (shortcut) {
           event.preventDefault();
           if (!event.repeat && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229)
-            void saveProject(event.shiftKey);
+            void saveProject(shortcut === 'saveAs');
           return;
         }
         if (event.defaultPrevented || event.key !== 'Escape') return;
@@ -2257,11 +2265,8 @@ export default function ComponentDrawingEditor({
           </button>
           <SidebarToggle
             visible={propertiesVisible}
-            onToggle={() => {
-              if (gesture.current || step.dragging || composing) return;
-              if (sidebar) sidebar.onToggle();
-              else setLocalPropertiesVisible((visible) => !visible);
-            }}
+            shortcut="rightPanel"
+            onToggle={toggleSidebar}
           />
         </div>
       </header>

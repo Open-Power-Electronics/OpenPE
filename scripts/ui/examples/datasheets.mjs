@@ -5,6 +5,7 @@ import path from 'node:path';
 import { buildRendererFixture, fixtureResponse } from '../../test-support/renderer.mjs';
 import { chromium } from 'playwright';
 import { readSource, selectSourceFile, fillSource } from '../../source-editor-test-helpers.mjs';
+import { fileMenuAction, fileMenuActionEnabled } from '../../test-support/file-menu.mjs';
 import { waitForAsync } from '../../async-browser-test-helpers.mjs';
 import {
   defaultAgentPreferences,
@@ -201,7 +202,7 @@ try {
   const editedText = JSON.stringify(editedRecord, null, 2) + '\n';
   await fillSource(page, editedText);
   assert.equal(await readSource(page), editedText);
-  await page.getByRole('button', { name: 'Save file', exact: true }).click();
+  await fileMenuAction(page, 'Save file');
   await waitForAsync(page, () => window.projectFileWrites.length === 1);
   assert.equal(await readSource(page), editedText);
   assert.deepEqual(await snapshot(ids[0]), initial);
@@ -230,10 +231,7 @@ try {
   assert.notEqual(pending.sourceDraft, null);
   await selectSourceFile(page, 'notes/review.json');
   assert.equal(await readSource(page), editedText);
-  assert.equal(
-    await page.getByRole('button', { name: 'Save file', exact: true }).isDisabled(),
-    true,
-  );
+  assert.equal(await fileMenuActionEnabled(page, 'Save file'), false);
   const queried = await page.evaluate(
     (id) => window.datasheetHosts[id].query('project.datasheet'),
     ids[0],
@@ -251,7 +249,7 @@ try {
   assert.ok(
     (await page.locator('iframe.source-editor-pdf').getAttribute('src')).startsWith('blob:'),
   );
-  assert.equal(await page.getByRole('button', { name: 'Copy', exact: true }).isDisabled(), true);
+  assert.equal(await fileMenuActionEnabled(page, 'Copy file contents'), false);
   await selectSourceFile(page, 'notes/review.json');
   assert.equal(await readSource(page), editedText);
 

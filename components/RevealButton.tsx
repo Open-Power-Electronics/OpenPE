@@ -10,6 +10,7 @@ export default function RevealButton({
   disabled,
   ref,
   controls,
+  keyShortcuts,
   className = '',
   iconSize = 16,
 }: {
@@ -21,6 +22,7 @@ export default function RevealButton({
   disabled?: boolean;
   ref?: Ref<HTMLButtonElement>;
   controls?: string;
+  keyShortcuts?: string;
   className?: string;
   iconSize?: number;
 }) {
@@ -30,6 +32,7 @@ export default function RevealButton({
       type="button"
       className={`reveal-button${active ? ' active' : ''}${className ? ` ${className}` : ''}`}
       aria-label={label}
+      aria-keyshortcuts={keyShortcuts}
       aria-pressed={active}
       aria-expanded={expanded}
       aria-controls={controls}

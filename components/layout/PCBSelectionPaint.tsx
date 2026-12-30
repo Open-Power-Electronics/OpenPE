@@ -5,7 +5,7 @@ export function pcbDisplayInk(color: string, selected: boolean, locked = false) 
   return selected ? `color-mix(in srgb, ${base}, var(--pcb-selection-tone) 55%)` : base;
 }
 
-export const inactiveNetOpacity = 0.2;
+export const inactiveNetOpacity = 0.4;
 
 export const netOpacity = (
   netId: string | null,

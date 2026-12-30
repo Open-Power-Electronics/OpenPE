@@ -38,11 +38,28 @@ Close project uses a standalone X in the error colour. Center the 9–10 px cros
 
 ### File, Edit, View and Help
 
-File groups New project and Open project, the desktop-only [Import Altium Designer…](../projects/README.md#altium-designer-import) command, the available Recent, Examples, Reference circuits and Local projects submenus, then Save, Save as, Export and Revert project to last save. Source adds a group for Discard changes and Refresh project files. Close project appears last in its own group. The submenus use Home's Recent history and example catalog order. Opening preserves other projects' drafts and activates an already-open example. Caption and fallback File share the same menu definition and current actions.
+File groups New project and Open project, the desktop-only [Import Altium Designer…](../projects/README.md#altium-designer-import) command, the available Recent, Examples, Reference circuits and Local projects submenus, then Save, Save as, Export and Revert project to last save. Source adds [file actions](../projects/source.md#file-editing-and-previews) before Close project, which appears last in its own group. The submenus use Home's Recent history and example catalog order. Opening preserves other projects' drafts and activates an already-open example. Caption and fallback File share the same menu definition and current actions.
 
 Edit groups Undo and Redo, Cut/Copy/Paste/Delete, then Select all and Find. A schematic selection adds Duplicate, Move, Rotate, Mirror horizontally and Mirror vertically. Settings appears last. Keep shortcut metadata available to assistive technology and disable actions that the current target cannot use. Edit operates on the last focused workspace field or drawing. Text fields and Source keep their own editing and undo history. Schematic Cut uses the existing selection removal and project clipboard. It publishes the clipboard only after the removal commits. Layout and Assembly use their available drawing commands. Control or Command with Z, X, C, V, A and F invoke the corresponding commands. Ctrl+Y and Ctrl/Cmd+Shift+Z redo design edits. Delete acts on the current editing target and Ctrl/Cmd+, opens Settings. Composition blocks Edit shortcuts and menu activation.
 
 View groups Home and Plugins, the editor views and the left and right panel controls. Help opens [About OpenPE](#about-openpe). Caption menus share typography, muted icons and chevrons with distinct highlighted and selected fills. Selection menus reserve space for the selection check. Hover, click or Right opens children. Left or Escape returns one level before Escape closes the root menu.
+
+### Editor shortcuts
+
+Use Control or Command for the Ctrl combinations below. The active project handles each key once. Dialogs, open menus and input composition block background commands. In split view the active pane owns the view and dock shortcuts.
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+Shift+S | Show or hide the left conversation panel |
+| Ctrl+Shift+B | Show or hide the active right dock, including Draw component |
+| Ctrl+Shift+E | Show or hide the file list when Source is active |
+| Ctrl+1 through Ctrl+4 | Select Schematic, Layout, Assembly or Source in the active pane, in that order |
+| Ctrl+5 through Ctrl+7 | Open List, Git or Rules, in that order |
+| `Ctrl+\` | Split the editor or close the active pane and keep the other view |
+| Ctrl+S | Save |
+| F12 | Save as |
+
+View and split shortcuts follow the same [Source validation](../projects/source.md#file-editing-and-previews) as the corresponding buttons. Toggling panel visibility keeps pending drafts.
 
 ### Project rail and context menus
 
@@ -52,7 +69,11 @@ Keep the rail 44 px wide and its 36 px buttons centred while scrolling. Use 20 p
 
 Project context menus start with New session and Show conversations, followed by Pin/Unpin. Pinned projects and their conversations sort before other projects, retaining opening order within each group; unpinning restores opening order. A pinned folder uses the same Accent color as a pinned conversation ring. Its entire rounded project group, including all subordinate conversation rings, has one continuous accent tint that strengthens on active, hover and focus states.
 
-Project pinning persists in workspace recovery without changing the active project, conversations, native files or dirty state. Rail controls retain full accessible names and descriptions. Action icons use native hover labels; project folders and conversation rings use the shared animated name popup. The neutral name surface floats 10 px to the right of the icon/ring, vertically centred, with a subtle slide/scale and fade. It remains separate from the rail control. Reduced motion disables its transitions.
+Project pinning persists in workspace recovery without changing the active project, conversations, native files or dirty state. Rail controls retain full accessible names and descriptions.
+
+Home, the editor and Plugins use the same rail. Hovering or focusing an action reveals its name without moving the rail or page content. Resting on a project shows its name and [conversation list](../agent/conversations.md#conversation-list) together in one popup. Keyboard focus on a folder shows its name alone. If the current project's conversations are already visible in a pinned column, its folder also shows only the name on hover.
+
+The shared [name popup](foundation.md#copy-keyboard-and-focus) floats 10 px to the right of its icon or conversation ring, vertically centred. It leaves the control available for clicking.
 
 Omit redundant Workbench/Components/Quick guide links.
 
@@ -64,11 +85,23 @@ For [eligible desktop installations](../DEVELOPMENT.md#desktop-updates), show a 
 
 ## Editor modes
 
-The mode row places project actions at the right. The actions use 30 px targets with 4 px gaps. List, Git and Rules appear in that order, followed by Toggle right sidebar in views with a right dock. Rules opens the active project's rule configuration. The error/warning summary in the editor footer opens the current check report. Draw component and Close project sit one row above in the application header. The application header and project rail identify the project, and the project rail shows unsaved changes.
+In a single editor the mode row places project actions at the right. The actions use 30 px targets with 4 px gaps. List, Git and Rules appear in that order. Views with a right dock add Toggle right sidebar. Source keeps its [file list toggle](../projects/source.md#file-navigation) above the tree. Rules opens the active project's rule configuration. The error/warning summary in the editor footer opens the current check report. Draw component and Close project sit one row above in the application header. The application header and project rail identify the project, and the project rail shows unsaved changes.
 
 File and the project context menu offer Close project. The four Schematic/Layout/Assembly/Source modes occupy a left-aligned row immediately above the drawing tools. Schematic uses one connected RC circuit pictogram with a resistor, capacitor and ground, shared with Git's schematic comparison. Assembly uses an isometric component above a board, shared with Git's assembly comparison and Assembly checks. Both use the same neutral outline weight as Layout's CircuitBoard and Source's Code2 icons.
 
 Leaving Source validates pending native drafts through the shared apply path. Invalid drafts remain visible and block navigation.
+
+### Split editor
+
+In a single editor, select **Split editor** on the mode row after Rules and before any right sidebar control. A short divider separates the project actions from the split button. Its icon shows two separate, equally sized windows with matching header bars and a lightly shaded right window. It shares the sidebar button’s stroke weight and circular hover and focus treatment. The current view stays on the left. Schematic opens alongside Layout. Starting in Layout, Assembly or Source opens Schematic on the right. Both panes show the same project and share its design undo history.
+
+Each pane has all four tabs, its own toolbar and a separate status bar. Selecting a view already open opposite swaps the two views. Click or focus content to activate its pane. Both selected tabs share the surface below. The active pane uses the accent color for the selected icon and label. Edit commands, Find in Preview, rule checks and view navigation follow the active editor. Moving from Source to another editor also runs [Source validation](../projects/source.md#source-transactions).
+
+Use one rounded frame with matching header backgrounds and a 1 px vertical divider. The divider has a 9 px hit area and a centered grip. Drag it or use Left and Right to resize by 16 px, keeping 280 px per pane where space permits. Escape cancels a drag. Home or double-click restores equal widths. Each tab strip switches to icons independently as space narrows. Below 270 px of available header content, tabs can shrink to 30 px with 2 px gaps.
+
+While split, hide the split button and move List, Git and Rules to the project header. Drawing docks start collapsed and can be toggled separately for each view. A short divider separates the dock toggle from the pane close button when both are present. The close icon mirrors the two panes and marks the pane to close with an X. Hover and keyboard focus fill that pane with the error colour, leaving the other outline neutral.
+
+**Close left pane** or **Close right pane** returns the opposite view to full width and restores the single editor's dock preference. The project stays open.
 
 ### Shared tab geometry
 
@@ -108,11 +141,11 @@ Home and Plugins omit the sidebar toggle.
 
 The conversation transcript and composer use a 4 px right inset beside the 8 px divider, giving a combined 12 px visible gap to the editor. The conversation defaults to 30% of the width available to it and the editor, after any pinned [conversation list](../agent/conversations.md#conversation-list). The transparent divider supports pointer and keyboard resizing and retains the chosen proportion as the window changes, subject to 328 px conversation and 560 px editor minimums. The horizontal resize cursor appears over the gap and during a drag. Escape cancels the current drag. Double-click restores the default proportion.
 
-Schematic, Layout and Assembly split into two bordered regions with an 8 px Properties gutter. Their top edges sit flush against the tab strip and share its single divider. The mode row owns the rounded top frame and its side edges. Each drawing region and dock owns its own side and lower borders. The enclosing editor has no additional border, background or shadow across these regions. Exposed lower corners use the shared 10 px radius.
+In a single editor, Schematic, Layout and Assembly split into two bordered regions with an 8 px Properties gutter. Their top edges sit flush against the tab strip and share its single divider. The mode row owns the rounded top frame and its side edges. Each drawing region and dock owns its own side and lower borders. The enclosing editor has no additional border, background or shadow across these regions. Exposed lower corners use the shared 10 px radius.
 
 Collapsed dock headers omit their lower rule, sharing the next header's top rule or the dock's bottom border; the first Properties header shares the mode divider when it sits at the top. The left region contains editing tools, drawing and its status row. The right dock uses the shared panel shadow. It contains the retained Properties, Visualization and Selection sections and the active editor plugin panel when one is open. Grid stays at the right edge of the drawing status row.
 
-Full-height right docks exist in Schematic/Layout/Assembly. Toggle right sidebar is the rightmost project action in the mode row and controls the visibility of the entire dock. Its pressed state uses a quiet hover surface. Omit it in Source/Home/Plugins and views without a dock. Hiding retains per-project selection, drafts and preferred widths. Pending Source permits visibility controls. Dock resizing preserves drawing positions in screen pixels. Window resizing keeps the Schematic and Layout drawing centers and pixels/mm.
+Full-height right docks exist in Schematic/Layout/Assembly. Toggle right sidebar sits at the right of the mode row, before Close pane in split view, and controls the visibility of the entire dock. Its pressed state uses a quiet hover surface. Omit it in Source/Home/Plugins and views without a dock. Hiding retains per-project selection, drafts and preferred widths. Pending Source permits visibility controls. Dock resizing preserves drawing positions in screen pixels. Window resizing keeps the Schematic and Layout drawing centers and pixels/mm.
 
 | Dock/panel | Default/minimum width |
 | --- | --- |
@@ -146,54 +179,67 @@ Workbench operation messages appear in a compact non-modal popup inset 8 px from
 
 ## Settings and appearance
 
-The [Settings dialog](../../components/SettingsDialog.tsx) keeps all four categories mounted. Switching categories preserves pending values. Preferences load separately from projects. Disable controls until their values are ready and preserve unreadable preferences on failure.
+The [Settings dialog](../../components/SettingsDialog.tsx) opens on Appearance → Theme. Opening from chat goes directly to Agents. Categories and tabs mount on first visit and retain pending values and scroll positions until close. Preferences load separately from projects. Disable controls until their values are ready and preserve unreadable preferences on failure.
 
-| Category | Controls |
+| Category | Tabs and controls |
 | --- | --- |
-| [Appearance](#appearance) | Mode, theme, palette, typography and advanced editor preferences |
-| [Workspace](#workspace) | Layout suggestions, Assembly preview limits and highlight transparency |
-| [Render](#render) | Image quality, studio colours and lighting |
+| [Appearance](#appearance) | Theme, [Fonts](#fonts) and [Home](#home) |
+| [Workspace](#workspace) | [Schematic](#schematic), [Layout](#layout), [Assembly](#assembly) and [Render](#render) |
 | [Agents](#agents) | Agent workflow, notifications, harness mode and provider connections |
 
-Settings uses the [shared centered dialog frame](controls.md#dialogs-and-native-actions), a category sidebar that takes 24% of the body within 100–176 px, a 640 px content maximum and a fixed footer. Below 680 px, Appearance, Workspace, Render and Agent workflow controls stack below their labels. Render light colours stay beside their labels with intensity below. Below 440 px the category tabs keep their text and omit their icons. The right-aligned footer shows a secondary Apply button followed by the primary Done button.
+Settings uses the [shared centered dialog frame](controls.md#dialogs-and-native-actions), a category sidebar that takes 24% of the body with a text-aware minimum of at least 100 px and a 176 px maximum, a 640 px content maximum and a fixed footer. Below 680 px, settings controls stack below their labels. Render light colours stay beside their labels with intensity below. Below 580 px the category tabs keep their text and omit their icons. The right-aligned footer shows a secondary Apply button followed by the primary Done button.
 
-Distinguish hover from selection in the sidebar. Appearance, Workspace, Render and Agent workflow share aligned label and field rows in quiet cards with standard control corners. Dropdown triggers, number fields and colour controls use the same height and a 128 px default width. They grow with larger text and remain within the available space. Font menus match their triggers and display family names. The Source indentation menu sizes to its options.
+Distinguish hover from selection in the sidebar. Use Up and Down to change categories, Left and Right to switch tabs and Home or End to reach the first or last item in the focused list. All categories share aligned label and field rows in quiet cards with standard control corners. Keep one label per setting. Use accessible descriptions for additional guidance and show errors beside the affected controls. Dropdown triggers, number fields and colour controls use the same height and a 128 px default width. They grow with larger text and remain within the available space. Font menus match their triggers and display family names. The Source indentation guides menu sizes to its options.
 
 ### Applying settings
 
-**Apply** checks the Appearance palette and Render drafts and leaves Settings open. **Done** performs the same checks and closes on success. Invalid colour text blocks both actions and opens the affected category. Escape in a colour or number field discards that local draft and keeps Settings open. Elsewhere, Escape or the header close button dismisses Settings and discards pending drafts. Changes already saved remain in effect. During IME composition, Enter cannot accept HEX input or activate Apply or Done.
+**Apply** checks the Theme palette and Render drafts and leaves Settings open. **Done** performs the same checks and closes on success. Invalid colour text blocks both actions and opens the affected tab. Escape in a colour or number field discards that local draft and keeps Settings open. Elsewhere, Escape or the header close button dismisses Settings and discards pending drafts. Changes already saved remain in effect. During IME composition, Enter cannot accept HEX input or activate Apply or Done.
 
-Appearance and Render put **Reset** before Apply. Appearance Reset restores the default appearance immediately, clears local appearance drafts and keeps the dialog open. It preserves Workspace, Render and Agent preferences, the left-button drag mode, schematic layers and editor grids. Render Reset stays local until Apply or Done.
+Keep **Reset** at the top right above the scrolling content. It restores the active tab and keeps Settings open. Theme, Fonts, Home, Schematic and Layout reset independently. Assembly restores preview limits and highlight transparency. Render Reset stays local until Apply or Done. Editor grids, schematic layers and render rulers keep their values. In Agents, Reset restores Queue and turns off smart punctuation and notifications while preserving conversation pinning, harness mode and provider paths.
 
 ### Appearance
 
-**Mode** changes immediately. Choose System, Light or Dark. **Theme**, **Accent color**, **Background** and **Foreground** remain drafts scoped to the current profile until Apply or Done saves the palette in one update. A preset clears existing colour overrides. Use a colour picker or six-digit HEX entry for custom colours. **Reset** inside a colour picker clears that colour’s override. Invalid HEX text stays editable and Escape restores the field’s last accepted value.
+On **Theme**, the compact **Mode** selector changes the appearance immediately. Choose System, Light or Dark. **Theme**, **Accent color**, **Background** and **Foreground** remain drafts scoped to the current profile until Apply or Done saves the palette in one update. A preset clears existing colour overrides. Use a colour picker or six-digit HEX entry for custom colours. **Reset** inside a colour picker clears that colour’s override. Invalid HEX text stays editable and Escape restores the field’s last accepted value.
 
 The OpenPE theme uses the brand and canvas colours in the [visual foundation](foundation.md#drawing-and-data-colours). Graphite uses blue. Paper pairs warm ivory with brown ink in Light mode and deep brown with cream ink in Dark mode. Its accent is muted olive green in both. Contrast ranges from 0 to 100 and defaults to 60. It adjusts derived text and rules. Schematic references, values, fields, pin text, notes and the Codex mark follow the actual canvas or panel brightness.
 
-Interface font families are System, Bahnschrift, Arial and Georgia. Content can inherit the interface font. Code font families are System, Consolas and Courier New. Styles are Regular, Medium, Bold and Italic. Text size accepts whole pixels from 12 to 20 and applies on Enter or blur. It sets the interface and content sizes together and sets code one pixel smaller with a 12 px minimum. Advanced fields adjust the interface from 12 to 20 px and content and code from 12 to 28 px independently. Typography does not change exported geometry.
+The **Interface** group controls contrast and translucent sidebar opacity (40–100%, default 85%). The default appearance follows system motion preferences and uses one profile across light and dark. Saved motion overrides and separate profiles remain in effect until Reset. When separate profiles are saved, edits apply to the active theme.
 
-Advanced starts collapsed. **Home** groups full-width content with a capped composer and the [shared card column count](../projects/home.md#project-cards-and-recent). **Typography** groups text sizes, font families and styles. **Interface** groups contrast and translucent sidebar opacity (40–100%, default 85%). **Editing** groups Source indentation and smart punctuation. Smart punctuation defaults off and only transforms newly typed prose, preserving paste, code, units, Source and history. The default appearance follows system motion preferences and uses one profile across light and dark. Saved motion overrides and separate profiles remain in effect until Reset. When separate profiles are saved, edits apply to the active theme.
+#### Fonts
+
+Interface font families are System, Bahnschrift, Arial and Georgia. Content can inherit the interface font. Code font families are System, Consolas and Courier New. Styles are Regular, Medium, Bold and Italic. **Base text size** accepts whole pixels from 12 to 20 and applies on Enter or blur. It sets the interface and content sizes together and sets code one pixel smaller with a 12 px minimum. Typography fields adjust the interface from 12 to 20 px and content and code from 12 to 28 px independently. Typography does not change exported geometry. Under **Code**, **Source indentation guides** chooses Lines or Blocks.
+
+#### Home
+
+**Content width** previews **Centered** and **Full width** using the selected column count. Both keep the composer centered at the same [maximum width](../projects/home.md#home-layout). **Cards per row** uses six compact radio previews for the [shared column count](../projects/home.md#project-cards-and-recent). Each shows two rows of cards. Mode and both Home groups share the accent border and check mark for the selected preview. Use arrow keys to change the selection within each group.
 
 ### Workspace
 
-**Layout shadow suggestions** is an application-wide switch. It defaults off and takes effect when the preference is saved. See [Layout placement](../layout/controls.md#placement-routing-and-copper).
+#### Schematic
 
-**Assembly preview** controls the [three local geometry limits](../assembly/README.md#board-meshes-and-preview-limits) in editable and read-only views. [Highlight transparency](../assembly/README.md#assembly-tag-inspection) has three sliders with right-aligned percentages. Move right to increase transparency. The reset icon in the heading restores all three defaults.
+**Left button drag** controls dragging in Schematic and Layout. Choose Drag any object, Drag selected objects or Draw selection rectangle. [Layout footprint picks](../layout/controls.md#picking-movement-and-camera) also allow direct footprint drags in either drag mode. **Show subsheet previews** controls the [child drawings inside sheet blocks](../schematic/README.md#sheet-titles-and-thumbnails).
 
-### Render
+#### Layout
 
-Group image quality, studio colours and lighting on one page. Pair each lamp’s intensity slider and percentage with a colour field. See [Render settings and output](../assembly/rendering.md#render-settings-and-output) for controls and limits.
+**Show placement suggestions** enables [off-board placement previews](../layout/placement.md#placement-suggestions) across projects. It defaults off and takes effect when the preference is saved. **Show scale bar** controls the distance scale in the [Layout canvas](../layout/README.md#layout-tools-and-navigation).
+
+#### Assembly
+
+**Preview limits** sets the [three local geometry limits](../assembly/README.md#board-meshes-and-preview-limits) in editable and read-only views. [Highlight transparency](../assembly/README.md#assembly-tag-inspection) has three sliders with right-aligned percentages. Move right to increase transparency.
+
+#### Render
+
+Group studio colours and lighting on one page. Adjust samples, resolution and light rotation in the Assembly editor under Views → Render. Pair each lamp’s intensity slider and percentage with a colour field. See [Render settings and output](../assembly/rendering.md#render-settings-and-output) for controls and limits.
 
 ### Agents
 
-**Agent workflow** groups [Queue and Steer](../agent/composer.md#queued-messages-and-steering), [desktop notifications](../agent/README.md#steering-settings-and-notifications) and **OpenPE harness**. The mode menu matches the trigger width. Accessible option descriptions explain message timing and which inputs support Steer. Turn off OpenPE harness on desktop to enter [Raw KiCad chat](../agent/README.md#raw-kicad-chat).
+**Agent workflow** groups smart punctuation, [Queue and Steer](../agent/composer.md#queued-messages-and-steering), [desktop notifications](../agent/README.md#steering-settings-and-notifications) and **OpenPE harness**. Smart punctuation defaults off and only transforms newly typed prose in the composer, preserving paste, code, units, Source and history. The mode menu matches the trigger width. Accessible option descriptions explain message timing and which inputs support Steer. Turn off OpenPE harness on desktop to enter [Raw KiCad chat](../agent/README.md#raw-kicad-chat).
 
-**Providers** shows provider marks, names and states in softly bordered rows. Keep installation details in [provider discovery](../agent/README.md#provider-discovery).
+**Providers** shows provider marks, names and states in a single card with row dividers. Keep installation details in [provider discovery](../agent/README.md#provider-discovery).
 
-The header shows a single refresh icon with **Detect agents** as its tooltip and accessible name. Show the CLI version and selectable path when known. In desktop Settings each row has a folder button to choose a trusted CLI. Mark a chosen path **Custom** and show a reset arrow to restore automatic detection. Both operations take effect immediately after successful verification or reset. Disable competing actions during lookup and native selection.
+The Providers heading shows a single refresh icon with **Detect agents** as its tooltip and accessible name. Show the CLI version and selectable path when known. In desktop Settings each row has a folder button to choose a trusted CLI. Mark a chosen path **Custom** and show a reset arrow to restore automatic detection. Both operations take effect immediately after successful verification or reset. Disable competing actions during lookup and native selection.
 
-A cancelled choice leaves the row unchanged. Display picker errors in the Agents panel and keep a missing custom path visible with its diagnostic and reset action. Long paths wrap and narrow dialogs stack the actions below the details. Runtime-unavailable diagnostics remain in accessible descriptions.
+A cancelled choice leaves the row unchanged. Display picker errors in the Agents panel and keep a missing custom path visible with its diagnostic and reset action. Keep the name, version and path on one row. Truncate long paths with an ellipsis and show the full path on hover. Narrow dialogs stack actions below the details. Runtime-unavailable diagnostics remain in accessible descriptions.
 
 ## About OpenPE
 

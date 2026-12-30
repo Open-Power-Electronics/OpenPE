@@ -47,13 +47,22 @@ user or browser accepted each download.
 
 Save and close a desktop project before opening its files in FreeCAD or
 KiCad. Close the external files after saving, then reopen the project in
-OpenPE. An open project keeps its files even while another tab or project
+OpenPE. An open project keeps its grant even while another tab or project
 is active. The browser only receives copies and cannot lock originals.
 
 On acceptance the desktop host rechecks the observed identity and bytes of
 the project, admitted schematic sheets, board and matching `.FCStd` before
-granting access. It keeps read handles for those files. Shared libraries,
-rules, models and unrelated files stay outside this set. A KiCad
+granting access. Shared libraries, rules, models and unrelated files stay
+outside this set.
+
+With `npm run dev`, OpenPE closes each handle after reading. It does
+not check, create or remove KiCad lock markers. Project grants
+and file identity checks still apply. If another editor changes a design file,
+reopen the project to load the changes or use **Save as** to keep a separate copy.
+
+### File locking in packaged builds and `npm start`
+
+OpenPE keeps read handles for the design files from acceptance through release. A KiCad
 `~<filename>.lck` marker on a writable volume identifies OpenPE for each
 `.kicad_pro`, `.kicad_sch` and `.kicad_pcb`. An existing marker blocks
 admission. OpenPE removes only its own markers. If another editor removes a

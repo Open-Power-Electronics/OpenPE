@@ -164,6 +164,7 @@ try {
     const menu = await openModels(model);
     await menu.getByRole('option', { name: model.label, exact: true }).click();
     assert.equal((await modelLabel.innerText()).trim(), model.label);
+    await modelField.press('Escape');
   }
   for (const model of officialModels) await chooseModel(model);
   await chooseModel(selected);

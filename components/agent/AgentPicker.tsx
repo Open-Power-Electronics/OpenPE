@@ -34,6 +34,7 @@ export default function AgentPicker({
     <div className={compact ? 'rail-agent' : 'home-agent'}>
       <Select
         label="Choose agent"
+        hint=""
         popupClassName={compact ? 'agent-menu rail-menu' : 'agent-menu'}
         popupPlacement={compact ? 'right' : 'bottom'}
         disabled={disabled}

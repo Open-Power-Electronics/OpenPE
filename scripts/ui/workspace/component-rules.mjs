@@ -612,7 +612,7 @@ try {
   assert.equal(await minimum.inputValue(), '3.13');
   assert.equal(await maximum(second).inputValue(), '12.75');
   await distanceMetric('Maximum', second).locator('.lucide-route').waitFor();
-  await minimum.press('Control+Shift+S');
+  await minimum.press('F12');
   await waitForAsync(page, () => window.ruleSaveRequests.length === 1);
   assert.deepEqual(await page.evaluate(() => window.ruleSaveRequests), [true]);
   assert.equal(await undoDepth(), originalDepth + 5, 'Blur commits a valid distance once.');

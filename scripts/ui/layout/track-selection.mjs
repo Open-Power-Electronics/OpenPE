@@ -376,8 +376,8 @@ try {
       await canvas.press('`');
       assert.equal(await opacity('a'), '1');
       assert.equal(await opacity('island'), '1');
-      assert.equal(await opacity('foreign'), '0.2');
-      assert.equal(await opacity('auxTrack'), '0.2');
+      assert.equal(await opacity('foreign'), '0.4');
+      assert.equal(await opacity('auxTrack'), '0.4');
       await canvas.press('~');
       assert.equal(await opacity('foreign'), '1');
       assert.equal(await opacity('auxTrack'), '1');
@@ -392,7 +392,7 @@ try {
       await point({ x: 20, y: 18 });
       await canvas.press('`');
       assert.equal(await opacity('a'), '1');
-      assert.equal(await opacity('foreign'), '0.2');
+      assert.equal(await opacity('foreign'), '0.4');
       await canvas.press('Escape');
       assert.equal(await opacity('a'), '1');
       assert.equal(await opacity('foreign'), '1');
@@ -406,7 +406,7 @@ try {
     async ({ canvas, point, opacity, clean }) => {
       await point({ x: 27.5, y: 20 });
       await canvas.press('`');
-      assert.equal(await opacity('foreign'), '0.2');
+      assert.equal(await opacity('foreign'), '0.4');
       await point({ x: 55, y: 28 });
       await canvas.press('`');
       assert.equal(await opacity('foreign'), '1');
@@ -423,7 +423,7 @@ try {
       await canvas.press('`');
       assert.equal(await opacity('a'), '1');
       assert.equal(await opacity('foreign'), '1');
-      assert.equal(await opacity('auxTrack'), '0.2');
+      assert.equal(await opacity('auxTrack'), '0.4');
       await canvas.press('~');
       assert.equal(await opacity('auxTrack'), '1');
       await clean();
@@ -436,7 +436,7 @@ try {
       await point({ x: 15, y: 20 });
       await canvas.press('`');
       assert.equal(await opacity('a'), '1');
-      assert.equal(await opacity('foreign'), '0.2');
+      assert.equal(await opacity('foreign'), '0.4');
       await canvas.press('~');
       await clean();
     },
@@ -464,7 +464,7 @@ try {
       await point({ x: 20, y: 18 });
       await canvas.press('`');
       assert.equal(await opacity('a'), '1');
-      assert.equal(await opacity('foreign'), '0.2');
+      assert.equal(await opacity('foreign'), '0.4');
       await canvas.press('Escape');
       assert.equal(await opacity('foreign'), '1');
       await clean();
@@ -477,14 +477,14 @@ try {
       await toggleLayoutVisualization(page, 'Net visibility');
       await button('Highlight OUT').click();
       assert.equal(await opacity('a'), '1');
-      assert.equal(await opacity('foreign'), '0.2');
+      assert.equal(await opacity('foreign'), '0.4');
       await button('Highlight GND').click();
-      assert.equal(await opacity('a'), '0.2');
+      assert.equal(await opacity('a'), '0.4');
       assert.equal(await opacity('foreign'), '1');
-      assert.equal(await opacity('auxTrack'), '0.2');
+      assert.equal(await opacity('auxTrack'), '0.4');
       await button('Highlight OUT').click();
       assert.equal(await opacity('a'), '1');
-      assert.equal(await opacity('foreign'), '0.2');
+      assert.equal(await opacity('foreign'), '0.4');
       await button('Highlight OUT').click();
       assert.equal(await opacity('a'), '1');
       assert.equal(await opacity('foreign'), '1');

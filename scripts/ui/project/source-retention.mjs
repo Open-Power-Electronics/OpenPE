@@ -16,7 +16,7 @@ const bundle = await build({
       import {undoDepth,redoDepth} from '@codemirror/commands';
       import SourceEditor from './components/project/SourceEditor';
       window.sourceWork={renders:0,creates:0,resets:0,mounts:0};
-      window.sourceActions={select:0,apply:0};
+      window.sourceActions={select:0};
       const create=EditorState.create;
       EditorState.create=function(...args){window.sourceWork.creates++;return create.apply(this,args)};
       const setState=EditorView.prototype.setState;
@@ -44,8 +44,7 @@ const bundle = await build({
               .map(([name,source])=>({name,source,readOnly:name==='reference.txt',observation:name==='reference.txt'}))}
             pending error={state.error} status={state.status}
             onSelectFile={file=>{window.sourceActions.select++;setState(previous=>({...previous,file}))}}
-            onChange={text=>setState(previous=>({...previous,values:{...previous.values,[previous.file]:text}}))}
-            onCopy={()=>{window.sourceCopied=state.values[state.file]}} onApply={()=>{window.sourceActions.apply++}}/>
+            onChange={text=>setState(previous=>({...previous,values:{...previous.values,[previous.file]:text}}))}/>
         </div>;
       }
       createRoot(document.getElementById('root')).render(<Fixture/>);`,
@@ -183,11 +182,7 @@ try {
   await settle();
   assert.equal(await mainFile.isVisible(), false);
   assert.deepEqual(await inspect(), draft, 'Collapsing folders retains the exact active editor.');
-  assert.deepEqual(
-    await actions(),
-    beforeCollapse,
-    'Folder toggles neither select nor apply files.',
-  );
+  assert.deepEqual(await actions(), beforeCollapse, 'Folder toggles keep the selected file.');
   assert.equal((await work()).resets, beforeCollapseWork.resets);
 
   const filter = page.getByRole('textbox', { name: 'Filter project files' });
@@ -215,7 +210,7 @@ try {
   assert.equal(await filter.inputValue(), '');
   assert.equal(await schematicsFolder.getAttribute('aria-expanded'), 'false');
   assert.equal(await powerFolder.getAttribute('aria-expanded'), 'false');
-  assert.deepEqual(await actions(), beforeCollapse, 'Filtering never opens or applies a file.');
+  assert.deepEqual(await actions(), beforeCollapse, 'Filtering never opens a file.');
   assert.deepEqual(await inspect(), draft, 'Filtering keeps CodeMirror history and scroll.');
   assert.equal((await work()).resets, beforeCollapseWork.resets);
 
@@ -328,12 +323,7 @@ try {
     latest,
     'Latest Source is synchronized in layout effects before reveal paint.',
   );
-  await page.getByRole('button', { name: 'Copy', exact: true }).click();
-  assert.equal(
-    await page.evaluate(() => window.sourceCopied),
-    latest,
-    'Copy reads the current native Source.',
-  );
+  assert.equal(await page.getByRole('button', { name: 'Undo', exact: true }).isEnabled(), false);
 
   await update({ active: false, values: { 'settings.kicad_pro': '{"modal":true}' } });
   assert.equal(

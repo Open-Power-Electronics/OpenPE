@@ -19,7 +19,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { ProjectCore } from '@/core/project-core';
 import { scheduleSchematicMotion } from './schematic/schematic-motion';
 import {
@@ -27,7 +27,7 @@ import {
   prepareSettledPosition,
   scheduleProjectSteps,
 } from './project/project-preparation';
-import { isCommandModifier } from '@/lib/command-modifier';
+import { isCommandModifier, projectSaveShortcut } from '@/lib/command-modifier';
 import PanelFindController, { type PanelFindHandle } from './PanelFindController';
 import {
   resolveComponentHighlight,
@@ -36,6 +36,7 @@ import {
   type ModelComponentFocus,
 } from './parts/component-highlight';
 import type { CanvasMenuAction } from './CanvasContextMenu';
+import { locateSourceRecord, type SourceFocus } from './project/source-highlight';
 import { desktopChrome } from '@/lib/desktop-chrome';
 import { createNativeProjectDirtyChecker } from '@/lib/project/native-dirty';
 import {
@@ -72,7 +73,8 @@ import type { AgentThermalContext } from '@/context/agent-thermal-context';
 import ThermalField, { ThermalFieldMarkers } from '../plugins/layout-thermal/renderer/ThermalField';
 import ThermalComponentHighlight from '../plugins/layout-thermal/renderer/ThermalComponentHighlight';
 import {
-  ComponentHighlightIcon,
+  AssemblyIcon,
+  SchematicIcon,
   EditProjectIcon,
   GitIcon,
   GlobalLabelIcon,
@@ -89,19 +91,15 @@ import ThermalLayoutResults, {
 } from '../plugins/layout-thermal/renderer/ThermalLayoutResults';
 import {
   AlertCircle,
-  Blocks,
+  CircuitBoard,
   ClipboardCheck,
-  FolderPlus,
-  FolderOpen,
-  House,
+  Code2,
   List,
   PencilRuler,
-  Redo2,
   RotateCw,
   RotateCcw,
   Settings,
   SlidersHorizontal,
-  Undo2,
   X,
 } from 'lucide-react';
 import { circuitFingerprint, labelShapes, fmt, type Circuit, type Point } from '@/lib/circuit';
@@ -181,7 +179,9 @@ import {
   saveLabel,
 } from '@/lib/schematic/edit';
 import Select from './Select';
-import SidebarToggle from './SidebarToggle';
+import SidebarToggle, { ClosePaneIcon, SplitEditorIcon } from './SidebarToggle';
+import { editorShortcut, editorShortcutKeys, type EditorShortcut } from './editor-shortcuts';
+import EditorHistoryButtons from './EditorHistoryButtons';
 import PluginLogo from './PluginLogo';
 import EditorDisplayDrawer from './EditorDisplayDrawer';
 import useEditorSidebarSections from './useEditorSidebarSections';
@@ -212,9 +212,17 @@ import { agentCapabilitiesForHost, type ReasoningEffort } from '@/lib/agent/chat
 import { locateAgentChange, type ChangeTarget } from '@/lib/agent/design-change';
 import PartIdentity from './parts/PartIdentity';
 import AppHeader from './AppHeader';
-import NavigationButton from './NavigationButton';
-import DesktopUpdateButton from './DesktopUpdateButton';
+import NavigationRail from './NavigationRail';
+import { SettingsDialog } from './settings-loader';
 import EditorViewSwitch, { editorViewLabels, type EditorView } from './EditorViewSwitch';
+import {
+  initialEditorPanes,
+  selectEditor,
+  setEditorSidebar,
+  sidebarShown,
+  type EditorPane,
+  type EditorTarget,
+} from './editor-panes';
 import { paintLoading } from '@/lib/paint-loading';
 import RevealButton from './RevealButton';
 import EditorStatusBar from './EditorStatusBar';
@@ -256,7 +264,6 @@ import {
   selectableSchematicOutlineIds,
 } from '@/lib/schematic/selection-filters';
 import GridDensityControl, { editorGridSettings, type GridView } from './GridDensityControl';
-import AgentPicker from './agent/AgentPicker';
 import Home, { type HomeBrief } from './home/Home';
 import { useExampleList } from './home/useExampleList';
 import { projectDisplayName } from './project/project-display-name';
@@ -280,7 +287,7 @@ import {
   writableText,
 } from './edit-commands';
 import WorkspaceDivider from './WorkspaceDivider';
-import type { useAppearance } from './AppearanceSettings';
+import type { useAppearance } from './useAppearance';
 import PartsList from './schematic/PartsList';
 import PropertiesEmptyState, { propertyHints } from './PropertiesEmptyState';
 import ConfirmationDialog, { type CloseLoss, type ConfirmationKind } from './ConfirmationDialog';
@@ -406,7 +413,6 @@ const LibraryChooser = lazy(() => import('./library/LibraryChooser'));
 const ComponentDrawingEditor = lazy(() => import('./parts/ComponentDrawingEditor'));
 const ProjectHistoryView = lazy(() => import('./project/ProjectHistoryView'));
 const PluginsPage = lazy(() => import('./PluginsPage'));
-const SettingsDialog = lazy(() => import('./SettingsDialog'));
 const AboutDialog = lazy(() => import('./AboutDialog'));
 const SchematicCanvas = memo(Canvas);
 const RetainedLayoutEditor = memo(LayoutEditor);
@@ -492,7 +498,9 @@ function matchesAssemblyReport(report: ModelCheckReport, project: Project | null
 
 function ToolButton({
   label,
+  shortcut,
   hint = label,
+  className = '',
   active,
   disabled,
   opensDialog = false,
@@ -504,7 +512,9 @@ function ToolButton({
   children,
 }: {
   label: string;
+  shortcut?: EditorShortcut;
   hint?: string;
+  className?: string;
   active?: boolean;
   disabled?: boolean;
   opensDialog?: boolean;
@@ -519,8 +529,9 @@ function ToolButton({
     <button
       ref={buttonRef}
       type="button"
-      className={`tool-button${active ? ' active' : ''}`}
+      className={`tool-button${active ? ' active' : ''}${className ? ' ' + className : ''}`}
       aria-label={label}
+      aria-keyshortcuts={shortcut && editorShortcutKeys(shortcut)}
       title={hint}
       aria-pressed={opensDialog ? undefined : active}
       aria-haspopup={opensDialog ? 'dialog' : undefined}
@@ -916,6 +927,7 @@ export default function Workbench({
   const [drawingTransition, setDrawingTransition] = useState<DrawingTransition | null>(null);
   const drawingPanelId = useId();
   const drawingEditor = useRef<ComponentDrawingHandle>(null);
+  const toggleSourceFiles = useRef<() => void>(null);
   const drawingPresentation = useRef(defaultDrawingPresentation);
   const drawingHost = useRef<HTMLDivElement>(null);
   const drawingTrigger = useRef<HTMLButtonElement>(null);
@@ -926,6 +938,7 @@ export default function Workbench({
   const [canvasFocus, setCanvasFocus] = useState<
     | (RuleCheckFocus & {
         kind: 'erc' | 'drc';
+        component?: true;
         revision: number;
         sheetId?: string;
         sessionId?: string;
@@ -938,8 +951,10 @@ export default function Workbench({
   const [modelComponentFocus, setModelComponentFocus] = useState<
     (ModelComponentFocus & { revision: number; sessionId?: string }) | null
   >(null);
+  const [sourceFocus, setSourceFocus] = useState<SourceFocus | null>(null);
   useEffect(() => {
     if (active && screen === 'workspace') return;
+    setSourceFocus(null);
     setCanvasFocus(null);
     setModelComponentFocus(null);
   }, [active, screen]);
@@ -971,6 +986,7 @@ export default function Workbench({
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   useEffect(() => {
     if (!modal && !confirmation) return;
+    setSourceFocus(null);
     setCanvasFocus(null);
     setModelComponentFocus(null);
   }, [modal, confirmation]);
@@ -982,7 +998,20 @@ export default function Workbench({
   const [savingProject, setSavingProject] = useState(false);
   const browserAssembly = useRef<BrowserAssembly | null>(initialBrowserAssembly ?? null);
   const confirmBusyRef = useRef(false);
-  const [view, setView] = useState<EditorView>(sourceDraft !== null ? 'source' : 'canvas');
+  const [editors, setPanes] = useState(() =>
+    initialEditorPanes(sourceDraft !== null ? 'source' : 'canvas'),
+  );
+  const [preparing, setPreparing] = useState<{ view: EditorView; pane: EditorPane } | null>(null);
+  // Reserve the new column before preparing its contents. Only committed views render.
+  const panes =
+    !editors.right && preparing?.pane === 'right' ? { ...editors, right: preparing.view } : editors;
+  const { view } = panes;
+  const split = panes.right !== null;
+  const showing = (mode: EditorView) => editors.left === mode || editors.right === mode;
+  const paneOf = (mode: EditorView): EditorPane => (panes.right === mode ? 'right' : 'left');
+  function setView(next: EditorView, target?: EditorTarget) {
+    setPanes((current) => selectEditor(current, next, target));
+  }
   const canDownloadModels = Boolean(
     active &&
       screen === 'workspace' &&
@@ -1001,8 +1030,7 @@ export default function Workbench({
   useEffect(() => {
     if (modal === 'spice-models' && !canDownloadModels) setModal(null);
   }, [modal, canDownloadModels]);
-  const [preparingView, setPreparingView] = useState<EditorView | null>(null);
-  const preparingLayout = (preparingView ?? view) === 'layout';
+  const preparingLayout = preparing?.view === 'layout' || showing('layout');
   useEffect(() => {
     if (
       !active ||
@@ -1069,20 +1097,21 @@ export default function Workbench({
   const [gitDestination, setGitDestination] = useState(0);
   // A file from the evidence of an answer covers the project's own Source files.
   const [openedCitation, setOpenedCitation] = useState<Opened | null>(null);
-  const citation = view === 'source' ? openedCitation : null;
-  const sourceVisible =
-    active && screen === 'workspace' && view === 'source' && !citation && !drawingOpen;
+  const citation = showing('source') ? openedCitation : null;
+  const sourcePresented =
+    active && screen === 'workspace' && showing('source') && !citation && !drawingOpen;
+  const sourceActive = sourcePresented && view === 'source';
   const retainedNativeSource = useRef<ReturnType<ProjectCore['getNativeFiles']>>({
     entry: '',
     files: [],
   });
   const nativeSource = useMemo(() => {
     if (!project) return { entry: '', files: [] };
-    if (sourceVisible || sourceDraft !== null) return core.getNativeFiles();
+    if (sourcePresented || sourceDraft !== null) return core.getNativeFiles();
     // Hidden editors keep their presentation snapshot. Reveal reads the current
     // Core synchronously, before CodeMirror's layout-effect synchronization.
     return retainedNativeSource.current;
-  }, [core, project, sourceDraft, sourceVisible]);
+  }, [core, project, sourceDraft, sourcePresented]);
   useLayoutEffect(() => {
     // An abandoned render cannot publish an uncommitted Source baseline.
     retainedNativeSource.current = nativeSource;
@@ -1098,9 +1127,16 @@ export default function Workbench({
   const [sidebarVisible, setSidebarVisible] = useState(true);
   const [conversationDock, setConversationDock] = useState<HTMLElement | null>(null);
   const toggleSidebar = useCallback(() => setSidebarVisible((value) => !value), []);
-  const [rightSidebarVisible, setRightSidebarVisible] = useState(true);
-  const showRightSidebar = useCallback(() => setRightSidebarVisible(true), []);
-  const toggleRightSidebar = useCallback(() => setRightSidebarVisible((value) => !value), []);
+  const rightSidebarVisible = sidebarShown(panes);
+  const showRightSidebar = useCallback(() => {
+    setPanes((current) => setEditorSidebar(current, current.view, true));
+  }, []);
+  const toggleRightSidebar = useCallback((mode?: EditorView) => {
+    setPanes((current) => {
+      const target = mode ?? current.view;
+      return setEditorSidebar(current, target, !sidebarShown(current, target));
+    });
+  }, []);
   const drawingSidebarSizing = view === '3d' ? assemblySidebarSizing : planarSidebarSizing;
   const schematicNavigationEligible = Boolean(
     schematicNavigationRequest &&
@@ -1144,8 +1180,7 @@ export default function Workbench({
   const rightSidebarAvailable =
     screen === 'workspace' &&
     Boolean(doc) &&
-    view !== 'source' &&
-    (view !== '3d' || Boolean(project?.pcb));
+    (view === 'canvas' || (view !== 'source' && Boolean(project?.pcb)));
   const simulationVisible = spiceAvailable && simulationEnabled && view === 'canvas';
   const powerSimulationVisible = powerSimulationAvailable && schematicAnalysis === 'power' && view === 'canvas';
   const waveformVisible = (simulationVisible && waveformRequested) || (powerSimulationVisible && powerWaveforms);
@@ -1695,14 +1730,14 @@ export default function Workbench({
   }>({ documentKey, entries: [{ screen: 'home', view: 'canvas', citation: null }], index: 0 });
   useEffect(() => {
     setNavigation((current) => {
-      const next = { screen, view, citation };
+      const next = { screen, view, citation: view === 'source' ? citation : null };
       if (current.documentKey !== documentKey) return { documentKey, entries: [next], index: 0 };
       const entry = current.entries[current.index];
       if (
         entry.screen === screen &&
         (screen !== 'workspace' ||
           (entry.view === view &&
-            JSON.stringify(entry.citation?.file) === JSON.stringify(citation?.file)))
+            JSON.stringify(entry.citation?.file) === JSON.stringify(next.citation?.file)))
       )
         return current;
       const entries = [...current.entries.slice(0, current.index + 1), next].slice(-40);
@@ -1808,7 +1843,7 @@ export default function Workbench({
   const directoryObservation = useProjectDirectory(
     fileId,
     filename,
-    sourceVisible,
+    sourcePresented,
     nativeSource.files.some((file) => file.name === selectedSourceFile) ? '' : selectedSourceFile,
   );
   const sourceFiles = useMemo(() => {
@@ -1832,6 +1867,8 @@ export default function Workbench({
   const sourceDraftActionsBlocked =
     Boolean(coreSnapshot.editingBlocked) ||
     (diskObservationSelected && coreSnapshot.sourceDraft !== null);
+  const canCopySource = !!activeSourceFile && !('pdf' in activeSourceFile && activeSourceFile.pdf);
+  const canApplySource = selectedSourcePending && !sourceReadOnly && !sourceDraftActionsBlocked;
   const canRefreshProjectFiles = Boolean(fileId && typeof window !== 'undefined' && window.openpe);
   const [nativeProjectDirty] = useState(createNativeProjectDirtyChecker);
   const dirty = useMemo(
@@ -2039,6 +2076,12 @@ export default function Workbench({
   const closingDocument = useRef(false);
   const schematicViewport = useRef<{ id: string; viewport: CanvasViewport } | null>(null);
   const sheetViewports = useRef(new Map<string, CanvasViewport>());
+  // The keyed canvas reads its starting camera once. Live camera writes should
+  // not become new props on the next unrelated Workbench render.
+  const initialSheetViewport = useMemo(
+    () => (doc ? sheetViewports.current.get(doc.id) : undefined),
+    [doc?.id, editorReset],
+  );
   const activeDrawingId = useRef(doc?.id);
   activeDrawingId.current = doc?.id;
   useLayoutEffect(
@@ -2343,26 +2386,35 @@ export default function Workbench({
     [core],
   );
   const sourcePreparation = useRef<AbortController | null>(null);
-  const editorPreparation = useRef<AbortController | null>(null);
+  const editorPreparation = useRef<{
+    controller: AbortController;
+    pane: EditorPane;
+    focusedPeer: EditorView | null;
+  } | null>(null);
   const editorProjectTitle = projectDisplayName(filename, project);
   // Keep the same overlay mounted across navigation, lazy import and board preparation.
-  const openingAssembly = assemblyPhase === 'opening' && view === '3d' && !!project?.pcb;
-  const editorLoading = preparingView ?? (openingAssembly ? '3d' : null);
+  const openingAssembly = assemblyPhase === 'opening' && showing('3d') && !!project?.pcb;
+  function loadingView(side: EditorPane) {
+    if (preparing?.pane === side) return preparing.view;
+    return openingAssembly && panes[side] === '3d' ? '3d' : null;
+  }
+  const activeEditorLoading = Boolean(loadingView(paneOf(view)));
   const navigationIntent = useRef(0);
   function cancelPendingNavigation() {
     navigationIntent.current++;
     sourcePreparation.current?.abort();
-    editorPreparation.current?.abort();
+    editorPreparation.current?.controller.abort();
     setSchematicNavigationRequest(null);
     setCanvasFocus(null);
     setModelComponentFocus(null);
+    setSourceFocus(null);
     return navigationIntent.current;
   }
   useLayoutEffect(
     () => () => sourcePreparation.current?.abort(),
     [core, sourceDraft, coreSnapshot.revision, active],
   );
-  useLayoutEffect(() => () => editorPreparation.current?.abort(), [core, active]);
+  useLayoutEffect(() => () => editorPreparation.current?.controller.abort(), [core, active]);
   async function applySource(signal?: AbortSignal): Promise<Project | null> {
     signal?.throwIfAborted();
     const pending = core.getSnapshot().sourceDraft !== null;
@@ -2420,47 +2472,54 @@ export default function Workbench({
     showLoading = false,
     preserveDrawing = false,
     opened: Opened | null = null,
+    target?: EditorTarget,
   ) {
     signal?.throwIfAborted();
     if (showLoading && editComposing.current) return false;
     const intent = cancelPendingNavigation();
-    const control =
-      showLoading && next !== view && active && screen === 'workspace' && !document.hidden
-        ? new AbortController()
+    const pane = !target || target === 'single' ? paneOf(view) : target;
+    const request: typeof editorPreparation.current =
+      showLoading && !showing(next) && active && screen === 'workspace' && !document.hidden
+        ? { controller: new AbortController(), pane, focusedPeer: null }
         : null;
-    const navigationSignal = control?.signal ?? signal;
+    const navigationSignal = request?.controller.signal ?? signal;
     try {
-      if (control) {
-        editorPreparation.current = control;
-        setPreparingView(next);
-        await paintLoading(control.signal);
+      if (request) {
+        editorPreparation.current = request;
+        setPreparing({ view: next, pane });
+        await paintLoading(request.controller.signal);
         const opening = core.getSnapshot();
         if (next === 'layout' && !layoutOpened && opening.sourceDraft === null && opening.project?.pcb) {
           // Read existing pours while the editor module loads. Source and
           // navigation are rechecked below before changing the active view.
           void loadLayoutEditor().catch(() => undefined);
-          await pcbDisplay.open(opening.project.pcb, control.signal);
+          await pcbDisplay.open(opening.project.pcb, request.controller.signal);
         }
       }
+      if (request && editComposing.current) return false;
       if (next !== 'source' && !(await applySource(navigationSignal))) return false;
       navigationSignal?.throwIfAborted();
       if (intent !== navigationIntent.current) return false;
       if (next === 'source' && !opened) setSourceOpened(true);
-      if (next === '3d' && next !== view)
+      if (next === '3d' && !showing('3d'))
         setAssemblyPhase(core.getSnapshot().project?.pcb ? 'opening' : 'open');
       if (next === 'layout') setLayoutOpened(true);
       if (next === 'layout' || next === '3d') retryLayoutSync();
       if ((next !== view || opened) && !preserveDrawing) setModal(null);
-      setOpenedCitation(opened);
-      setView(next);
+      if (next === 'source') setOpenedCitation(opened);
+      if (request?.focusedPeer) {
+        // A click in the other pane during preparation owns focus after the reveal.
+        const focus = request.focusedPeer;
+        setPanes((current) => ({ ...selectEditor(current, next, pane), view: focus }));
+      } else setView(next, target);
       return true;
     } catch (error) {
-      if (control?.signal.aborted) return false;
+      if (request?.controller.signal.aborted) return false;
       throw error;
     } finally {
-      if (control && editorPreparation.current === control) {
+      if (request && editorPreparation.current === request) {
         editorPreparation.current = null;
-        setPreparingView(null);
+        setPreparing(null);
       }
     }
   }
@@ -2896,7 +2955,7 @@ export default function Workbench({
           const target = drawingOpen
             ? drawingHost.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
             : workspaceElement.current?.querySelector<HTMLElement>(
-                '.editor-view-switch [aria-pressed="true"]',
+                '.editor-mode-bar[data-active] .editor-view-switch [aria-pressed="true"]',
               );
           target?.focus({ preventScroll: true });
         });
@@ -3267,7 +3326,7 @@ export default function Workbench({
     () =>
       active &&
       !editComposing.current &&
-      !editorPreparation.current &&
+      !activeEditorLoading &&
       !modal &&
       !confirmation &&
       !core.getSnapshot().editingBlocked &&
@@ -3275,6 +3334,44 @@ export default function Workbench({
   );
   const showSettings = useEditorAction(() => {
     if (canUseEditCommands()) setModal('settings');
+  });
+  const runEditorShortcut = useEditorAction((action: EditorShortcut) => {
+    if (
+      screen !== 'workspace' ||
+      !doc ||
+      projectOpening ||
+      schematicComposing.current ||
+      !canUseEditCommands()
+    )
+      return;
+    if (action === 'leftPanel') return toggleSidebar();
+    if (action === 'rightPanel') {
+      if (drawingOpen) drawingEditor.current?.toggleSidebar();
+      else if (rightSidebarAvailable) toggleRightSidebar();
+      return;
+    }
+    if (drawingOpen) return;
+    switch (action) {
+      case 'sourceFiles':
+        if (sourceActive) toggleSourceFiles.current?.();
+        return;
+      case 'split':
+        if (preparing) return;
+        if (panes.right) void keepEditor(view === panes.left ? panes.right : panes.left);
+        else openEditorSplit();
+        return;
+      case 'parts':
+        void openPartsList();
+        return;
+      case 'history':
+        void openHistory();
+        return;
+      case 'rules':
+        openRuleSettings();
+        return;
+      default:
+        void selectEditorView(action, paneOf(view));
+    }
   });
   useEffect(() => {
     if (!active) return;
@@ -3285,22 +3382,26 @@ export default function Workbench({
       editComposing.current = false;
     };
     const commandKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      const composing = editComposing.current || event.isComposing || event.keyCode === 229;
+      // Capture before controls that handle their own saves or stop key propagation.
+      const action = editorShortcut(event);
+      if (action || (projectSaveShortcut(event) && (composing || event.repeat))) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (action && !composing && !event.repeat) runEditorShortcut(action);
+        return;
+      }
       if (!isCommandModifier(event)) return;
       if (
-        (editComposing.current || event.isComposing || event.keyCode === 229) &&
+        composing &&
         ['a', 'c', 'f', 'v', 'x', 'y', 'z', ','].includes(event.key.toLowerCase())
       ) {
         event.preventDefault();
         event.stopPropagation();
         return;
       }
-      if (
-        event.key !== ',' ||
-        event.defaultPrevented ||
-        event.altKey ||
-        event.shiftKey ||
-        !canUseEditCommands()
-      )
+      if (event.key !== ',' || event.altKey || event.shiftKey || !canUseEditCommands())
         return;
       event.preventDefault();
       event.stopPropagation();
@@ -3317,7 +3418,7 @@ export default function Workbench({
       window.removeEventListener('blur', end);
       window.removeEventListener('keydown', commandKey, true);
     };
-  }, [active, canUseEditCommands, showSettings]);
+  }, [active, canUseEditCommands, runEditorShortcut, showSettings]);
   useEffect(() => {
     function key(e: KeyboardEvent) {
       const el = e.target as HTMLElement;
@@ -3328,23 +3429,24 @@ export default function Workbench({
         e.isComposing ||
         e.keyCode === 229 ||
         editComposing.current ||
-        editorPreparation.current ||
+        activeEditorLoading ||
         hasOpenOverlay()
       )
         return;
+      const saveShortcut = projectSaveShortcut(e);
       if (projectOpening) {
         const key = e.key.toLowerCase();
-        if (e.key === 'Escape' || (isCommandModifier(e) && ['w', 'o', 's'].includes(key))) {
+        if (e.key === 'Escape' || saveShortcut || (isCommandModifier(e) && ['w', 'o'].includes(key))) {
           e.preventDefault();
-          if (e.repeat || key === 's') return;
+          if (e.repeat || saveShortcut) return;
           if (key === 'o') open();
           else cancelProjectOpen();
         }
         return;
       }
-      if (isCommandModifier(e) && e.key.toLowerCase() === 's') {
+      if (saveShortcut) {
         e.preventDefault();
-        if (screen === 'workspace') void save(e.shiftKey);
+        if (screen === 'workspace' && !modal && !confirmation) void save(saveShortcut === 'saveAs');
         return;
       }
       if (input || screen === 'plugins' || el.closest('.chat-panel')) return;
@@ -3895,7 +3997,7 @@ export default function Workbench({
         const available = nativeActionAvailability();
         if (available !== true) return available;
         return (
-          (sourceVisible && !modal && !!core.getSnapshot().project) ||
+          (sourceActive && !modal && !!core.getSnapshot().project) ||
           'Open the active Source editor before selecting a file.'
         );
       },
@@ -4190,7 +4292,7 @@ export default function Workbench({
     const mutableSelection = picked && !propertiesDraftPending();
     const drawing = canEditDesign
       ? (workspaceElement.current?.querySelector<EditTarget>(
-          '.file-editor-surface:not([hidden]) :is([data-testid="schematic-canvas"], [data-testid="layout-canvas"], .pcb-model-canvas)',
+          '.file-editor-surface[data-active]:not([hidden]) :is([data-testid="schematic-canvas"], [data-testid="layout-canvas"], .pcb-model-canvas)',
         ) ?? null)
       : null;
     const layoutSelect = view === 'layout' && drawing?.dataset.layoutEdit === 'select';
@@ -4354,6 +4456,7 @@ export default function Workbench({
           ? [
               {
                 label: 'Save',
+                keyShortcuts: 'Control+S Meta+S',
                 disabled: savingProject,
                 separatorBefore: true,
                 run: () => {
@@ -4362,6 +4465,7 @@ export default function Workbench({
               },
               {
                 label: 'Save as',
+                keyShortcuts: 'F12',
                 disabled: savingProject,
                 run: () => {
                   void save(true);
@@ -4386,11 +4490,21 @@ export default function Workbench({
                 disabled: !mayRevertProject,
                 run: requestProjectRevert,
               },
-              ...(sourceVisible
+              ...(sourceActive
                 ? [
                     {
-                      label: 'Discard changes',
+                      label: 'Copy file contents',
                       separatorBefore: true,
+                      disabled: !canCopySource,
+                      run: () => onSourceCopy(),
+                    },
+                    {
+                      label: diskObservationSelected ? 'Save file' : 'Apply Source edits',
+                      disabled: !canApplySource,
+                      run: () => void onSourceApply(),
+                    },
+                    {
+                      label: 'Discard changes',
                       disabled: !selectedSourcePending || sourceDraftActionsBlocked,
                       run: () => onSourceDiscard(),
                     },
@@ -4427,6 +4541,7 @@ export default function Workbench({
           ? [
               {
                 label: editorViewLabels.canvas,
+                keyShortcuts: editorShortcutKeys('canvas'),
                 separatorBefore: true,
                 run: async () => {
                   if (await changeView('canvas', undefined, true)) setScreen('workspace');
@@ -4434,18 +4549,21 @@ export default function Workbench({
               },
               {
                 label: editorViewLabels.layout,
+                keyShortcuts: editorShortcutKeys('layout'),
                 run: async () => {
                   if (await changeView('layout', undefined, true)) setScreen('workspace');
                 },
               },
               {
                 label: editorViewLabels['3d'],
+                keyShortcuts: editorShortcutKeys('3d'),
                 run: async () => {
                   if (await changeView('3d', undefined, true)) setScreen('workspace');
                 },
               },
               {
                 label: editorViewLabels.source,
+                keyShortcuts: editorShortcutKeys('source'),
                 run: async () => {
                   if (await changeView('source', undefined, true)) setScreen('workspace');
                 },
@@ -4472,6 +4590,7 @@ export default function Workbench({
                 : []),
               {
                 label: sidebarVisible ? 'Hide left panel' : 'Show left panel',
+                keyShortcuts: editorShortcutKeys('leftPanel'),
                 run: toggleSidebar,
                 separatorBefore: true,
               },
@@ -4479,7 +4598,8 @@ export default function Workbench({
                 ? [
                     {
                       label: rightSidebarVisible ? 'Hide right panel' : 'Show right panel',
-                      run: toggleRightSidebar,
+                      keyShortcuts: editorShortcutKeys('rightPanel'),
+                      run: () => toggleRightSidebar(),
                     },
                   ]
                 : []),
@@ -5246,21 +5366,13 @@ export default function Workbench({
     () => (
       <SidebarToggle
         side="left"
+        shortcut="leftPanel"
+        nativeTitle={hasNativeTitlebar}
         visible={sidebarVisible}
         onToggle={toggleSidebar}
       />
     ),
-    [sidebarVisible, toggleSidebar],
-  );
-  const rightSidebarAction = useMemo(
-    () => (
-      <SidebarToggle
-        visible={rightSidebarVisible}
-        onToggle={toggleRightSidebar}
-        className="editor-sidebar-toggle"
-      />
-    ),
-    [rightSidebarVisible, toggleRightSidebar],
+    [hasNativeTitlebar, sidebarVisible, toggleSidebar],
   );
   const currentThermalPresentation =
     active &&
@@ -5655,31 +5767,28 @@ export default function Workbench({
     layoutSyncStatus.error,
     requestRuleCheck,
   ]);
+  const projectHistoryButtons = useMemo(
+    () => (
+      <EditorHistoryButtons
+        onUndo={coreSnapshot.canUndo ? undoStep : undefined}
+        onRedo={coreSnapshot.canRedo ? redoStep : undefined}
+      />
+    ),
+    [coreSnapshot.canUndo, coreSnapshot.canRedo, undoStep, redoStep],
+  );
   const undoAction = useMemo(
     () => (
       <>
         {projectRevertAction}
-        <ToolButton
-          label="Undo"
-          disabled={parasiticsVisible || !coreSnapshot.canUndo}
-          onClick={undoStep}
-        >
-          <Undo2 size={16} />
-        </ToolButton>
-        <ToolButton
-          label="Redo"
-          disabled={parasiticsVisible || !coreSnapshot.canRedo}
-          onClick={redoStep}
-        >
-          <Redo2 size={16} />
-        </ToolButton>
+        {parasiticsVisible ? <EditorHistoryButtons /> : projectHistoryButtons}
       </>
     ),
-    [coreSnapshot.canUndo, coreSnapshot.canRedo, parasiticsVisible, projectRevertAction, undoStep, redoStep],
+    [parasiticsVisible, projectRevertAction, projectHistoryButtons],
   );
   const onSourceChange = useCallback(
     (value: string) => {
       if (!activeSourceFile || sourceReadOnly || core.getSnapshot().editingBlocked) return;
+      setSourceFocus(null);
       if (diskObservationSelected) directoryObservation.change(activeSourceFile.name, value);
       else core.updateNativeSource(activeSourceFile.name, value);
     },
@@ -5692,7 +5801,13 @@ export default function Workbench({
     ],
   );
   const onSourceApply = useEditorAction(async () => {
-    if (nativeActionAvailability() !== true || editComposing.current) return;
+    if (
+      !sourceActive ||
+      !canApplySource ||
+      nativeActionAvailability() !== true ||
+      editComposing.current
+    )
+      return;
     if (diskObservationSelected && activeSourceFile) {
       try {
         await directoryObservation.save(activeSourceFile.name, {
@@ -5707,7 +5822,7 @@ export default function Workbench({
     } else await applySource();
   });
   const onSourceDiscard = useEditorAction(() => {
-    if (!sourceVisible || nativeActionAvailability() !== true || editComposing.current) return;
+    if (!sourceActive || nativeActionAvailability() !== true || editComposing.current) return;
     const basis = core.getSnapshot();
     const name = diskObservationSelected ? activeSourceFile?.name : undefined;
     const fileRevision = directoryObservation.pendingRevision();
@@ -5741,12 +5856,12 @@ export default function Workbench({
       },
     });
   });
-  const onSourceCopy = useEditorAction(
-    () =>
-      void navigator.clipboard
-        .writeText(activeSourceFile?.source ?? '')
-        .catch(() => reportError('Clipboard access is unavailable.')),
-  );
+  const onSourceCopy = useEditorAction(() => {
+    if (!sourceActive || !canCopySource || editComposing.current) return;
+    void navigator.clipboard
+      .writeText(activeSourceFile.source)
+      .catch(() => reportError('Clipboard access is unavailable.'));
+  });
   const editorGrids = useMemo(() => {
     const settings = (gridView: GridView) => ({
       ...editorGridSettings(gridView, appearanceSettings.appearance, appearanceSettings.update),
@@ -5755,9 +5870,9 @@ export default function Workbench({
     });
     return { canvas: settings('canvas'), layout: settings('layout'), '3d': settings('3d') };
   }, [active, appearanceSettings, screen]);
-  const gridDensityControl = useMemo(
-    () => (
-      <GridDensityControl {...editorGrids[view === 'source' ? 'canvas' : view]}>
+  const gridControls = useMemo(() => {
+    const control = (mode: GridView) => (
+      <GridDensityControl {...editorGrids[mode]}>
         {appearanceSettings.error && (
           <ToolButton
             label={appearanceSettings.error}
@@ -5768,9 +5883,9 @@ export default function Workbench({
           </ToolButton>
         )}
       </GridDensityControl>
-    ),
-    [appearanceSettings.error, editorGrids, reportError, view],
-  );
+    );
+    return { canvas: control('canvas'), layout: control('layout'), '3d': control('3d') };
+  }, [appearanceSettings.error, editorGrids, reportError]);
   const highlightComponent = useEditorAction(
     async (origin: ComponentHighlightOrigin, mode: ComponentMode) => {
       const snapshot = core.getSnapshot();
@@ -5788,6 +5903,9 @@ export default function Workbench({
       )
         return;
       const target = resolveComponentHighlight(snapshot.project, origin, mode);
+      const source = target.view === 'source'
+        ? locateSourceRecord(core.getNativeFiles().files, target)
+        : undefined;
       setModelCheckFocus(null);
       if (!(await changeView(target.view))) return;
       const current = core.getSnapshot();
@@ -5800,11 +5918,20 @@ export default function Workbench({
         propertiesDraftPending()
       )
         return;
+      if (target.view === 'source') {
+        if (!source) return;
+        setSelectedSourceFile(source.file);
+        setSourceFocus({
+          ...source, request: ++ruleFocusSequence.current, revision: snapshot.revision,
+        });
+        return;
+      }
       if (target.view === '3d') {
         setModelComponentFocus({
           request: ++ruleFocusSequence.current,
           revision: snapshot.revision,
           board: target.board,
+          component: true,
           footprintId: target.footprintId,
           footprintIds: target.footprintIds,
         });
@@ -5825,6 +5952,7 @@ export default function Workbench({
         request: ++ruleFocusSequence.current,
         revision: snapshot.revision,
         kind: target.view === 'canvas' ? 'erc' : 'drc',
+        component: true,
         objectIds: target.view === 'canvas' ? [target.partId] : target.footprintIds ?? [target.footprintId],
         location: target.location,
         ...(target.view === 'canvas' ? { sheetId: target.sheetId } : { bounds: target.bounds }),
@@ -5835,7 +5963,8 @@ export default function Workbench({
     (origin: ComponentHighlightOrigin): CanvasMenuAction[] => {
       const snapshot = core.getSnapshot();
       if (!snapshot.project) return [];
-      return (['canvas', 'layout', '3d'] as const)
+      const icons = { canvas: SchematicIcon, layout: CircuitBoard, '3d': AssemblyIcon, source: Code2 };
+      return (['canvas', 'layout', '3d', 'source'] as const)
         .filter((mode) => mode !== origin.view)
         .map((mode) => {
           let reason =
@@ -5862,9 +5991,9 @@ export default function Workbench({
           }
           return {
             id: `highlight-${mode}`,
-            group: 'navigate',
-            label: `Highlight in ${editorViewLabels[mode]}`,
-            icon: ComponentHighlightIcon,
+            group: 'highlight',
+            label: editorViewLabels[mode],
+            icon: icons[mode],
             disabled: !!reason,
             description: reason || undefined,
             run: async () => {
@@ -5898,6 +6027,15 @@ export default function Workbench({
     (id: string) => componentActions({ view: '3d', id }),
     [componentActions],
   );
+  const sourceLinks = useMemo(
+    () => sourcePresented && sourceDraft === null && !diskObservationSelected
+      ? { pages, board: project?.pcb, componentActions, reportError } : undefined,
+    [sourcePresented, sourceDraft, diskObservationSelected, pages, project?.pcb, componentActions, reportError],
+  );
+  const selectSourceFile = useCallback((name: string) => {
+    setSourceFocus(null);
+    setSelectedSourceFile(name);
+  }, []);
   const openPartsList = useEditorAction(async () => {
     if (!(await applySource())) return;
     setPropertiesDismissed(true);
@@ -5917,14 +6055,27 @@ export default function Workbench({
   const projectWindowActions = useMemo(
     () => (
       <>
-        <ToolButton label="List" opensDialog active={modal === 'parts'} onClick={openPartsList}>
+        <ToolButton
+          label="List"
+          shortcut="parts"
+          opensDialog
+          active={modal === 'parts'}
+          onClick={openPartsList}
+        >
           <List size={17} aria-hidden="true" />
         </ToolButton>
-        <ToolButton label="Git" opensDialog active={modal === 'history'} onClick={openHistory}>
+        <ToolButton
+          label="Git"
+          shortcut="history"
+          opensDialog
+          active={modal === 'history'}
+          onClick={openHistory}
+        >
           <GitIcon size={17} aria-hidden="true" />
         </ToolButton>
         <ToolButton
           label="Rules"
+          shortcut="rules"
           opensDialog
           active={ruleSettingsOpen}
           disabled={Boolean(coreSnapshot.editingBlocked)}
@@ -5970,7 +6121,7 @@ export default function Workbench({
   });
   const modelDownloadsOpen = modal === 'spice-models';
   const powerChooserOpen = modal === 'power';
-  const schematicCanvasView = view === 'canvas';
+  const schematicCanvasView = showing('canvas');
   const sheetPlacementDisabled =
     sourcePending || Boolean(coreSnapshot.editingBlocked) || pages.length >= maxSchematicPages;
   // These groups have no design/selection/history dependency. Retain their JSX
@@ -6068,10 +6219,133 @@ export default function Workbench({
       activateSchematicTool,
     ],
   );
-  const selectEditorView = useEditorAction((next: EditorView) => {
+  const selectEditorView = useEditorAction((next: EditorView, pane?: EditorPane) => {
     cancelProjectOpen();
-    return changeView(next, undefined, true);
+    return changeView(next, undefined, true, false, null, pane);
   });
+  const keepEditor = useEditorAction((next: EditorView) =>
+    changeView(next, undefined, true, false, next === 'source' ? citation : null, 'single'),
+  );
+  function openEditorSplit() {
+    void selectEditorView(view === 'canvas' ? 'layout' : 'canvas', 'right');
+  }
+  function editorModeBar(side: EditorPane, mode: EditorView) {
+    const other = side === 'left' ? panes.right : panes.left;
+    return (
+      <div
+        className="editor-mode-bar"
+        data-pane={side}
+        data-active={mode === view || undefined}
+        hidden={!projectEditorVisible}
+        inert={drawingOpen}
+      >
+        <EditorViewSwitch
+          view={mode}
+          active={mode === view}
+          pane={split ? side : undefined}
+          onChange={selectEditorView}
+        />
+        <div
+          className="editor-mode-actions"
+          role="group"
+          aria-label={
+            split ? (side === 'left' ? 'Left pane actions' : 'Right pane actions') : 'Project actions'
+          }
+        >
+          {!split && projectWindowActions}
+          {!split && !projectOpening && (
+            <ToolButton
+              className="editor-split-button"
+              label="Split editor"
+              shortcut="split"
+              onKeyDown={guardButtonActivation}
+              onKeyUp={guardButtonActivation}
+              onClick={openEditorSplit}
+            >
+              <SplitEditorIcon />
+            </ToolButton>
+          )}
+          {(mode === 'canvas' || (mode !== 'source' && Boolean(project?.pcb))) && (
+            <SidebarToggle
+              visible={sidebarShown(panes, mode)}
+              shortcut={mode === view ? 'rightPanel' : undefined}
+              onToggle={() => toggleRightSidebar(mode)}
+              className="editor-sidebar-toggle"
+            />
+          )}
+          {split && other && (
+            <ToolButton
+              className="editor-pane-close"
+              label={side === 'left' ? 'Close left pane' : 'Close right pane'}
+              shortcut={mode === view ? 'split' : undefined}
+              onKeyDown={guardButtonActivation}
+              onKeyUp={guardButtonActivation}
+              onClick={() => void keepEditor(other)}
+            >
+              <ClosePaneIcon side={side} />
+            </ToolButton>
+          )}
+        </div>
+      </div>
+    );
+  }
+  // Capture before React collects the drawing's pointer-down capture handlers.
+  // Otherwise the first click would still see the previous active prop.
+  const activatePane = useEditorAction((event: Event) => {
+    if (!panes.right || modal || confirmation || !(event.target instanceof Element)) return;
+    const surface = event.target.closest<HTMLElement>('.file-editor-surface:not([hidden])');
+    if (!surface || !workspaceElement.current?.contains(surface)) return;
+    const mode = surface.dataset.pane === 'right' ? panes.right : panes.left;
+    const request = editorPreparation.current;
+    if (surface.inert || request?.pane === surface.dataset.pane) return;
+    if (request) request.focusedPeer = mode;
+    if (view === mode) return;
+    if (editComposing.current || core.getSnapshot().sourceDraft !== null) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.type === 'focusin' && (event.target instanceof HTMLElement || event.target instanceof SVGElement))
+        event.target.blur();
+      if (!editComposing.current && event.type !== 'click') void changeView(mode);
+      return;
+    }
+    if (!request) cancelPendingNavigation();
+    if (event.type === 'pointerdown') flushSync(() => setView(mode));
+    else setView(mode);
+  });
+  useLayoutEffect(() => {
+    if (!split || !active || screen !== 'workspace' || drawingOpen || projectOpening) return;
+    const events = ['pointerdown', 'focusin', 'click'];
+    for (const name of events) document.addEventListener(name, activatePane, true);
+    return () => {
+      for (const name of events) document.removeEventListener(name, activatePane, true);
+    };
+  }, [split, active, screen, drawingOpen, projectOpening, activatePane]);
+  function editorSurface(mode: EditorView) {
+    const side = paneOf(mode);
+    return {
+      'data-pane': side,
+      'data-active': view === mode || undefined,
+      hidden: !showing(mode),
+      inert: Boolean(loadingView(side)),
+    };
+  }
+  function editorLoader(side: EditorPane) {
+    const mode = loadingView(side);
+    if (!mode) return null;
+    return (
+      <div className="editor-mode-loading" data-editor-mode-loading data-pane={side}>
+        <WorkspaceLoading
+          panel
+          label={
+            mode !== 'source' && sourcePending
+              ? `Validating Source edits before opening ${editorViewLabels[mode]}`
+              : `Preparing the ${editorViewLabels[mode]} editor`
+          }
+          detail={editorProjectTitle}
+        />
+      </div>
+    );
+  }
   const openRequest = useRef(0);
   const openRead = useEditorAction(async (file: FileCitation) => {
     if (!active || screen !== 'workspace' || editComposing.current || confirmation) return;
@@ -6160,7 +6434,10 @@ export default function Workbench({
       exampleList.sections,
       sourcePending,
       coreSnapshot.editingBlocked,
-      sourceVisible,
+      sourceActive,
+      canCopySource,
+      canApplySource,
+      diskObservationSelected,
       selectedSourcePending,
       sourceDraftActionsBlocked,
       canRefreshProjectFiles,
@@ -6201,6 +6478,11 @@ export default function Workbench({
             />
           </nav>
         )}
+        {screen === 'workspace' && hasDocument && !projectOpening && !drawingOpen && split && (
+          <div className="editor-mode-actions" role="group" aria-label="Project actions">
+            {projectWindowActions}
+          </div>
+        )}
         {screen === 'workspace' && hasDocument && !projectOpening && (
           <RevealButton
             className="header-project-draw"
@@ -6236,6 +6518,8 @@ export default function Workbench({
       hasNativeTitlebar,
       headerFileOptions,
       runHeaderFileAction,
+      split,
+      projectWindowActions,
       drawingOpen,
       drawingDisabled,
       drawingPanelId,
@@ -6249,50 +6533,20 @@ export default function Workbench({
   const createWorkspaceProject = useEditorAction(() => newFile());
   const openWorkspaceProject = useEditorAction(() => void open());
   const openWorkspacePlugins = useEditorAction(openPlugins);
-  const workspaceNavigationActions = useMemo(
-    () => (
-      <>
-        <NavigationButton compact icon={House} label="Home" onClick={openWorkspaceHome} />
-        <NavigationButton
-          compact
-          icon={FolderPlus}
-          label="New project"
-          onClick={createWorkspaceProject}
-        />
-        <NavigationButton
-          compact
-          icon={FolderOpen}
-          label="Open project"
-          onClick={openWorkspaceProject}
-        />
-        <NavigationButton compact icon={Blocks} label="Plugins" onClick={openWorkspacePlugins} />
-      </>
-    ),
+  const railActions = useMemo(
+    () => ({
+      onHome: openWorkspaceHome,
+      onNew: createWorkspaceProject,
+      onOpen: openWorkspaceProject,
+      onPlugins: openWorkspacePlugins,
+      onSettings: () => setModal('settings'),
+    }),
     [openWorkspaceHome, createWorkspaceProject, openWorkspaceProject, openWorkspacePlugins],
   );
-  const openWorkspaceSettings = useCallback(() => setModal('settings'), []);
   const providerBusy = Boolean(runningSessions[activeSessionId]);
-  const workspaceNavigationSettings = useMemo(
-    () => (
-      <>
-        <div className="rail-spacer" />
-        {active && screen === 'workspace' && <DesktopUpdateButton />}
-        <AgentPicker
-          compact
-          provider={provider}
-          agents={agents}
-          onChange={setProvider}
-          disabled={providerBusy}
-        />
-        <NavigationButton
-          compact
-          icon={Settings}
-          label="Settings"
-          onClick={openWorkspaceSettings}
-        />
-      </>
-    ),
-    [provider, agents, setProvider, providerBusy, active, screen, openWorkspaceSettings],
+  const railAgentPicker = useMemo(
+    () => ({ provider, agents, onChange: setProvider, disabled: providerBusy }),
+    [provider, agents, setProvider, providerBusy],
   );
   const requestPropertiesSave = useEditorAction((saveAs: boolean) => {
     // The property commit has already advanced Core beyond this render's doc.
@@ -6476,17 +6730,16 @@ export default function Workbench({
     },
   );
 
-  const drawingStatusBar = useMemo(
-    () => (
+  const drawingStatusBars = useMemo(() => {
+    const bar = (mode: 'canvas' | '3d') => (
       <EditorStatusBar
-        className={view === '3d' ? 'model-editor-status' : 'schematic-editor-status'}
-        hidden={view !== 'canvas' && view !== '3d'}
-        active={active && screen === 'workspace'}
-        ruleStatus={ruleStatus}
-        modeActions={view === 'canvas' && schematicModeActions}
+        className={mode === '3d' ? 'model-editor-status' : 'schematic-editor-status'}
+        active={active && screen === 'workspace' && mode === view}
+        ruleStatus={mode === view && ruleStatus}
+        modeActions={mode === 'canvas' && schematicModeActions}
         centerCoordinates
         mode={
-          view === '3d'
+          mode === '3d'
             ? project?.pcb
               ? modelMode
               : 'Interaction mode'
@@ -6508,32 +6761,32 @@ export default function Workbench({
                 }[tool]
         }
         coordinates={
-          view === 'canvas' ? (
+          mode === 'canvas' ? (
             <CanvasCoordinates coordinates={coordinates} />
-          ) : view === '3d' && modelMode === 'Draw sketch' ? (
+          ) : modelMode === 'Draw sketch' ? (
             <ModelSketchCoordinates coordinates={modelSketchCoordinates} />
           ) : undefined
         }
         status={draftStatus || undefined}
-        actions={gridDensityControl}
+        actions={gridControls[mode]}
       />
-    ),
-    [
-      active,
-      screen,
-      view,
-      project?.pcb,
-      modelMode,
-      schematicMoveMode,
-      tool,
-      coordinates,
-      modelSketchCoordinates,
-      gridDensityControl,
-      draftStatus,
-      ruleStatus,
-      schematicModeActions,
-    ],
-  );
+    );
+    return { canvas: bar('canvas'), '3d': bar('3d') };
+  }, [
+    active,
+    screen,
+    view,
+    project?.pcb,
+    modelMode,
+    schematicMoveMode,
+    tool,
+    coordinates,
+    modelSketchCoordinates,
+    gridControls,
+    draftStatus,
+    ruleStatus,
+    schematicModeActions,
+  ]);
   const schematicViewFocus =
     canvasFocus?.kind === 'erc' &&
     canvasFocus.revision === coreSnapshot.revision &&
@@ -6616,22 +6869,14 @@ export default function Workbench({
             projects={projects}
             onProjectAction={onProjectAction}
             error={startupError}
-            onHome={openWorkspaceHome}
+            railActions={railActions}
             onNew={(brief) => newFile(undefined, brief)}
-            onOpen={() => void open()}
             onExample={(id) => newFile(id)}
             onRenameRecent={(id) => newFile(id, undefined, true)}
             onResume={onSelectProject}
             onNewSession={onNewProjectSession}
             onSessionAction={onProjectSessionAction}
-            onSettings={() => setModal('settings')}
-            onPlugins={openPlugins}
-            agentPicker={{
-              provider,
-              agents,
-              onChange: setProvider,
-              disabled: Boolean(runningSessions[activeSessionId]),
-            }}
+            agentPicker={railAgentPicker}
             composer={{
               provider,
               available: Boolean(agents.find((a) => a.id === provider)?.available),
@@ -6665,9 +6910,13 @@ export default function Workbench({
               schematicComposing.current = false;
             }}
           >
-            <nav className="nav-rail" aria-label="Workspace navigation">
-              {!hasNativeTitlebar && leftSidebarAction}
-              {workspaceNavigationActions}
+            <NavigationRail
+              page="workspace"
+              active={active && screen === 'workspace'}
+              actions={railActions}
+              agentPicker={railAgentPicker}
+              leading={!hasNativeTitlebar && leftSidebarAction}
+            >
               <ProjectNavigation
                 projects={projects}
                 active={active && screen === 'workspace'}
@@ -6683,8 +6932,7 @@ export default function Workbench({
                 onSelect={onSelectProject}
                 onNewSession={onNewProjectSession}
               />
-              {workspaceNavigationSettings}
-            </nav>
+            </NavigationRail>
             <div ref={setConversationDock} className="conversation-dock" />
             {sessions.map((session) => (
               <ConversationSession
@@ -6727,18 +6975,15 @@ export default function Workbench({
               className="editor"
               aria-busy={savingProject}
               data-editor-view={view}
+              data-split={split || undefined}
               data-drawing-open={drawingOpen || undefined}
               data-drawing-transition={drawingTransition ?? undefined}
             >
-              <div className="editor-mode-bar" hidden={!projectEditorVisible} inert={drawingOpen}>
-                <EditorViewSwitch view={view} onChange={selectEditorView} />
-                <div className="editor-mode-actions" role="group" aria-label="Project actions">
-                  {projectWindowActions}
-                  {(view === 'canvas' ||
-                    ((view === 'layout' || view === '3d') && Boolean(project?.pcb))) &&
-                    rightSidebarAction}
-                </div>
-              </div>
+              {editorModeBar('left', panes.left)}
+              {panes.right && editorModeBar('right', panes.right)}
+              {split && (
+                <WorkspaceDivider editors active={active && screen === 'workspace' && !drawingOpen} />
+              )}
               <div
                 key={editorReset}
                 className="editor-body"
@@ -6763,16 +7008,21 @@ export default function Workbench({
                       !!modal || !!confirmation || sourceDraft !== null || drawingDisabled,
                   }}
                 >
-                <SchematicVisualization pages={pages} boardNets={project?.pcb?.nets} visibility={netVisibility}>
+                <SchematicVisualization
+                  pages={pages}
+                  boardNets={project?.pcb?.nets}
+                  visibility={netVisibility}
+                  located={schematicViewFocus === canvasFocus && canvasFocus?.component &&
+                    canvasSelection.includes(canvasFocus.objectIds[0]) ? canvasFocus.objectIds[0] : undefined}
+                >
                 <div
                   className="file-editor-surface schematic-surface"
-                  hidden={view !== 'canvas'}
-                  inert={Boolean(editorLoading)}
+                  {...editorSurface('canvas')}
                 >
                   <div className="schematic-drawing editor-drawing-region">
                     <RetainedSchematicToolbar
                       visible={
-                        active && screen === 'workspace' && view === 'canvas' && projectEditorVisible
+                        active && screen === 'workspace' && showing('canvas') && projectEditorVisible
                       }
                     >
                       {() => (
@@ -6781,7 +7031,7 @@ export default function Workbench({
                           className="editor-toolbar"
                           role="group"
                           aria-label="Schematic tools"
-                          hidden={view !== 'canvas'}
+                          hidden={!showing('canvas')}
                         >
                           <div className="editor-primary-actions">
                             {schematicPlaceActions}
@@ -6791,20 +7041,7 @@ export default function Workbench({
                               aria-label="History"
                             >
                               {projectRevertAction}
-                              <ToolButton
-                                label="Undo"
-                                disabled={!coreSnapshot.canUndo}
-                                onClick={undoStep}
-                              >
-                                <Undo2 size={16} />
-                              </ToolButton>
-                              <ToolButton
-                                label="Redo"
-                                disabled={!coreSnapshot.canRedo}
-                                onClick={redoStep}
-                              >
-                                <Redo2 size={16} />
-                              </ToolButton>
+                              {projectHistoryButtons}
                             </div>
                           </div>
                           {(spiceAvailable || powerSimulationAvailable) && (
@@ -6854,6 +7091,7 @@ export default function Workbench({
                           ruleFocus={schematicViewFocus}
                           showRuleMarker={schematicViewFocus !== canvasFocus}
                           active={active && screen === 'workspace' && view === 'canvas' && !drawingOpen}
+                          visible={active && screen === 'workspace' && showing('canvas') && !drawingOpen}
                           editingBlocked={sourcePending || Boolean(coreSnapshot.editingBlocked)}
                           moveRequest={schematicMoveRequest}
                           onMoveStateChange={setSchematicMoveMode}
@@ -6864,7 +7102,7 @@ export default function Workbench({
                           onNavigationRequestHandled={onNavigationRequestHandled}
                           key={doc.id}
                           onViewportChange={onCanvasViewportChange}
-                          initialViewport={sheetViewports.current.get(doc.id)}
+                          initialViewport={initialSheetViewport}
                           onOpenSheet={openSheetBlock}
                           onCreateSubsheet={createSubsheet}
                           onPlaceSheet={placeSubsheet}
@@ -6872,6 +7110,7 @@ export default function Workbench({
                           organizationMotion={organizationMotion}
                           doc={doc}
                           pages={pages}
+                          showSubsheetPreviews={appearanceSettings.appearance.showSubsheetPreviews}
                           selection={canvasSelection}
                           onSelection={setSelection}
                           onSelect={setSelected}
@@ -6934,14 +7173,14 @@ export default function Workbench({
                       </div>
                     </div>
                     {view === 'canvas' && rulePanel}
-                    {view === 'canvas' && drawingStatusBar}
+                    {showing('canvas') && drawingStatusBars.canvas}
                   </div>
                   <InspectorResize
                     target={propertiesDock}
                     {...planarSidebarSizing}
                     axes={['width']}
                     gutter
-                    hidden={!rightSidebarVisible}
+                    hidden={!sidebarShown(panes, 'canvas')}
                     minWidth={280}
                     bounds={() => editorDockResizeBounds(propertiesDock.current?.parentElement)}
                   />
@@ -6952,7 +7191,7 @@ export default function Workbench({
                     aria-label="Schematic sidebar"
                     data-testid="schematic-properties-panel"
                     data-analysis-open={simulationVisible || powerSimulationVisible || undefined}
-                    hidden={!rightSidebarVisible}
+                    hidden={!sidebarShown(panes, 'canvas')}
                     style={{ width: planarSidebarSize.width }}
                   >
                     <div
@@ -7170,11 +7409,12 @@ export default function Workbench({
                                         e.stopPropagation();
                                         return;
                                       }
-                                      if (isCommandModifier(e) && e.key.toLowerCase() === 's') {
+                                      const shortcut = projectSaveShortcut(e);
+                                      if (shortcut) {
                                         e.preventDefault();
                                         e.stopPropagation();
-                                        if (saveNetName(e.currentTarget.value))
-                                          requestPropertiesSave(e.shiftKey);
+                                        if (!e.repeat && saveNetName(e.currentTarget.value))
+                                          requestPropertiesSave(shortcut === 'saveAs');
                                         return;
                                       }
                                       if (e.key === 'Escape') {
@@ -7288,8 +7528,7 @@ export default function Workbench({
                   >
                     <div
                       className="file-editor-surface"
-                      hidden={view !== 'layout'}
-                      inert={Boolean(editorLoading)}
+                      {...editorSurface('layout')}
                     >
                       <Suspense
                         fallback={
@@ -7307,10 +7546,10 @@ export default function Workbench({
                           visible={
                             active &&
                             screen === 'workspace' &&
-                            view === 'layout' &&
+                            showing('layout') &&
                             projectEditorVisible
                           }
-                          sidebarVisible={rightSidebarVisible}
+                          sidebarVisible={sidebarShown(panes, 'layout')}
                           sidebarSizing={planarSidebarSizing}
                           onShowSidebar={showRightSidebar}
                           ruleFocus={layoutViewFocus}
@@ -7322,6 +7561,7 @@ export default function Workbench({
                           schematic={boardSchematic!}
                           grid={grid}
                           gridSpacing={layoutGridSpacing}
+                          showScaleBar={appearanceSettings.appearance.showLayoutScaleBar}
                           placementSuggestionRevision={
                             appearanceSettings.layoutPreferences.enabled &&
                             !sourcePending &&
@@ -7330,7 +7570,7 @@ export default function Workbench({
                               : undefined
                           }
                           leftButtonDrag={appearanceSettings.appearance.leftButtonDrag}
-                          gridControl={view === 'layout' ? gridDensityControl : undefined}
+                          gridControl={showing('layout') ? gridControls.layout : undefined}
                           ruleStatus={view === 'layout' ? ruleStatus : undefined}
                           rulePanel={view === 'layout' ? rulePanel : undefined}
                           draftStatus={draftStatus || undefined}
@@ -7493,8 +7733,7 @@ export default function Workbench({
                 {assemblyPhase !== 'closed' && project && (
                   <div
                     className="file-editor-surface pcb-3d-surface"
-                    hidden={view !== '3d'}
-                    inert={Boolean(editorLoading)}
+                    {...editorSurface('3d')}
                   >
                     {(layoutSyncStatus.pending || layoutSyncStatus.error) && (
                       <div
@@ -7546,10 +7785,13 @@ export default function Workbench({
                             visible={
                               active &&
                               screen === 'workspace' &&
-                              view === '3d' &&
+                              showing('3d') &&
                               projectEditorVisible
                             }
-                            sidebarVisible={rightSidebarVisible}
+                            sidebarVisible={sidebarShown(panes, '3d')}
+                            rendering={
+                              active && screen === 'workspace' && showing('3d') && !modal && !confirmation
+                            }
                             sidebarSizing={assemblySidebarSizing}
                             onShowSidebar={showRightSidebar}
                             active={
@@ -7580,7 +7822,7 @@ export default function Workbench({
                             gridSpacing={modelGridSpacing}
                             gridSettings={editorGrids['3d']}
                             viewState={pcb3DView}
-                            statusBar={view === '3d' ? drawingStatusBar : undefined}
+                            statusBar={showing('3d') ? drawingStatusBars['3d'] : undefined}
                             rulePanel={view === '3d' ? rulePanel : undefined}
                             annotationProps={modelAnnotationProps}
                             modelCad={modelCad}
@@ -7603,17 +7845,16 @@ export default function Workbench({
                             </button>
                           </div>
                           {view === '3d' && rulePanel}
-                          {view === '3d' && drawingStatusBar}
+                          {showing('3d') && drawingStatusBars['3d']}
                         </div>
                       )}
                     </div>
                   </div>
                 )}
-                </ComponentTagProvider>
                 <div
                   className="file-editor-surface"
-                  hidden={view !== 'source' || Boolean(citation)}
-                  inert={Boolean(editorLoading)}
+                  {...editorSurface('source')}
+                  hidden={!showing('source') || Boolean(citation)}
                 >
                   {sourceOpened && (
                     <Suspense
@@ -7626,10 +7867,13 @@ export default function Workbench({
                       }
                     >
                       <RetainedSourceEditor
-                        trailingAction={projectRevertAction}
+                        toggleFilesRef={toggleSourceFiles}
+                        revertAction={projectRevertAction}
+                        projectHistory={projectHistoryButtons}
+                        editingBlocked={Boolean(coreSnapshot.editingBlocked)}
                         ruleStatus={view === 'source' ? ruleStatus : undefined}
                         rulePanel={view === 'source' ? rulePanel : undefined}
-                        visible={sourceVisible}
+                        visible={sourcePresented}
                         active={
                           active &&
                           screen === 'workspace' &&
@@ -7646,21 +7890,21 @@ export default function Workbench({
                         directories={directoryObservation.directories}
                         fileError={directoryObservation.error}
                         activeFile={activeSourceFile?.name}
-                        onSelectFile={setSelectedSourceFile}
+                        onSelectFile={selectSourceFile}
+                        componentFocus={sourceActive && sourceFocus?.revision === coreSnapshot.revision
+                          ? sourceFocus : null}
+                        links={sourceLinks}
                         value={activeSourceFile?.source ?? ''}
                         pending={selectedSourcePending}
-                        applyLabel={diskObservationSelected ? 'Save file' : 'Apply'}
-                        draftActionsBlocked={sourceDraftActionsBlocked}
                         error={sourceError}
                         onChange={onSourceChange}
-                        onApply={onSourceApply}
-                        onCopy={onSourceCopy}
                       />
                     </Suspense>
                   )}
                 </div>
+                </ComponentTagProvider>
                 {citation && fileId && (
-                  <div className="file-editor-surface" inert={Boolean(editorLoading)}>
+                  <div className="file-editor-surface" {...editorSurface('source')}>
                     <Suspense fallback={<WorkspaceLoading panel label="Opening file" />}>
                       <ProjectFolderFile
                         key={citation.request}
@@ -7686,19 +7930,8 @@ export default function Workbench({
                     />
                   </Suspense>
                 )}
-                {editorLoading && (
-                  <div className="editor-mode-loading" data-editor-mode-loading>
-                    <WorkspaceLoading
-                      panel
-                      label={
-                        editorLoading !== 'source' && sourcePending
-                          ? `Validating Source edits before opening ${editorViewLabels[editorLoading]}`
-                          : `Preparing the ${editorViewLabels[editorLoading]} editor`
-                      }
-                      detail={editorProjectTitle}
-                    />
-                  </div>
-                )}
+                {editorLoader('left')}
+                {editorLoader('right')}
               </div>
               {(drawingOpen || drawingPending) && project && doc && (
                 <div
@@ -7729,7 +7962,7 @@ export default function Workbench({
                       presentationRef={drawingPresentation}
                       sidebar={{
                         visible: rightSidebarVisible,
-                        onToggle: toggleRightSidebar,
+                        onToggle: () => toggleRightSidebar(),
                         sizing: { ...drawingSidebarSizing, minWidth: 280 },
                       }}
                       onClose={closeComponentDrawing}
@@ -7836,27 +8069,12 @@ export default function Workbench({
         />
         {screen === 'plugins' && (
           <div className="plugins-layout">
-            <nav className="home-sidebar" aria-label="Plugin page navigation">
-              <NavigationButton compact icon={House} label="Home" onClick={openWorkspaceHome} />
-              <NavigationButton
-                compact
-                icon={FolderPlus}
-                label="New project"
-                onClick={() => newFile()}
-              />
-              <NavigationButton
-                compact
-                icon={FolderOpen}
-                label="Open project"
-                onClick={() => void open()}
-              />
-              <NavigationButton
-                compact
-                icon={Blocks}
-                label="Plugins"
-                active
-                onClick={openPlugins}
-              />
+            <NavigationRail
+              page="plugins"
+              active={active}
+              actions={railActions}
+              agentPicker={railAgentPicker}
+            >
               <ProjectNavigation
                 projects={projects}
                 active={active && screen === 'plugins'}
@@ -7867,22 +8085,7 @@ export default function Workbench({
                 onSelect={onSelectProject}
                 onNewSession={onNewProjectSession}
               />
-              <div className="rail-spacer" />
-              {active && <DesktopUpdateButton />}
-              <AgentPicker
-                compact
-                provider={provider}
-                agents={agents}
-                onChange={setProvider}
-                disabled={Boolean(runningSessions[activeSessionId])}
-              />
-              <NavigationButton
-                compact
-                icon={Settings}
-                label="Settings"
-                onClick={() => setModal('settings')}
-              />
-            </nav>
+            </NavigationRail>
             <Suspense fallback={<WorkspaceLoading panel label="Loading plugins" />}>
               <PluginsPage
                 inert={projectOpening}
@@ -8068,7 +8271,11 @@ export default function Workbench({
           </DeferredDialog>
         )}
         {(modal === 'settings' || modal === 'agent-settings') && (
-          <DeferredDialog title="Settings" onClose={() => setModal(null)}>
+          <DeferredDialog
+            title="Settings"
+            icon={<Settings size={18} aria-hidden="true" />}
+            onClose={() => setModal(null)}
+          >
             <SettingsDialog
               initialSection={modal === 'agent-settings' ? 'agents' : 'appearance'}
               appearance={appearanceSettings}

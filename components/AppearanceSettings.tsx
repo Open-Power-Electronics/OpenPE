@@ -1,28 +1,20 @@
 'use client';
 import {
-  useCallback,
   useEffect,
   useImperativeHandle,
-  useMemo,
   useRef,
   useState,
   type ComponentProps,
   type CSSProperties,
+  type ReactNode,
   type Ref,
 } from 'react';
 import {
-  appearanceKey,
-  defaultAppearance,
   defaultHomeColumns,
   homeColumnOptions,
-  defaultLayoutPreferences,
-  layoutPreferencesKey,
-  parseAppearance,
-  validateLayoutPreferences,
   sourceWhitespaceOptions,
   activeProfile,
   appearanceSizes,
-  appearanceVariables,
   profileColors,
   fontOptions,
   codeFontOptions,
@@ -33,8 +25,48 @@ import {
 } from '@/lib/appearance';
 import ColorField, { parseHexColor } from './ColorField';
 import Select from './Select';
-import { api } from '@/lib/bridge';
-import { Check, ChevronDown } from 'lucide-react';
+import ToggleSetting from './ToggleSetting';
+import type { useAppearance } from './useAppearance';
+import { Check } from 'lucide-react';
+import { leftButtonDragOptions } from '@/lib/selection-drag';
+import { guardButtonActivation } from './button-activation';
+
+function PreviewChoice({
+  name,
+  value,
+  label,
+  checked,
+  disabled,
+  onChange,
+  children,
+}: {
+  name: string;
+  value: string | number;
+  label: string;
+  checked: boolean;
+  disabled: boolean;
+  onChange: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <label className="appearance-mode">
+      <input
+        type="radio"
+        name={name}
+        value={value}
+        checked={checked}
+        disabled={disabled}
+        onKeyDown={guardButtonActivation}
+        onChange={onChange}
+      />
+      <span className="appearance-mode-art" aria-hidden="true">
+        {children}
+        {checked && <Check className="appearance-mode-check" size={13} aria-hidden="true" />}
+      </span>
+      <span>{label}</span>
+    </label>
+  );
+}
 
 function ModePreview({ mode, appearance }: { mode: Appearance['theme']; appearance: Appearance }) {
   const palettes = mode === 'system' ? (['light', 'dark'] as const) : [mode];
@@ -49,11 +81,13 @@ function ModePreview({ mode, appearance }: { mode: Appearance['theme']; appearan
           <span
             className={`appearance-preview-surface ${palette}`}
             key={palette}
-            style={{
-              '--preview-surface': background,
-              '--preview-ink': foreground,
-              '--preview-wire': accent,
-            } as CSSProperties}
+            style={
+              {
+                '--preview-surface': background,
+                '--preview-ink': foreground,
+                '--preview-wire': accent,
+              } as CSSProperties
+            }
           >
             <span className="appearance-preview-rail">
               <i />
@@ -77,127 +111,16 @@ function ModePreview({ mode, appearance }: { mode: Appearance['theme']; appearan
   );
 }
 
-function useLayoutPreferences() {
-  const [enabled, setEnabled] = useState<boolean>(defaultLayoutPreferences.placementSuggestions);
-  const [busy, setBusy] = useState(true);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const raw = window.openpe
-          ? await (await api('layout-preferences')).text()
-          : localStorage.getItem(layoutPreferencesKey);
-        if (!cancelled && raw !== null)
-          setEnabled(validateLayoutPreferences(JSON.parse(raw)).placementSuggestions);
-      } catch {
-        if (!cancelled) setError('Could not load layout preferences.');
-      } finally {
-        if (!cancelled) setBusy(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-  const update = useCallback(async (placementSuggestions: boolean) => {
-    setBusy(true);
-    try {
-      const body = JSON.stringify({ placementSuggestions });
-      if (window.openpe) await api('layout-preferences', { method: 'POST', body });
-      else localStorage.setItem(layoutPreferencesKey, body);
-      setEnabled(placementSuggestions);
-      setError('');
-    } catch {
-      setError('Could not save layout preferences. Try again.');
-    } finally {
-      setBusy(false);
-    }
-  }, []);
-  return useMemo(() => ({ enabled, busy, error, update }), [enabled, busy, error, update]);
-}
-
-export function useAppearance() {
-  const layoutPreferences = useLayoutPreferences();
-  const [appearance, setAppearance] = useState<Appearance>(defaultAppearance);
-  const [ready, setReady] = useState(false);
-  const [error, setError] = useState('');
-  const saves = useRef(Promise.resolve());
-  const revision = useRef(0);
-  const appliedVariables = useRef<string[]>([]);
-  const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>('light');
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const raw = window.openpe
-          ? await (await api('appearance')).text()
-          : localStorage.getItem(appearanceKey);
-        if (!cancelled) setAppearance(parseAppearance(raw));
-      } catch {
-        if (!cancelled)
-          setError('Could not load appearance settings. Choose your preferences again.');
-      } finally {
-        if (!cancelled) setReady(true);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-  useEffect(() => {
-    if (!ready) return;
-    const system = window.matchMedia('(prefers-color-scheme: dark)');
-    const apply = () => {
-      const root = document.documentElement;
-      const mode =
-        appearance.theme === 'system' ? (system.matches ? 'dark' : 'light') : appearance.theme;
-      root.dataset.theme = mode;
-      setResolvedTheme(mode);
-      root.dataset.textSize = appearance.textSize;
-      root.dataset.motion = appearance.motion;
-      root.dataset.sourceWhitespace = appearance.sourceWhitespace;
-      root.dataset.translucentSidebar = String(appearance.translucentSidebar);
-      root.dataset.fullWidth = String(appearance.fullWidth);
-      root.dataset.smartPunctuation = String(appearance.smartPunctuation);
-      root.dataset.uiStyle = activeProfile(appearance, mode).uiStyle;
-      for (const key of appliedVariables.current) root.style.removeProperty(key);
-      const variables = appearanceVariables(appearance, mode);
-      for (const [key, value] of Object.entries(variables)) root.style.setProperty(key, value);
-      appliedVariables.current = Object.keys(variables);
-    };
-    apply();
-    system.addEventListener('change', apply);
-    return () => system.removeEventListener('change', apply);
-  }, [appearance, ready]);
-  const update = useCallback((next: Appearance) => {
-    setAppearance(next);
-    const currentRevision = ++revision.current;
-    saves.current = saves.current.then(async () => {
-      try {
-        if (window.openpe) await api('appearance', { method: 'POST', body: JSON.stringify(next) });
-        else localStorage.setItem(appearanceKey, JSON.stringify(next));
-        if (currentRevision === revision.current) setError('');
-      } catch {
-        if (currentRevision === revision.current)
-          setError('Appearance changed for this session, but could not be saved. Try again.');
-      }
-    });
-  }, []);
-  return useMemo(
-    () => ({ appearance, update, error, ready, resolvedTheme, layoutPreferences }),
-    [appearance, update, error, ready, resolvedTheme, layoutPreferences],
-  );
-}
-
 function NumberSetting({
   label,
+  description,
   value,
   max,
   disabled,
   onChange,
 }: {
   label: string;
+  description?: string;
   value: number;
   max: number;
   disabled: boolean;
@@ -230,7 +153,7 @@ function NumberSetting({
         <input
           type="number"
           aria-label={label}
-          aria-description="Pixels"
+          aria-description={description ? 'Pixels. ' + description : 'Pixels'}
           min={12}
           max={max}
           step={1}
@@ -308,46 +231,6 @@ function AppearanceSelect(props: ComponentProps<typeof Select>) {
   );
 }
 
-export function ToggleSetting({
-  label,
-  description,
-  checked,
-  disabled,
-  onChange,
-  className = 'appearance-row',
-}: {
-  label: string;
-  description?: string;
-  checked: boolean;
-  disabled: boolean;
-  onChange: (value: boolean) => void;
-  className?: string;
-}) {
-  return (
-    <div className={className}>
-      <span>{label}</span>
-      <button
-        type="button"
-        role="switch"
-        className="appearance-toggle"
-        aria-label={label}
-        aria-description={description}
-        aria-checked={checked}
-        disabled={disabled}
-        onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
-            event.preventDefault();
-            event.stopPropagation();
-          }
-        }}
-        onClick={() => onChange(!checked)}
-      >
-        <span />
-      </button>
-    </div>
-  );
-}
-
 export default function AppearanceSettings({
   ref,
   settings,
@@ -366,7 +249,6 @@ export default function AppearanceSettings({
   const paletteDraft = paletteDrafts[target] ?? {};
   const paletteProfile = profileWithPalette(profile, paletteDraft);
   const colors = profileColors(paletteProfile, resolvedTheme);
-  const sizes = appearanceSizes(appearance);
   useImperativeHandle(ref, () => ({
     preparePalette() {
       if (composingColor.current) return null;
@@ -408,191 +290,90 @@ export default function AppearanceSettings({
       [target]: { ...current[target], ...changes },
     }));
   }
-  function changeProfile(changes: Partial<VisualProfile>) {
-    update({
-      ...appearance,
-      profiles: { ...appearance.profiles, [target]: { ...profile, ...changes } },
-    });
-  }
-  function profileSelect(
-    label: string,
-    key: 'uiFont' | 'contentFont' | 'codeFont' | 'uiStyle' | 'contentStyle' | 'codeStyle',
-    options: readonly { value: string; label: string }[],
-  ) {
-    const fontFamily = key === 'uiFont' || key === 'contentFont' || key === 'codeFont';
-    return (
-      <div className="appearance-row">
-        <span>{label}</span>
-        <AppearanceSelect
-          label={label}
-          disabled={!ready}
-          value={profile[key]}
-          options={[...options]}
-          popupClassName={fontFamily ? 'appearance-font-menu' : undefined}
-          onChange={(value) => changeProfile({ [key]: value })}
-        />
-      </div>
-    );
-  }
+
   return (
-    <section className="appearance-settings" aria-labelledby="appearance-heading">
-      <h3 id="appearance-heading">Appearance</h3>
-      <div className="appearance-card appearance-mode-row">
+    <div className="settings-groups">
+      <div className="settings-card appearance-mode-row">
         <span>Mode</span>
         <div className="appearance-modes" role="radiogroup" aria-label="Mode">
           {(['system', 'light', 'dark'] as const).map((theme) => (
-            <label className="appearance-mode" key={theme}>
-              <input
-                type="radio"
-                name="appearance-theme"
-                value={theme}
-                checked={appearance.theme === theme}
-                disabled={!ready}
-                onChange={() => update({ ...appearance, theme })}
-              />
-              <span className="appearance-mode-art">
-                <ModePreview mode={theme} appearance={appearance} />
-                {appearance.theme === theme && (
-                  <Check className="appearance-mode-check" size={13} aria-hidden="true" />
-                )}
-              </span>
-              <span>{theme === 'system' ? 'System' : theme === 'light' ? 'Light' : 'Dark'}</span>
-            </label>
+            <PreviewChoice
+              key={theme}
+              name="appearance-theme"
+              value={theme}
+              label={theme === 'system' ? 'System' : theme === 'light' ? 'Light' : 'Dark'}
+              checked={appearance.theme === theme}
+              disabled={!ready}
+              onChange={() => update({ ...appearance, theme })}
+            >
+              <ModePreview mode={theme} appearance={appearance} />
+            </PreviewChoice>
           ))}
         </div>
       </div>
-      <div
-        className="appearance-card appearance-group"
-        onCompositionStart={() => {
-          composingColor.current = true;
-        }}
-        onCompositionEnd={() => {
-          composingColor.current = false;
-        }}
-      >
-        <div className="appearance-row">
-          <span>Theme</span>
-          <AppearanceSelect
-            label="Theme"
-            disabled={!ready}
-            value={paletteProfile.preset}
-            options={[...presetOptions]}
-            onChange={(preset) =>
-              editPalette({
-                preset: preset as VisualProfile['preset'],
-                accent: { value: null },
-                background: { value: null },
-                foreground: { value: null },
-              })
-            }
-          />
-        </div>
-        {paletteFields.map(([color, label]) => {
-          const draft = paletteDraft[color];
-          const override = draft?.value === undefined ? profile[color] : draft.value;
-          const change = (next: ColorDraft) => editPalette({ [color]: next });
-          return (
-            <div className="appearance-row" key={`${target}-${color}`}>
-              <span>{label}</span>
-              <ColorField
-                label={`${label} picker`}
-                hexLabel={label}
-                value={colors[color]}
-                text={draft?.text}
-                disabled={!ready}
-                composing={composingColor}
-                resetDisabled={override === null}
-                onReset={() => change({ value: null })}
-                onEdit={(text) => change({ ...draft, text })}
-                onChange={(next) => change({ value: next === colors[color] ? draft?.value : next })}
-                onCancel={() => change({ value: draft?.value })}
-              />
-            </div>
-          );
-        })}
-        {profileSelect('Interface font', 'uiFont', fontOptions)}
-      </div>
-      {paletteError && (
-        <p className="dialog-error" role="alert">
-          {paletteError}
-        </p>
-      )}
-      <div className="appearance-card appearance-group">
-        <NumberSetting
-          label="Text size"
-          value={sizes.ui}
-          max={20}
-          disabled={!ready}
-          onChange={(size) =>
-            update({
-              ...appearance,
-              uiSize: size,
-              contentSize: size,
-              codeSize: Math.max(12, size - 1),
-            })
-          }
-        />
-      </div>
-      <details className="appearance-advanced">
-        <summary>
-          Advanced <ChevronDown size={14} aria-hidden="true" />
-        </summary>
-        <h4 className="settings-group-heading">Home</h4>
-        <div className="appearance-card appearance-group">
-          <ToggleSetting
-            label="Full-width content"
-            checked={appearance.fullWidth}
-            disabled={!ready}
-            onChange={(fullWidth) => update({ ...appearance, fullWidth })}
-          />
+      <section>
+        <h4 className="settings-group-heading">Color palette</h4>
+        <div
+          className="settings-card"
+          onCompositionStart={() => {
+            composingColor.current = true;
+          }}
+          onCompositionEnd={() => {
+            composingColor.current = false;
+          }}
+        >
           <div className="appearance-row">
-            <span>Home cards per row</span>
+            <span>Theme</span>
             <AppearanceSelect
-              label="Home cards per row"
+              label="Theme"
               disabled={!ready}
-              value={String(appearance.homeColumns ?? defaultHomeColumns)}
-              options={homeColumnOptions.map((count) => ({
-                value: String(count),
-                label: String(count),
-              }))}
-              onChange={(value) => update({ ...appearance, homeColumns: Number(value) })}
+              value={paletteProfile.preset}
+              options={[...presetOptions]}
+              onChange={(preset) =>
+                editPalette({
+                  preset: preset as VisualProfile['preset'],
+                  accent: { value: null },
+                  background: { value: null },
+                  foreground: { value: null },
+                })
+              }
             />
           </div>
+          {paletteFields.map(([color, label]) => {
+            const draft = paletteDraft[color];
+            const override = draft?.value === undefined ? profile[color] : draft.value;
+            const change = (next: ColorDraft) => editPalette({ [color]: next });
+            return (
+              <div className="appearance-row" key={`${target}-${color}`}>
+                <span>{label}</span>
+                <ColorField
+                  label={`${label} picker`}
+                  hexLabel={label}
+                  value={colors[color]}
+                  text={draft?.text}
+                  disabled={!ready}
+                  composing={composingColor}
+                  resetDisabled={override === null}
+                  onReset={() => change({ value: null })}
+                  onEdit={(text) => change({ ...draft, text })}
+                  onChange={(next) =>
+                    change({ value: next === colors[color] ? draft?.value : next })
+                  }
+                  onCancel={() => change({ value: draft?.value })}
+                />
+              </div>
+            );
+          })}
         </div>
-        <h4 className="settings-group-heading">Typography</h4>
-        <div className="appearance-card appearance-group">
-          <NumberSetting
-            label="Interface text size"
-            value={sizes.ui}
-            max={20}
-            disabled={!ready}
-            onChange={(uiSize) => update({ ...appearance, uiSize })}
-          />
-          <NumberSetting
-            label="Content text size"
-            value={sizes.content}
-            max={28}
-            disabled={!ready}
-            onChange={(contentSize) => update({ ...appearance, contentSize })}
-          />
-          <NumberSetting
-            label="Code text size"
-            value={sizes.code}
-            max={28}
-            disabled={!ready}
-            onChange={(codeSize) => update({ ...appearance, codeSize })}
-          />
-          {profileSelect('Interface font style', 'uiStyle', fontStyleOptions)}
-          {profileSelect('Content font', 'contentFont', [
-            { value: 'inherit', label: 'Inherit' },
-            ...fontOptions,
-          ])}
-          {profileSelect('Content font style', 'contentStyle', fontStyleOptions)}
-          {profileSelect('Code font', 'codeFont', codeFontOptions)}
-          {profileSelect('Code font style', 'codeStyle', fontStyleOptions)}
-        </div>
+        {paletteError && (
+          <p className="dialog-error" role="alert">
+            {paletteError}
+          </p>
+        )}
+      </section>
+      <section>
         <h4 className="settings-group-heading">Interface</h4>
-        <div className="appearance-card appearance-group">
+        <div className="settings-card">
           <ToggleSetting
             label="Translucent sidebar"
             checked={appearance.translucentSidebar}
@@ -634,18 +415,117 @@ export default function AppearanceSettings({
             </div>
           </div>
         </div>
-        <h4 className="settings-group-heading">Editing</h4>
-        <div className="appearance-card appearance-group">
-          <ToggleSetting
-            label="Smart punctuation"
-            checked={appearance.smartPunctuation}
+      </section>
+      {error && (
+        <p className="dialog-error" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function FontSettings({ settings }: { settings: ReturnType<typeof useAppearance> }) {
+  const { appearance, update, ready, error, resolvedTheme } = settings;
+  const target = appearance.separateModes ? resolvedTheme : 'shared';
+  const profile = appearance.profiles[target];
+  const sizes = appearanceSizes(appearance);
+  function changeProfile(changes: Partial<VisualProfile>) {
+    update({
+      ...appearance,
+      profiles: { ...appearance.profiles, [target]: { ...profile, ...changes } },
+    });
+  }
+  function profileSelect(
+    label: string,
+    key: 'uiFont' | 'contentFont' | 'codeFont' | 'uiStyle' | 'contentStyle' | 'codeStyle',
+    options: readonly { value: string; label: string }[],
+  ) {
+    const fontFamily = key === 'uiFont' || key === 'contentFont' || key === 'codeFont';
+    return (
+      <div className="appearance-row">
+        <span>{label}</span>
+        <AppearanceSelect
+          label={label}
+          disabled={!ready}
+          value={profile[key]}
+          options={[...options]}
+          popupClassName={fontFamily ? 'appearance-font-menu' : undefined}
+          onChange={(value) => changeProfile({ [key]: value })}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="settings-groups">
+      <section>
+        <h4 className="settings-group-heading">All text</h4>
+        <div className="settings-card">
+          <NumberSetting
+            label="Base text size"
+            description="Sets interface and content sizes together. Code is 1 px smaller, down to 12 px."
+            value={sizes.ui}
+            max={20}
             disabled={!ready}
-            onChange={(smartPunctuation) => update({ ...appearance, smartPunctuation })}
+            onChange={(size) =>
+              update({
+                ...appearance,
+                uiSize: size,
+                contentSize: size,
+                codeSize: Math.max(12, size - 1),
+              })
+            }
+          />
+        </div>
+      </section>
+      <section>
+        <h4 className="settings-group-heading">Interface</h4>
+        <div className="settings-card">
+          {profileSelect('Interface font', 'uiFont', fontOptions)}
+          {profileSelect('Interface font style', 'uiStyle', fontStyleOptions)}
+          <NumberSetting
+            label="Interface text size"
+            value={sizes.ui}
+            max={20}
+            disabled={!ready}
+            onChange={(uiSize) => update({ ...appearance, uiSize })}
+          />
+        </div>
+      </section>
+      <section>
+        <h4 className="settings-group-heading">Content</h4>
+        <div className="settings-card">
+          {profileSelect('Content font', 'contentFont', [
+            { value: 'inherit', label: 'Inherit' },
+            ...fontOptions,
+          ])}
+          {profileSelect('Content font style', 'contentStyle', fontStyleOptions)}
+          <NumberSetting
+            label="Content text size"
+            value={sizes.content}
+            max={28}
+            disabled={!ready}
+            onChange={(contentSize) => update({ ...appearance, contentSize })}
+          />
+        </div>
+      </section>
+      <section>
+        <h4 className="settings-group-heading">Code</h4>
+        <div className="settings-card">
+          {profileSelect('Code font', 'codeFont', codeFontOptions)}
+          {profileSelect('Code font style', 'codeStyle', fontStyleOptions)}
+          <NumberSetting
+            label="Code text size"
+            value={sizes.code}
+            max={28}
+            disabled={!ready}
+            onChange={(codeSize) => update({ ...appearance, codeSize })}
           />
           <div className="appearance-row">
-            <span>Source indentation</span>
+            <span>Source indentation guides</span>
             <AppearanceSelect
-              label="Source indentation"
+              label="Source indentation guides"
               popupMatchWidth="content"
               disabled={!ready}
               value={appearance.sourceWhitespace}
@@ -659,12 +539,169 @@ export default function AppearanceSettings({
             />
           </div>
         </div>
-      </details>
+      </section>
       {error && (
         <p className="dialog-error" role="alert">
           {error}
         </p>
       )}
-    </section>
+    </div>
+  );
+}
+
+function HomeCardPreview({ columns }: { columns: number }) {
+  return (
+    <span
+      className="home-column-preview"
+      style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
+    >
+      {Array.from({ length: columns * 2 }, (_, index) => (
+        <i key={index} />
+      ))}
+    </span>
+  );
+}
+
+export function HomePreferences({ settings }: { settings: ReturnType<typeof useAppearance> }) {
+  const { appearance, update, ready, error } = settings;
+  const columns = appearance.homeColumns ?? defaultHomeColumns;
+  return (
+    <div className="settings-groups">
+      <section>
+        <h4 className="settings-group-heading">Content width</h4>
+        <div
+          className="settings-card home-layout-choices"
+          role="radiogroup"
+          aria-label="Content width"
+        >
+          {[false, true].map((fullWidth) => (
+            <PreviewChoice
+              key={String(fullWidth)}
+              name="home-page-layout"
+              value={fullWidth ? 'full' : 'centered'}
+              label={fullWidth ? 'Full width' : 'Centered'}
+              checked={appearance.fullWidth === fullWidth}
+              disabled={!ready}
+              onChange={() => update({ ...appearance, fullWidth })}
+            >
+              <span className="home-page-preview" data-full-width={fullWidth}>
+                <span className="home-preview-composer" />
+                <HomeCardPreview columns={columns} />
+              </span>
+            </PreviewChoice>
+          ))}
+        </div>
+      </section>
+      <section>
+        <h4 className="settings-group-heading">Cards per row</h4>
+        <div className="settings-card home-column-card">
+          <div className="home-column-choices" role="radiogroup" aria-label="Cards per row">
+            {homeColumnOptions.map((count) => (
+              <PreviewChoice
+                key={count}
+                name="home-columns"
+                value={count}
+                label={String(count)}
+                checked={count === columns}
+                disabled={!ready}
+                onChange={() => update({ ...appearance, homeColumns: count })}
+              >
+                <HomeCardPreview columns={count} />
+              </PreviewChoice>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {error && (
+        <p className="dialog-error" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function SchematicPreferences({ settings }: { settings: ReturnType<typeof useAppearance> }) {
+  const { appearance, update, ready, error } = settings;
+  return (
+    <div className="settings-groups">
+      <section>
+        <h4 className="settings-group-heading">Canvas</h4>
+        <div className="settings-card">
+          <div className="appearance-row">
+            <span>Left button drag (also applies to Layout)</span>
+            <Select
+              label="Left button drag"
+              disabled={!ready}
+              value={appearance.leftButtonDrag}
+              displayValue={
+                <span className="select-value">
+                  {
+                    {
+                      'drag-any': 'Any object',
+                      'drag-selected': 'Selected',
+                      select: 'Select only',
+                    }[appearance.leftButtonDrag]
+                  }
+                </span>
+              }
+              popupMatchWidth="content"
+              options={[...leftButtonDragOptions]}
+              onChange={(value) => {
+                const option = leftButtonDragOptions.find((item) => item.value === value);
+                if (option) update({ ...appearance, leftButtonDrag: option.value });
+              }}
+            />
+          </div>
+          <ToggleSetting
+            label="Show subsheet previews"
+            checked={appearance.showSubsheetPreviews ?? true}
+            disabled={!ready}
+            onChange={(showSubsheetPreviews) => update({ ...appearance, showSubsheetPreviews })}
+          />
+        </div>
+      </section>
+      {error && (
+        <p className="dialog-error" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function LayoutPreferences({ settings }: { settings: ReturnType<typeof useAppearance> }) {
+  const { appearance, update, ready, error, layoutPreferences } = settings;
+  return (
+    <div className="settings-groups">
+      <section>
+        <h4 className="settings-group-heading">Canvas</h4>
+        <div className="settings-card">
+          <ToggleSetting
+            label="Show placement suggestions"
+            checked={layoutPreferences.enabled}
+            disabled={layoutPreferences.busy}
+            onChange={layoutPreferences.update}
+          />
+          <ToggleSetting
+            label="Show scale bar"
+            checked={appearance.showLayoutScaleBar ?? true}
+            disabled={!ready}
+            onChange={(showLayoutScaleBar) => update({ ...appearance, showLayoutScaleBar })}
+          />
+        </div>
+      </section>
+      {layoutPreferences.error && (
+        <p className="dialog-error" role="alert">
+          {layoutPreferences.error}
+        </p>
+      )}
+      {error && (
+        <p className="dialog-error" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }

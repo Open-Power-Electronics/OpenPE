@@ -21,10 +21,11 @@ import type {
   ProjectFileAction,
   ProjectNavigationItem,
 } from './project/ProjectNavigation';
-import { useAppearance } from './AppearanceSettings';
+import { useAppearance } from './useAppearance';
 import DesktopTitlebar from './DesktopTitlebar';
 import AppHeader from './AppHeader';
-import { HomeSidebar, type HomeBrief } from './home/Home';
+import type { HomeBrief } from './home/Home';
+import NavigationRail from './NavigationRail';
 import { watchDesktopUpdates } from './DesktopUpdateButton';
 import { useAgentSettings } from './agent/AgentSettings';
 import { PrepareAgentNotification } from './agent/useAgentNotifications';
@@ -160,7 +161,7 @@ function WorkspaceStartup() {
       <main className="app-shell" data-workspace-startup>
         <AppHeader home={false} inert />
         <div className="home-layout">
-          <HomeSidebar />
+          <NavigationRail page="home" />
           <div className="home-surface">
             <WorkspaceLoading label="Loading workspace" />
           </div>

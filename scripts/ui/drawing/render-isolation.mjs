@@ -8,7 +8,12 @@ import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
 import { bundledWorkbenchCatalog } from '../../../server/plugins/workbench.mjs';
 
-import { fillSource, readSource, selectSourceFile } from '../../source-editor-test-helpers.mjs';
+import {
+  canApplySourceEdits,
+  fillSource,
+  readSource,
+  selectSourceFile,
+} from '../../source-editor-test-helpers.mjs';
 
 // Actual workspace components in an isolated headless browser, with in-memory
 // service/native fixtures. No Electron, profiles, providers, solvers or file writes.
@@ -66,7 +71,7 @@ const bundle = await build({
             value={name==='reference.json'?'{}':'(kicad_sch)'} files={[{name:'project.kicad_sch',source:'(kicad_sch)'},
               {name:'reference.json',source:'{}',readOnly:true,observation:true}]}
             activeFile={name} onSelectFile={setName} pending error="" status={status}
-            onChange={()=>window.referenceChanges++} onApply={()=>{}} onCopy={()=>{}}/></WorkspacePresentationContext.Provider>;
+            onChange={()=>window.referenceChanges++}/></WorkspacePresentationContext.Provider>;
         }root.render(<ReferenceFixture/>);
       };`,
     resolveDir: process.cwd(),
@@ -215,7 +220,8 @@ const browser = await chromium.launch({
     process.env.OPENPE_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined),
 });
 try {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 850 } });
+  // Keep the schematic status bar above the 580px compact layout that hides draft text.
+  const page = await browser.newPage({ viewport: { width: 1540, height: 850 } });
   page.setDefaultTimeout(15000);
   const errors = [];
   page.on('pageerror', (error) => {
@@ -227,6 +233,9 @@ try {
       titleBarOverlay: nativeTitlebar,
       titleBarInset: false,
       connection: async () => ({ base: 'http://localhost', token: 'test' }),
+      listExamples: async () => ({ entries: [], warnings: [] }),
+      listRecent: async () => ({ initialized: true, entries: [], warnings: [] }),
+      onRecentChanged: () => () => {},
       projectDirectory: async () => ({ entries: [], truncated: false }),
       projectFilePreview: async () => {
         throw new Error('This fixture has no host-observed files.');
@@ -285,8 +294,9 @@ try {
     assert.equal(await page.getByText('Draft save failed', { exact: true }).count(), 0);
     await page.waitForTimeout(100);
   };
-  const selectProject = (index) =>
-    page.locator(`.project-navigation [data-project-id="${ids[index]}"] button:visible`).click();
+  const projectButton = (index) =>
+    page.locator(`.project-navigation [data-project-id="${ids[index]}"] .navigation-button:visible`);
+  const selectProject = (index) => projectButton(index).click();
 
   await page
     .getByTestId('schematic-canvas')
@@ -401,9 +411,7 @@ try {
   // Deactivation must dismiss the portal. The newly active navigation must
   // subscribe to the latest list and reuse the workspace's Agent detection.
   assert.equal(detectionRequests, 1, 'DesktopWorkspace detects available agents once.');
-  await page
-    .locator(`.project-navigation [data-project-id="${ids[1]}"] button`)
-    .evaluate((button) => button.click());
+  await projectButton(1).evaluate((button) => button.click());
   await page
     .getByRole('menu', { name: 'Project file actions', exact: true })
     .waitFor({ state: 'detached' });
@@ -515,10 +523,16 @@ try {
   await editSaved;
   await settled();
   const afterEdit = await counts();
+  assert.equal(afterSelection.appHeader[ids[0]], beforeEdit.appHeader[ids[0]]);
+  assert.equal(
+    afterEdit.appHeader[ids[0]],
+    afterSelection.appHeader[ids[0]] + 1,
+    'The first edit updates File once to enable Revert project to last save.',
+  );
+  assert.ok(await button('Revert project to last save').isEnabled());
   for (const group of [
     'toolbarModes',
     'toolbarPlace',
-    'appHeader',
     'navigationActions',
     'navigationSettings',
   ])
@@ -559,7 +573,13 @@ try {
   await page.waitForFunction(() => !document.querySelector('.dirty-dot'));
   await settled();
   const afterUndo = await counts();
-  for (const group of ['toolbarModes', 'toolbarPlace', 'appHeader', 'navigationActions'])
+  assert.equal(
+    afterUndo.appHeader[ids[0]],
+    afterEdit.appHeader[ids[0]] + 1,
+    'Returning to the saved baseline updates File once to disable Revert.',
+  );
+  assert.ok(await button('Revert project to last save').isDisabled());
+  for (const group of ['toolbarModes', 'toolbarPlace', 'navigationActions'])
     assert.equal(
       afterUndo[group][ids[0]],
       beforeEdit[group][ids[0]],
@@ -729,13 +749,7 @@ try {
   const placeBeforeDraft = (await counts()).toolbarPlace[ids[0]];
   const headerBeforeDraft = (await counts()).appHeader[ids[0]];
   await fillSource(page, '(');
-  await page
-    .getByRole('region', { name: 'Project source', exact: true })
-    .getByRole('button', { name: 'Apply', exact: true })
-    .waitFor();
-  await page.waitForFunction(
-    () => !document.querySelector('.source-editor button[aria-label="Apply"]').disabled,
-  );
+  assert.equal(await canApplySourceEdits(page), true);
   await button('Layout').click();
   assert.equal(
     await page.getByRole('region', { name: 'Project source', exact: true }).isVisible(),
@@ -747,8 +761,8 @@ try {
   assert.equal(await readSource(page), '(', 'The retained File action preserves invalid Source.');
   assert.equal(
     (await counts()).appHeader[ids[0]],
-    headerBeforeDraft,
-    'Source draft/error changes retain header JSX while actions stay fresh.',
+    headerBeforeDraft + 1,
+    'File and Draw component update once for a pending draft and stay stable on errors.',
   );
   assert.equal(
     await page.evaluate((id) => {

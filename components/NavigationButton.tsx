@@ -5,30 +5,27 @@ export default function NavigationButton({
   icon: Icon,
   label,
   onClick,
-  compact = false,
+  onIntent,
   active = false,
   unsaved = false,
   accessibleLabel = label,
   hasMenu = false,
   menuOpen = false,
-  nativeTitle = true,
 }: {
   icon: LucideIcon;
   label: string;
   onClick?: () => void;
-  compact?: boolean;
+  onIntent?: () => void;
   active?: boolean;
   unsaved?: boolean;
   accessibleLabel?: string;
   hasMenu?: boolean;
   menuOpen?: boolean;
-  nativeTitle?: boolean;
 }) {
-  const className = `navigation-button ${compact ? 'rail-button' : 'home-nav-item'}${active ? ' active' : ''}`;
+  const className = `navigation-button rail-button${active ? ' active' : ''}`;
   const content = (
     <>
       <Icon size={18} aria-hidden="true" />
-      {!compact && <span>{label}</span>}
       {unsaved && <span className="dirty-dot" aria-hidden="true" />}
     </>
   );
@@ -36,11 +33,12 @@ export default function NavigationButton({
     <button
       type="button"
       className={className}
-      title={compact && nativeTitle ? label : undefined}
       aria-description={label}
       aria-label={accessibleLabel}
       aria-current={active ? 'page' : undefined}
       onClick={onClick}
+      onPointerEnter={onIntent}
+      onFocus={onIntent}
       onKeyDown={guardButtonActivation}
       onKeyUp={guardButtonActivation}
       aria-haspopup={hasMenu ? 'menu' : undefined}
@@ -52,7 +50,6 @@ export default function NavigationButton({
     <span
       className={className}
       role="img"
-      title={compact && nativeTitle ? label : undefined}
       aria-description={label}
       aria-label={accessibleLabel}
       aria-current={active ? 'page' : undefined}

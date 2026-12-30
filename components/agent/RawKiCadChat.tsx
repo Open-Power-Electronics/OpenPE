@@ -14,7 +14,7 @@ import AgentComposer from './AgentComposer';
 import AgentLogo from './AgentLogo';
 import AgentPicker from './AgentPicker';
 import AgentQuestions from './AgentQuestions';
-import { ToggleSetting } from '../AppearanceSettings';
+import ToggleSetting from '../ToggleSetting';
 import type { Agent } from './Chat';
 import { ChatProgress } from './ChatTiming';
 import DesktopTitlebar from '../DesktopTitlebar';

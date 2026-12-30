@@ -26,7 +26,7 @@ import {
 } from '@/lib/project/history';
 import type { CapabilityHost } from '@/api/capabilities';
 import { parseProject, projectNativeFiles } from '@/lib/project/model';
-import { isCommandModifier } from '@/lib/command-modifier';
+import { isCommandModifier, projectSaveShortcut } from '@/lib/command-modifier';
 
 const SchematicComparison = lazy(() => import('../schematic/SchematicComparison'));
 const LayoutComparison = lazy(() => import('../layout/LayoutComparison'));
@@ -332,7 +332,7 @@ export default function ProjectHistoryView({
                         if (
                           event.key === 'Escape' ||
                           event.key === 'Enter' ||
-                          (isCommandModifier(event) && event.key.toLowerCase() === 's')
+                          projectSaveShortcut(event)
                         )
                           event.preventDefault();
                         return;

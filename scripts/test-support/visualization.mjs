@@ -235,7 +235,7 @@ export async function assertEditorViewControls(page, selectedView) {
 
 export async function assertToolbarSidebarPlacement(
   toolbar,
-  expectedActions = ['List', 'Git', 'Rules', 'Toggle right sidebar'],
+  expectedActions = ['List', 'Git', 'Rules', 'Split editor', 'Toggle right sidebar'],
 ) {
   const editor = toolbar.locator(
     'xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " editor ")][1]',
@@ -266,7 +266,10 @@ export async function assertToolbarSidebarPlacement(
       (button) => button.width === 30 && button.height === 30 && Math.abs(button.offset) <= 1,
     ),
   );
-  assert.ok(geometry.slice(1).every((button) => Math.abs(button.gap - 4) <= 0.1));
+  geometry.forEach((button, index) => {
+    const gap = expectedActions[index] === 'Split editor' ? 13 : 4;
+    if (index) assert.ok(Math.abs(button.gap - gap) <= 0.1);
+  });
 }
 
 export async function assertProjectActionReveal(page, theme, uiOutput) {

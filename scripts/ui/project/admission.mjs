@@ -558,6 +558,12 @@ try {
   await browserPage.getByTestId('schematic-canvas').waitFor();
   const railToggle = browserPage.getByRole('button', { name: 'Toggle sidebar', exact: true });
   assert.ok(await railToggle.evaluate((el) => el.matches('.nav-rail > :first-child')));
+  assert.equal(await railToggle.getAttribute('title'), null);
+  await railToggle.hover();
+  await browserPage
+    .locator('.dock-name-popup[data-visible="true"]')
+    .getByText('Toggle sidebar', { exact: true })
+    .waitFor();
   assert.equal(await railToggle.evaluate((el) => el.nextElementSibling?.getAttribute('aria-label')), 'Home');
   await browserPage.locator('.nav-rail [aria-label="Home"]').click();
   await expectHomePanel(browserPage, 0);
@@ -862,6 +868,7 @@ try {
     );
   };
   const toggleChat = page.getByRole('button', { name: 'Toggle sidebar', exact: true });
+  assert.equal(await toggleChat.getAttribute('title'), 'Toggle sidebar');
   const railHome = page.locator('.nav-rail').getByRole('button', { name: 'Home', exact: true });
   const newProject = page.locator('.nav-rail').getByRole('button', { name: 'New project' });
   await checkRail('.nav-rail', '.chat-panel:visible');

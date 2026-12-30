@@ -12,17 +12,27 @@ Open Source to work with the project’s actual files. Native drafts and ordinar
 
 The project-file sidebar groups actual disk paths into nested folders, initially collapsed, including newly discovered folders. Sibling folders precede files; both use case-insensitive natural name order. Toggling folders retains state without selecting files or applying drafts; selecting a file reveals its ancestors. Rows show basenames, full-path accessible descriptions, neutral hover and keyboard focus fills, and a soft accent fill on the active file. Filter files matches the full relative path case-insensitively and lists files with their parent directory below the name. Up and Down move between the filter and visible rows. Escape clears the filter and returns focus to the field. Filtering preserves folder expansion, selection, drafts and editor history.
 
+Use **Toggle Source file list** at the far left of the Source toolbar to hide the tree and its divider or bring them back. The button stays above the list, before the [history controls](../design/controls.md#toolbars-and-tool-settings). This works in a single editor and in [split view](../design/shell.md#split-editor), even with invalid drafts. The selected file, filter, folder expansion, preferred width and text history stay in place. The active row identifies the file. The editor provides its path as an accessible description.
+
 The file list defaults to 24% of the Source body, between 144 and 224 px. The divider retains at least a 144 px file list and 160 px code area when space permits. Arrows resize, Escape cancels a drag and Home/double-click resets. Width persists across view changes without disturbing drafts, histories or folder state.
 
 ### File editing and previews
 
-Open the selected actual native text in local CodeMirror JSON/S-expression/plain highlighting. Each file retains history, selection, scroll and invalid drafts. The toolbar shows icon-only Copy and Apply buttons. For ordinary files, a labelled Save file button replaces Apply. The accessible description distinguishes validation of all pending native edits from writing one ordinary file. File switching retains pending edits. Apply/Save/leaving Source validates the complete pending set as one undo edit. File offers Discard changes in Source, with a compact confirmation for pending native Source or the selected ordinary file. IME blocks applying and discarding. Errors remain editable in a bounded error-tinted region. External replacement resets history while view switches retain it. [Project files and Source](README.md) owns validation and preservation.
+Open the selected native text in CodeMirror with JSON, S-expression or plain text highlighting. Each file retains history, selection, scroll and invalid drafts. Toolbar Undo and Redo use the selected file’s text history for pending drafts and ordinary files. Undoing the last draft keeps its Redo available. With a clean native file and no local redo, the buttons use project history. External replacement resets file history while view switches retain it.
+
+When Source is active, **File** offers **Copy file contents**, **Apply Source edits** for native files or **Save file** for ordinary files, **Discard changes** and **Refresh project files**. Copy reads the entire selected text and is unavailable for PDFs. Apply, Save and leaving Source validate all pending native files as one undo edit. Discard asks for confirmation for pending native Source or the selected ordinary file. IME blocks applying and discarding. Errors remain editable in a bounded error-tinted region. [Project files and Source](README.md) owns validation and preservation.
 
 Source lists the current project directory with its actual filenames, including empty folders and `footprints`, `models`, `datasheets`, `spice` and `thermal`. Native files keep validated editing. Ordinary text files, including `.scad` with OpenSCAD highlighting, are editable with Save file; project Save also saves pending text files. Each file retains its draft across selection, refresh and view changes. Binary files show metadata; large text shows a bounded read-only prefix with a truncation status. File offers Refresh project files in Source. Source reveal and window focus also reload the directory. Browsing preserves pending drafts. Ordinary file edits stay outside design undo, recovery and automatic Agent presentation; pending changes participate in project close review.
 
 Opening a local PDF displays it in the code area. The [opening bridge](desktop.md#recent-projects-and-progress)
 reports measured reads before the viewer receives the complete file. Native
 drafts survive file browsing.
+
+### Component highlights
+
+Choose **Highlight → Source** on a schematic symbol or sheet block to open its record in the owning `.kicad_sch` file. Layout and Assembly open the footprint in `.kicad_pcb`. Source centers the reference or sheet name, unfolding it if needed. If the record has no such field, it marks the record type. The current caret, text history and file contents stay intact.
+
+An active tag marks matching references in the displayed native file without scrolling. To return to a drawing, right-click inside a symbol or footprint with no text selected, or press Shift+F10 there. The [Highlight submenu](../design/panels.md#cross-mode-component-highlighting) uses the native UUID and sheet instance. A shared record with multiple instances has no unique return target. Ordinary files, previews and pending native drafts do not participate.
 
 ### Code presentation
 
@@ -77,7 +87,7 @@ The [API contract](API.md#ordinary-project-files) defines schemas and results.
 ### Native text and Apply
 
 Source edits every loaded native text file using bundled CodeMirror
-JSON/S-expression/plain-text modes. Copy returns the selected file. UTF-8
+JSON/S-expression/plain-text modes. UTF-8
 primary files and byte-preserved Latin-1 auxiliary files retain their encoding.
 Each file keeps drafts, text history, selection and scroll across switches,
 including invalid drafts. Hidden clean Source defers native materialization;

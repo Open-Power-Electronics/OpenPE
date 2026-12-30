@@ -32,7 +32,7 @@ import { scrollMovesAnchor } from '@/lib/popup-scroll';
 import { pinConversationList, useAgentSettings } from '../agent/AgentSettings';
 import ConversationList, { visibleSessions } from '../agent/ConversationList';
 import NavigationButton from '../NavigationButton';
-import DockNamePopup, { type DockNameTarget } from '../DockNamePopup';
+import DockNamePopup, { useDockName } from '../DockNamePopup';
 import ContextMenuGroups from '../ContextMenuGroups';
 import {
   emptyWorkspaceProjects,
@@ -169,7 +169,7 @@ export default function ProjectNavigation({
   const popup = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLElement | null>(null);
   const anchor = useRef<HTMLElement | null>(null);
-  const [namePopup, setNamePopup] = useState<DockNameTarget | null>(null);
+  const { target, showName, hideName } = useDockName(active && !menu);
   const pinned = useAgentSettings().settings.conversationListPinned === true;
   const room = useSyncExternalStore(subscribeRoom, hasRoom, () => false);
   const docked =
@@ -195,7 +195,7 @@ export default function ProjectNavigation({
   function closeList(restoreFocus = false) {
     setList(null);
     setHovered(null);
-    setNamePopup(null);
+    hideName();
     if (restoreFocus && list) folderButton(list.id)?.focus({ preventScroll: true });
   }
   function hover(id: string) {
@@ -210,7 +210,7 @@ export default function ProjectNavigation({
     if (paused || !hovered || hovered.id === docked?.id) return;
     const { id, rest } = hovered;
     const timer = setTimeout(() => {
-      setNamePopup(null);
+      hideName();
       setList((current) => (current?.id === id ? current : { id, held: false }));
     }, rest);
     return () => clearTimeout(timer);
@@ -271,9 +271,10 @@ export default function ProjectNavigation({
     };
   }, [list, listProject]);
   function enterList(host?: HTMLElement | null) {
-    host
-      ?.querySelector<HTMLElement>('.conversation-row:not([tabindex="-1"])')
-      ?.focus({ preventScroll: true });
+    const entry =
+      host?.querySelector<HTMLElement>('.conversation-row:not([tabindex="-1"])') ??
+      host?.querySelector<HTMLElement>('.conversation-list-pin');
+    entry?.focus({ preventScroll: true });
   }
   function togglePin(keyboard: boolean) {
     flushSync(() => pinConversationList(!pinned));
@@ -283,37 +284,13 @@ export default function ProjectNavigation({
       preventScroll: true,
     });
   }
-  function showName(title: string, element: HTMLElement) {
-    if (!active || menu) return;
-    const bounds = element.getBoundingClientRect();
-    setNamePopup({
-      title,
-      x: bounds.right + 10,
-      y: Math.max(32, Math.min(window.innerHeight - 32, bounds.top + bounds.height / 2)),
-    });
-  }
-  useEffect(() => {
-    if (!namePopup) return;
-    const hide = () => setNamePopup(null);
-    const key = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') hide();
-    };
-    window.addEventListener('resize', hide);
-    window.addEventListener('scroll', hide, true);
-    document.addEventListener('keydown', key);
-    return () => {
-      window.removeEventListener('resize', hide);
-      window.removeEventListener('scroll', hide, true);
-      document.removeEventListener('keydown', key);
-    };
-  }, [namePopup]);
   function dismiss(restoreFocus = false) {
     setMenu(null);
     if (restoreFocus) trigger.current?.focus({ preventScroll: true });
   }
   function show(id: string, element: HTMLElement, x?: number, y?: number, sessionId?: string) {
     if (!active) return;
-    setNamePopup(null);
+    hideName();
     const button = element instanceof HTMLButtonElement ? element : element.querySelector('button');
     if (!button) return;
     const row = listElement.current?.contains(button);
@@ -483,7 +460,10 @@ export default function ProjectNavigation({
               <span
                 className="project-folder"
                 data-pinned={project.pinned}
-                onPointerEnter={(event) => showName(project.title, event.currentTarget)}
+                onPointerEnter={(event) => {
+                  // A pinned column already shows the conversations for this project.
+                  if (project === docked) showName(project.title, event.currentTarget);
+                }}
                 // Movement starts the wait, so a folder that arrives under a
                 // resting pointer after a click never opens its list.
                 onPointerMove={(event) => {
@@ -492,14 +472,15 @@ export default function ProjectNavigation({
                 onPointerDown={() => setHovered(null)}
                 onPointerLeave={(event) => {
                   setHovered(null);
-                  if (!event.currentTarget.contains(document.activeElement)) setNamePopup(null);
+                  if (!event.currentTarget.contains(document.activeElement)) hideName();
                 }}
-                onFocus={(event) => showName(project.title, event.currentTarget)}
-                onBlur={() => setNamePopup(null)}
+                onFocus={(event) => {
+                  if (event.target.matches(':focus-visible'))
+                    showName(project.title, event.currentTarget);
+                }}
+                onBlur={hideName}
               >
                 <NavigationButton
-                  compact
-                  nativeTitle={false}
                   icon={Folder}
                   label={project.title}
                   active={project.id === activeId}
@@ -535,11 +516,10 @@ export default function ProjectNavigation({
                       aria-expanded={menu?.sessionId === session.id}
                       onPointerEnter={(event) => showName(session.title, event.currentTarget)}
                       onPointerLeave={(event) => {
-                        if (!event.currentTarget.contains(document.activeElement))
-                          setNamePopup(null);
+                        if (!event.currentTarget.contains(document.activeElement)) hideName();
                       }}
                       onFocus={(event) => showName(session.title, event.currentTarget)}
-                      onBlur={() => setNamePopup(null)}
+                      onBlur={hideName}
                       aria-current={
                         project.id === activeId && session.id === activeSessionId
                           ? 'true'
@@ -582,7 +562,7 @@ export default function ProjectNavigation({
             </span>
           ))}
       </div>
-      <DockNamePopup target={namePopup} enabled={active && !menu && !listProject} />
+      <DockNamePopup target={target} enabled={active && !menu && !listProject} />
       {listProject &&
         createPortal(
           <ConversationList
@@ -590,6 +570,7 @@ export default function ProjectNavigation({
             ref={listElement}
             role="dialog"
             className="conversation-popup"
+            data-leaving={(!hovered && !paused) || undefined}
             onPointerEnter={() => hover(listProject.id)}
             onPointerLeave={() => setHovered(null)}
             onKeyDown={(event) => {
@@ -602,10 +583,6 @@ export default function ProjectNavigation({
               closeList();
               if (keyboard) railButton(listProject.id, sessionId)?.focus({ preventScroll: true });
               selectSession(listProject.id, sessionId);
-            }}
-            onNewSession={(keyboard) => {
-              closeList(keyboard);
-              onNewSession(listProject.id);
             }}
           />,
           document.body,

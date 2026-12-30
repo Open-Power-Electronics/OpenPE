@@ -34,7 +34,7 @@ import {
 } from './model-cad-machining-sketch';
 import { parseHexColor } from '../../ColorField';
 import { SolidIdentity, SolidAppearance } from './ModelCadPropertyFields';
-import { isCommandModifier } from '@/lib/command-modifier';
+import { projectSaveShortcut } from '@/lib/command-modifier';
 import {
   modelCadColor,
   validateModelCadObject,
@@ -960,7 +960,7 @@ export default function ModelCadPanel({
       }}
       onKeyDown={(event) => {
         event.stopPropagation();
-        const save = isCommandModifier(event) && event.key.toLowerCase() === 's';
+        const save = projectSaveShortcut(event);
         if (
           (mode === 'move' && event.key === 'Enter' && event.repeat) ||
           composing.current ||
@@ -983,7 +983,7 @@ export default function ModelCadPanel({
         ) {
           if (save && onRequestSave) {
             event.preventDefault();
-            const saveAs = event.shiftKey;
+            const saveAs = save === 'saveAs';
             if (!event.repeat)
               void commit().then((accepted) => {
                 if (accepted) onRequestSave(saveAs);

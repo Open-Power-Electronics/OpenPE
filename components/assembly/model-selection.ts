@@ -15,6 +15,19 @@ function applyOpacity(material: THREE.Material, original: THREE.Material, factor
   material.depthWrite = factor === 1 && original.depthWrite;
 }
 
+function dimBackground(material: THREE.Material, original: THREE.Material, opacity: number) {
+  applyOpacity(material, original, opacity);
+  if (
+    'color' in material &&
+    material.color instanceof THREE.Color &&
+    'color' in original &&
+    original.color instanceof THREE.Color
+  ) {
+    // Always start from the authored linear colour, including on slider changes.
+    material.color.copy(original.color).multiplyScalar(0.18 + 0.82 * opacity);
+  }
+}
+
 /** Presentation-only material copies: cached templates and other instances stay untouched. */
 export function createModelSelection(root: THREE.Group, identity = 'footprintId') {
   const paints = new Map<Mesh, Paint>();
@@ -27,7 +40,7 @@ export function createModelSelection(root: THREE.Group, identity = 'footprintId'
     let copy = backgrounds.get(original);
     if (!copy) {
       copy = original.clone();
-      applyOpacity(copy, original, contextOpacity);
+      dimBackground(copy, original, contextOpacity);
       backgrounds.set(original, copy);
     }
     return copy;
@@ -90,7 +103,7 @@ export function createModelSelection(root: THREE.Group, identity = 'footprintId'
       const otherOpacity = highlightOpacity(transparency.other);
       if (otherOpacity !== contextOpacity) {
         contextOpacity = otherOpacity;
-        for (const [original, copy] of backgrounds) applyOpacity(copy, original, contextOpacity);
+        for (const [original, copy] of backgrounds) dimBackground(copy, original, contextOpacity);
       }
       for (const object of instances) {
         const id = object.userData[identity];
@@ -124,8 +137,8 @@ export function createModelSelection(root: THREE.Group, identity = 'footprintId'
               if (!tint && !selected) return;
               material.color.convertLinearToSRGB();
               // Keep model shading distinct from the brighter copper overlay.
-              if (tint) material.color.lerp(tint, 0.55);
-              if (selected) material.color.lerp(tone, 0.55);
+              if (tint) material.color.lerp(tint, 0.8);
+              if (selected) material.color.lerp(tone, member ? 0.14 : 0.55);
               material.color.convertSRGBToLinear();
             }
           });

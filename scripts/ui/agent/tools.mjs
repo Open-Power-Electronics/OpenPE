@@ -2567,7 +2567,8 @@ async function checkLinkedChanges(page, { pcb: board }, { send, query, execute, 
     };
   };
   await page.getByTestId('part-R1').click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Highlight in Assembly' }).click();
+  await page.getByRole('menuitem', { name: 'Highlight', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Assembly', exact: true }).click();
   const component = page.getByRole('region', { name: 'Component properties', exact: true });
   const rotation = component.getByLabel('Rotation (°)', { exact: true });
   await rotation.fill('999');

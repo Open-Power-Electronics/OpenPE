@@ -124,7 +124,7 @@
 }
 /* Keep the sheet behind the full-strength trace and land highlights in Layout. */
 [data-tag-drawing] [data-tag-pour] {
-  opacity: 0.5;
+  opacity: 0.8;
 }
 .model-tag-drawing {
   position: absolute;

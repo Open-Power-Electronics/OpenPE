@@ -21,6 +21,8 @@ import { createEnclosureStep } from '../../../server/assembly/enclosure-step.mjs
 import { createModelCadPreviewService } from '../../../server/model-cad-kernel.mjs';
 import { atomicWrite } from '../../../server/atomic-write.mjs';
 import {
+  applySourceEdits,
+  canApplySourceEdits,
   fillSource,
   readNativeFiles,
   readNativeProject,
@@ -899,11 +901,8 @@ try {
   const editedPlateSettings = JSON.stringify(settings, null, 2) + '\n';
   await fillSource(page, editedPlateSettings);
   assert.equal(await readSource(page), editedPlateSettings);
-  const sourceApply = page
-    .getByRole('region', { name: 'Project source', exact: true })
-    .getByRole('button', { name: 'Apply', exact: true });
-  await sourceApply.click();
-  assert.equal(await sourceApply.isDisabled(), true);
+  await applySourceEdits(page);
+  assert.equal(await canApplySourceEdits(page), false);
   const sourceEditedPlateFiles = await readNativeFiles(page);
   assert.deepEqual(sourceEditedPlateFiles, {
     ...plateFiles,

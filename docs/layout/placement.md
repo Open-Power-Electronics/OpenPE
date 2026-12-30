@@ -100,7 +100,7 @@ never move existing objects.
 
 ## Placement suggestions
 
-Enable [Layout shadow suggestions](../design/shell.md#workspace). Marquee-select eligible footprints outside the board. A complete plan shows translucent footprints on the board with dashed guides from their current positions. The footer displays **Tab to apply placement**. With canvas focus, Tab applies the plan. Escape dismisses it through normal selection handling. IME composition cannot apply it. Without an applicable plan, Tab keeps its normal focus behaviour.
+Enable [Show placement suggestions](../design/shell.md#layout). Marquee-select eligible footprints outside the board. A complete plan shows translucent footprints on the board with dashed guides from their current positions. The footer displays **Tab to apply placement**. With canvas focus, Tab applies the plan. Escape dismisses it through normal selection handling. IME composition cannot apply it. Without an applicable plan, Tab keeps its normal focus behaviour.
 
 A completed marquee of two to eight footprints wholly outside closed board
 material can preview an on-board placement. It samples on-grid positions

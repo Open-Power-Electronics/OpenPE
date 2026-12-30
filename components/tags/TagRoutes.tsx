@@ -11,7 +11,7 @@ import type { PCBTagPaths } from '@/lib/pcb/tag-paths';
 import type { TagConnection } from '../layout/LayoutTagAnalysis';
 
 export const line = (a: Point, b: Point) => `M${a.x} ${a.y}L${b.x} ${b.y}`;
-export const tagOpacity = 0.6;
+export const tagOpacity = 0.92;
 const edgeFraction = 0.13;
 
 /** Both views draw the full land with the trace bases, then tint their interiors
@@ -155,11 +155,11 @@ const TagPlaneArea = memo(function TagPlaneArea({
           height={1.6}
           patternTransform={`rotate(${angle})`}
         >
-          <rect width={1.6} height={1.6} fill={ink} fillOpacity={color ? 0.36 : 0.065} />
+          <rect width={1.6} height={1.6} fill={ink} fillOpacity={color ? 0.48 : 0.16} />
           <path
             d="M0.8 0V1.6"
             stroke={accent}
-            strokeWidth={color ? 0.075 : 0.055}
+            strokeWidth={color ? 0.085 : 0.075}
             strokeOpacity={color ? 0.72 : 0.26}
             strokeLinecap="butt"
           />
@@ -170,7 +170,7 @@ const TagPlaneArea = memo(function TagPlaneArea({
         fill={`url(#${id})`}
         fillRule="evenodd"
         stroke={accent}
-        strokeWidth={color ? 0.11 : 0.085}
+        strokeWidth={color ? 0.16 : 0.12}
         strokeOpacity={color ? 1 : 0.36}
       />
     </g>

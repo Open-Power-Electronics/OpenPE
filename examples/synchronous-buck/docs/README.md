@@ -92,7 +92,7 @@ See [mounting hardware](#mounting-hardware) for the editable enclosure and board
 Open [synchronous-buck.kicad_pro](../synchronous-buck.kicad_pro) and select **Assembly** to inspect the supports, tray and cover in [synchronous-buck.FCStd](../synchronous-buck.FCStd).
 The PCB outline spans 40.9 × 70.9 mm. Board thickness is 1.6 mm.
 
-The recessed tray spans 58.9 × 88.9 × 26 mm and the clear service cover spans 58.9 × 88.9 × 3 mm (X × Y × Z).
+The recessed tray spans 66.9 × 88.9 × 26 mm and the clear service cover spans 58.9 × 88.9 × 3 mm (X × Y × Z).
 
 The board rests on edge saddles. Each row locates a saddle centre, which can lie outside the PCB outline. These positions are not drill targets.
 Coordinates are in millimetres from the upper left of the PCB bounding box, with X increasing right and Y increasing down.

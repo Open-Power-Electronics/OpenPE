@@ -15,7 +15,7 @@ gap. Reply and review actions wrap while retaining their minimum control height.
 
 The session header aligns with the project view strip and shows the current conversation title as a 15 px semibold heading. Select conversations through the rail or its [conversation list](#conversation-list). Clicking a project folder opens its newest unarchived conversation by creation order and reveals the conversation panel, retaining its messages, draft, annotations, pin and running stream. Pin order and the previously selected conversation do not affect this choice.
 
-Folder navigation never creates a conversation; New session is available from the plus button at the right of the conversation header, the project context menu, the conversation list and the composer.
+Folder navigation never creates a conversation. New session is available from the plus button at the right of the conversation header, the project context menu, the pinned conversation column and the composer.
 
 The header button focuses the destination input and is disabled during project close. Composer composition and key code 229 block activation. Subordinate rings switch existing conversations. Unnamed conversations provisionally use the first prompt/New session, compacted to at most 24 Unicode characters with an ellipsis when shortened, preferring a word boundary. On Send, the selected CLI is asked for a brief topic label in the same answer (prefer 2–4 words or 6–12 Chinese characters, at most 24 characters, retaining essential part numbers and electrical terms).
 
@@ -25,30 +25,30 @@ The first valid title from a successful response replaces the provisional title 
 
 ## Conversation list
 
-Resting the pointer on a project folder for 400 ms replaces its name popup with
-that project's conversations. The header shows the project name and a pin
-button. Each unarchived conversation has a row with its full name, in the order
-of the rail rings and with the same current and pinned marks. New session sits
-at the bottom. The list opens without taking focus. It closes 250 ms after the
-pointer leaves the folder and the list, or switches after the same delay when
-the pointer moves to another folder. Passing over the rail shows only name
-popups. Clicking a folder keeps its usual result and dismisses the list until
-the pointer moves on a folder again.
+Resting the pointer on a project folder for 400 ms opens that project's
+conversations. The header shows the project name and a pin button. The rows
+show unarchived conversations in the same order as the rail rings, with the
+same current and pinned marks. The popup opens without taking focus. It closes
+250 ms after the pointer leaves both the folder and the list, or switches when
+the pointer rests on another folder for the same interval. Clicking a folder
+keeps its usual result and dismisses the list until the pointer moves on a
+folder again.
 
 Choosing a row matches clicking its ring and closes the list. Right-click opens
 the conversation menu of that ring, with the list still in view. Rename closes
-the list before its dialog opens. New session matches the project menu.
+the list before its dialog opens.
 
-The popup sits 10 px right of the folder with the project name on the same line,
-and grows out of the name popup it replaces. It stays inside the window and
-below the caption. Long lists scroll between the header and New session and
-open at the current conversation. Long names end in an ellipsis and show in
-full on hover.
+The popup sits 10 px right of the folder with the project name on the same line.
+On Home, in the editor and in Plugins the name and rows appear together in
+one motion. Passing over a folder briefly shows nothing. The popup stays
+inside the window and below the caption. Long lists scroll below the header
+and open at the current conversation. Long names end in an ellipsis and show
+in full on hover.
 
 **Show conversations** in the project menu opens the list with focus on the
 current conversation, or focuses the pinned column when it already shows that
-project. Up, Down, Home and End move through the pin button, the rows and New
-session. Enter and Space activate. Context Menu and Shift+F10 open the
+project. Up, Down, Home and End move through the pin button and the rows.
+Enter and Space activate. Context Menu and Shift+F10 open the
 conversation menu. Escape and Tab close the popup and return focus to the
 folder. Choosing a row there moves focus to its ring. A popup opened from the
 menu ignores pointer movement and closes on an outside click. Archiving or
@@ -59,8 +59,9 @@ the list.
 
 The pin button turns the list into a column between the rail and the
 conversation, on the rail's surface. The column shows the current project and
-follows project switches. Its header lines up with the conversation header. The
-choice covers the whole window and survives a restart. While the column is
+follows project switches. Its header lines up with the conversation header.
+Only the pinned column includes a **New session** button below the rows.
+Pinning applies to the whole window and survives a restart. While the column is
 visible, the current project's folder shows only its name, and other folders
 still open their popups. The conversation and editor keep their minimum widths,
 so the column needs a window of at least 1176 px. In a narrower window the list
@@ -68,10 +69,10 @@ works as a popup until there is room again. The column stays when the
 conversation is hidden. Hiding the conversation in a narrower window does not
 bring it back.
 
-Home and Plugins offer the same popup, including on Home, where folders have no
-rings. The column appears only in the editor. Without an open project there is
-no list. Reduced motion opens the popup without a transition. Hidden project
-editors never respond. Agent observations leave out the names in the list.
+Home folders have no rings. The column appears only in the editor. Without an
+open project there is no list. Reduced motion opens the popup without a
+transition. Hidden project editors never respond. Agent observations leave
+out the names in the list.
 
 ## Conversation layout and scrolling
 

@@ -13,7 +13,7 @@ import {
 import { createPortal } from 'react-dom';
 import { api } from '@/lib/bridge';
 import Select, { type SelectOption } from '../Select';
-import { AlertCircle, ChevronDown, ChevronRight } from 'lucide-react';
+import { AlertCircle, ChevronDown } from 'lucide-react';
 import { scrollMovesAnchor } from '@/lib/popup-scroll';
 import type { ReasoningEffort } from '@/lib/agent/chat-stream';
 import {
@@ -295,14 +295,16 @@ export default function ModelSelect({
   const container = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDialogElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const slider = useRef<HTMLInputElement>(null);
   const restoreFocus = useRef(false);
   const [open, setOpen] = useState(false);
-  const modelLabel = models.find(({ id }) => id === currentModel)?.label ?? placeholder;
+  const selectedModel = models.find(({ id }) => id === currentModel);
+  const modelLabel = selectedModel?.label ?? placeholder;
   const effortIndex = effortOptions.findIndex(({ value }) => value === effortValue);
   const effortLabel = effortOptions[effortIndex]?.label;
   const hasEffort = effortIndex >= 0;
-  const enabled = hasEffort && active && !disabled;
+  const enabled = Boolean(selectedModel) && active && !disabled;
   const expanded = enabled && open;
   const popupStatus = loading
     ? 'Loading models…'
@@ -334,7 +336,9 @@ export default function ModelSelect({
   }
 
   function chooseModel(value: string) {
-    if (!composing.current) onModelChange(value);
+    if (composing.current) return;
+    onModelChange(value);
+    setOpen(true);
   }
 
   useLayoutEffect(() => {
@@ -351,30 +355,36 @@ export default function ModelSelect({
   useLayoutEffect(() => {
     const button = trigger.current;
     const panel = popup.current;
-    if (!expanded || !button || !panel) return;
+    const body = content.current;
+    if (!expanded || !button || !panel || !body) return;
+    const initial = button.getBoundingClientRect();
+    const placeBelow =
+      initial.top - 16 < body.scrollHeight + 2 && innerHeight - initial.bottom > initial.top;
     const place = () => {
       const anchor = button.getBoundingClientRect();
-      const above = Math.max(0, anchor.top - 16);
-      const below = Math.max(0, innerHeight - anchor.bottom - 16);
-      const height = panel.scrollHeight + panel.offsetHeight - panel.clientHeight;
-      const placeBelow = above < height && below > above;
-      panel.style.maxHeight = `${placeBelow ? below : above}px`;
-      const left = Math.max(
-        8,
-        Math.min(anchor.right - panel.offsetWidth, innerWidth - panel.offsetWidth - 8),
-      );
-      const top = placeBelow ? anchor.bottom + 8 : Math.max(8, anchor.top - panel.offsetHeight - 8);
-      panel.style.left = `${left}px`;
-      panel.style.top = `${top}px`;
+      const available = (placeBelow ? innerHeight - anchor.bottom : anchor.top) - 16;
+      panel.style.setProperty('--select-available-height', `${Math.max(0, available - 2)}px`);
+      panel.style.height = `${body.offsetHeight + 2}px`;
+      panel.style.right = `${Math.max(8, Math.min(innerWidth - anchor.right, innerWidth - panel.offsetWidth - 8))}px`;
+      panel.style.top = placeBelow ? `${anchor.bottom + 8}px` : 'auto';
+      panel.style.bottom = placeBelow ? 'auto' : `${innerHeight - anchor.top + 8}px`;
     };
     place();
     const observer = new ResizeObserver(place);
     observer.observe(button);
-    observer.observe(panel);
-    const focus = slider.current?.disabled ? panel.querySelector('button') : slider.current;
-    focus?.focus({ preventScroll: true });
+    observer.observe(body);
     return () => observer.disconnect();
   }, [expanded]);
+
+  useLayoutEffect(() => {
+    if (!expanded) return;
+    const control = slider.current;
+    const focus =
+      control && !control.disabled && control.offsetHeight
+        ? control
+        : popup.current?.querySelector('button');
+    focus?.focus({ preventScroll: true });
+  }, [expanded, currentModel, hasEffort]);
 
   useEffect(() => {
     if (!expanded) return;
@@ -409,13 +419,13 @@ export default function ModelSelect({
         if (composing.current) event.preventDefault();
       }}
     >
-      {hasEffort ? (
+      {hasEffort || expanded ? (
         <button
           ref={trigger}
           className="select-trigger select-compact agent-settings-trigger"
           type="button"
           aria-label={settingsLabel}
-          aria-description={`${modelLabel}, ${effortLabel}`}
+          aria-description={hasEffort ? `${modelLabel}, ${effortLabel}` : modelLabel}
           aria-haspopup="dialog"
           aria-expanded={expanded}
           aria-controls={expanded ? id : undefined}
@@ -437,9 +447,11 @@ export default function ModelSelect({
           onKeyUp={guardComposition}
         >
           {modelText}
-          <span className="agent-settings-effort" title={effortLabel}>
-            {effortLabel}
-          </span>
+          {hasEffort && (
+            <span className="agent-settings-effort" title={effortLabel}>
+              {effortLabel}
+            </span>
+          )}
           <ChevronDown className="select-chevron" aria-hidden="true" />
         </button>
       ) : (
@@ -479,8 +491,21 @@ export default function ModelSelect({
             }}
             onKeyDownCapture={(event) => {
               if (guardComposition(event) || event.key !== 'Tab') return;
+              const back = content.current?.querySelector<HTMLButtonElement>(
+                '.select-inline-header button',
+              );
+              if (back && (event.target === back) === event.shiftKey) {
+                event.preventDefault();
+                event.stopPropagation();
+                (event.shiftKey ? content.current?.querySelector('button') : back)?.focus();
+                return;
+              }
               const fromSlider = event.target === slider.current;
-              if (slider.current?.disabled || fromSlider !== event.shiftKey) {
+              if (
+                slider.current?.disabled ||
+                !slider.current?.offsetHeight ||
+                fromSlider !== event.shiftKey
+              ) {
                 trigger.current?.focus({ preventScroll: true });
                 setOpen(false);
               } else {
@@ -497,67 +522,78 @@ export default function ModelSelect({
             }}
             onKeyUpCapture={guardComposition}
           >
-            <span className="agent-effort-label" title={effortLabel}>
-              {effortLabel}
-            </span>
-            <Select
-              label="Choose model"
-              value={currentModel}
-              selectedLabel={modelLabel}
-              compact
-              showChevron={false}
-              suffix={<ChevronRight className="select-chevron" size={14} aria-hidden="true" />}
-              triggerClassName="agent-settings-model-row"
-              popupClassName="agent-settings-menu composer-choice-menu"
-              popupMatchWidth="content"
-              popupPlacement="right"
-              popupMaxOptions={5}
-              options={modelOptions}
-              onChange={(value) => {
-                if (composing.current) return;
-                chooseModel(value);
-                closeAndFocus();
-              }}
-              onClosedEscape={closeAndFocus}
-            />
-            <div
-              className="agent-effort-ruler"
-              data-single={effortOptions.length === 1 || undefined}
-            >
-              <div className="agent-effort-track">
-                <input
-                  ref={slider}
-                  type="range"
-                  aria-label="Reasoning effort"
-                  aria-valuetext={effortLabel}
-                  min={0}
-                  max={effortOptions.length - 1}
-                  step={1}
-                  value={effortIndex}
-                  disabled={!onEffortChange || effortOptions.length === 1}
-                  style={
-                    {
-                      '--effort-progress': `${(100 * effortIndex) / Math.max(1, effortOptions.length - 1)}%`,
-                    } as CSSProperties
-                  }
-                  onChange={(event) => {
-                    if (composing.current) return;
-                    const effort = effortOptions[event.currentTarget.valueAsNumber];
-                    if (effort) onEffortChange?.(effort.value);
-                  }}
-                />
-                <span className="agent-effort-ticks" aria-hidden="true">
-                  {effortOptions.map(({ value, label }, index) => (
-                    <span
-                      key={value}
-                      className="agent-effort-tick"
-                      title={label}
-                      data-reached={index < effortIndex || undefined}
-                      data-current={index === effortIndex || undefined}
+            <div className="agent-settings-content" ref={content}>
+              <Select
+                label="Choose model"
+                value={currentModel}
+                selectedLabel={modelLabel}
+                compact
+                showChevron={false}
+                displayValue={
+                  <>
+                    {hasEffort && (
+                      <span className="agent-effort-label" title={effortLabel}>
+                        {effortLabel}
+                      </span>
+                    )}
+                    <span className="agent-model-caption">
+                      <span className="select-value" title={modelLabel}>
+                        {modelLabel}
+                      </span>
+                      <ChevronDown size={14} aria-hidden="true" />
+                    </span>
+                  </>
+                }
+                triggerClassName="agent-settings-model-row"
+                popupClassName="agent-settings-menu composer-choice-menu"
+                popupMatchWidth="content"
+                popupPlacement="inline"
+                popupMaxOptions={5}
+                options={modelOptions}
+                onChange={chooseModel}
+                onClosedEscape={closeAndFocus}
+              />
+              {hasEffort && (
+                <div
+                  className="agent-effort-ruler"
+                  data-single={effortOptions.length === 1 || undefined}
+                >
+                  <div className="agent-effort-track">
+                    <input
+                      ref={slider}
+                      type="range"
+                      aria-label="Reasoning effort"
+                      aria-valuetext={effortLabel}
+                      min={0}
+                      max={effortOptions.length - 1}
+                      step={1}
+                      value={effortIndex}
+                      disabled={!onEffortChange || effortOptions.length === 1}
+                      style={
+                        {
+                          '--effort-progress': `${(100 * effortIndex) / Math.max(1, effortOptions.length - 1)}%`,
+                        } as CSSProperties
+                      }
+                      onChange={(event) => {
+                        if (composing.current) return;
+                        const effort = effortOptions[event.currentTarget.valueAsNumber];
+                        if (effort) onEffortChange?.(effort.value);
+                      }}
                     />
-                  ))}
-                </span>
-              </div>
+                    <span className="agent-effort-ticks" aria-hidden="true">
+                      {effortOptions.map(({ value, label }, index) => (
+                        <span
+                          key={value}
+                          className="agent-effort-tick"
+                          title={label}
+                          data-reached={index < effortIndex || undefined}
+                          data-current={index === effortIndex || undefined}
+                        />
+                      ))}
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
           </dialog>,
           trigger.current?.closest('dialog') ?? document.body,

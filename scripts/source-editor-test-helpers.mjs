@@ -1,4 +1,13 @@
 import { projectFromNativeFiles, projectNativeFiles } from '../server/generated/project-format.mjs';
+import { fileMenuAction, fileMenuActionEnabled } from './test-support/file-menu.mjs';
+
+export async function applySourceEdits(page) {
+  await fileMenuAction(page, 'Apply Source edits');
+}
+
+export async function canApplySourceEdits(page) {
+  return fileMenuActionEnabled(page, 'Apply Source edits');
+}
 
 // Read through the public Copy action: the editor virtualizes long documents,
 // so textContent is incomplete. Intercept this one copy without using the OS clipboard.
@@ -10,10 +19,11 @@ export async function readSource(page) {
     };
   });
   try {
-    await page
-      .getByRole('region', { name: 'Project source', exact: true })
-      .getByRole('button', { name: 'Copy', exact: true })
-      .click();
+    const source = page.getByRole('region', { name: 'Project source', exact: true });
+    await source.waitFor();
+    if (await source.evaluate((el) => !!el.closest('.file-editor-surface:not([data-active])')))
+      await source.getByRole('button', { name: 'Toggle Source file list' }).focus();
+    await fileMenuAction(page, 'Copy file contents');
     return await page.evaluate(() => window.sourceTestCopy.text);
   } finally {
     await page.evaluate(() => {
@@ -28,8 +38,7 @@ export async function showSchematic(page) {
   await page.getByTestId('schematic-canvas').waitFor();
 }
 
-// Project history lives with drawing tools. Wait for both transitions to avoid
-// addressing the Source editor's own undo/redo during a repeat action.
+// Go through the drawing controls to exercise project history independently of file history.
 export async function projectHistory(page, action) {
   const source = page.getByRole('region', { name: 'Project source', exact: true });
   const sourceVisible = await source.isVisible();
@@ -95,7 +104,7 @@ export async function readSourceTexts(page, names) {
 }
 
 // Discover the design through Source's own file tree and Copy action.
-export async function readNativeFiles(page) {
+export async function readNativeFiles(page, readText = readSource) {
   const navigation = await sourceFileTree(page);
   // Collapsed folders retain mounted file rows, so collect the complete native
   // set independently of visibility and expand ancestors only when selecting.
@@ -117,7 +126,7 @@ export async function readNativeFiles(page) {
       const latin1 = (await page.locator('.source-editor .status-format').textContent())?.includes(
         'ISO-8859-1',
       );
-      const file = { name, source: await readSource(page) };
+      const file = { name, source: await readText(page) };
       if (/\.fcstd$/i.test(name)) file.encoding = 'fcstd';
       else if (latin1) file.encoding = 'latin1';
       files.push(file);

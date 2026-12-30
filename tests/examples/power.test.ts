@@ -20,7 +20,7 @@ import {
   projectSchematicSymbols,
   type KiCadProjectFiles,
 } from '../../lib/kicad/project';
-import { modelCadFromProject } from '../../lib/assembly/cad/geometry';
+import { modelCadBoardBounds, modelCadFromProject } from '../../lib/assembly/cad/geometry';
 import { modelCadMachining, updateMachinedSolid } from '../../lib/assembly/cad/machining';
 import { nativeIdentity } from '../../lib/kicad/project-identity';
 import { hardwareLicense } from '../../scripts/examples/power/project-guides';
@@ -160,17 +160,17 @@ test('linked footprints point at the final drawing and sheet instance', async ()
   }
 });
 
-test('featured enclosures keep their finishes, license, clear covers and connector openings', async () => {
+test('featured enclosures keep their finishes, license and unprinted covers', async () => {
   const finishes = {
-    'lm5116-buck': ['#282B2D', '#E2E5E7', '#3d4f5b'],
-    'adp1074-forward': ['#D3D5D5', '#DBE0E2', '#262b30'],
-    'lt8710-sepic': ['#555759', '#F0F0EE', '#4c4d40'],
-    'emc-flyback-demo': ['#45494D', '#E9EDEE', '#344d48'],
-    'pfc-boost-stm32': ['#DADBD9', '#D6DADD', '#363f4a'],
-    'usb-c-buck-boost': ['#353B40', '#E6EAEB', '#295356'],
-    'bldc-inverter': ['#222426', '#CDD1D3', '#4d3d40'],
-    'battery-balancer': ['#B2B4B3', '#ECEDEB', '#39463c'],
-    'llc-converter': ['#D2D3D1', '#DADDE0', '#444157'],
+    'lm5116-buck': ['#343434', '#BEBEBE', 'pmma', '#3d4f5b'],
+    'adp1074-forward': ['#282828', '#F1F1F1', 'plastic', '#262b30'],
+    'lt8710-sepic': ['#B2B2B2', '#3A3A3A', 'plastic', '#4c4d40'],
+    'emc-flyback-demo': ['#45494D', '#E9EDEE', 'pmma', '#344d48'],
+    'pfc-boost-stm32': ['#E4E4E4', '#252525', 'plastic', '#363f4a'],
+    'usb-c-buck-boost': ['#555555', '#F3F3F3', 'plastic', '#295356'],
+    'bldc-inverter': ['#202020', '#494949', 'aluminium', '#4d3d40'],
+    'battery-balancer': ['#414141', '#E8E8E8', 'pmma', '#39463c'],
+    'llc-converter': ['#DADADA', '#CDCDCD', 'pmma', '#444157'],
   };
   for (const { id, title, directory } of homeExamples) {
     const folder = path.join('examples', directory);
@@ -192,15 +192,17 @@ test('featured enclosures keep their finishes, license, clear covers and connect
     const project = projectFromNativeFiles(bundle);
     assert.equal(project.name, title);
     const solids = modelCadFromProject(project)!.objects;
-    const panels = solids.filter((o) => o.material === 'pmma');
+    const panels = solids.filter((o) => o.name.endsWith(' cover'));
     assert.equal(panels.length, 1);
     const [panel] = panels;
     assert.deepEqual(
-      [solids[0].color, panel.color, projectAssemblyMaskColor(project.nativeFiles)],
+      [solids[0].color, panel.color, panel.material, projectAssemblyMaskColor(project.nativeFiles)],
       finishes[id as keyof typeof finishes],
     );
     assert.equal(panel.size.z, 3);
-    assert.equal(panel.opacity, 0.28);
+    assert.equal(panel.opacity, panel.material === 'pmma' ? 0.28 : 1);
+    if (id !== 'emc-flyback-demo')
+      for (const body of solids) assert.match(body.color!, /^#([0-9A-F]{2})\1\1$/, body.name);
     const parts = projectSchematicSymbols(project).parts;
     const connectors = project
       .pcb!.footprints.map((fp) =>
@@ -219,9 +221,86 @@ test('featured enclosures keep their finishes, license, clear covers and connect
       assert.equal(connectors.length, 2);
     else assert.ok(connectors.length >= 3);
     const machining = modelCadMachining(panel)!;
-    assert.ok(machining.cuts.length >= connectors.length);
     assert.deepEqual(machining.labels, panel.labels);
     assert.equal(panel.labels, undefined, title);
+  }
+});
+
+test('connector approaches stay open through every case layer, rail and post', async () => {
+  // Board-relative mm, checked against the fitted STEP envelopes. Each rectangle
+  // reaches the outside edge and must remain clear of case material above Z.
+  // J5/J7 on PFC are internal module sockets. LLC J6/J7 are not fitted.
+  type Access = [refs: string, left: number, rear: number, right: number, front: number, z: number];
+  const approaches: Record<string, Access[]> = {
+    'pfc-boost-stm32': [
+      ['J1', -12, 37, 13, 51, 0.5],
+      ['J10', 88, 70, 112, 84, 0.5],
+      ['J14 J2 J11', 43, 92, 91, 107, 1],
+    ],
+    'usb-c-buck-boost': [
+      ['J1', -9, 31, 7, 45, -1.5],
+      ['SW2', -9, 21, 6, 28, 1],
+      ['J2', 83, 32, 109, 46, 1],
+      ['SW1 J3', 43, -9, 70, 13, 1],
+    ],
+    'bldc-inverter': [
+      ['J4 J5 SW1', -8, 22, 8, 52, 0],
+      ['J2', 10, -18, 18, 9, 1],
+      ['J1', 29, 51, 43, 84, 1],
+      ['J3', 68, 24, 92, 42, 1],
+    ],
+    'battery-balancer': [
+      ['J401', -6, 14, 11, 48, 1],
+      ['J201', 42, -6, 71, 9, 1],
+      ['J501 J502', 88, 14, 105, 48, 1],
+    ],
+    'llc-converter': [
+      ['J1', 8, -8, 23, 9, 7],
+      ['J2 J3 J8', 57, -8, 74, 19, 7],
+      ['J5', 75, 29, 94, 47, 7],
+      ['J4', 74, 47, 79, 62, 7],
+    ],
+    'lm5116-buck': [
+      ['J1', 4, 60, 17, 81, 1],
+      ['J2', 23, 60, 36, 81, 1],
+    ],
+    'adp1074-forward': [
+      ['J1', 3, 36, 14, 54, 1],
+      ['J2', 46, -10, 56, 8, 1],
+    ],
+    'lt8710-sepic': [['J1 J2', 10, 30, 45, 60, 1]],
+  };
+  for (const [id, paths] of Object.entries(approaches)) {
+    const project = projectFromNativeFiles(await native(id));
+    const { minX, minY } = modelCadBoardBounds(project.pcb!);
+    for (const body of modelCadFromProject(project)!.objects) {
+      const { position, size, rotation } = body;
+      assert.deepEqual(rotation, { x: 0, y: 0, z: 0 });
+      const cuts = modelCadMachining(body)!.cuts;
+      for (const [refs, left, rear, right, front, z] of paths) {
+        // Clip the access volume to the stock in its local frame. A single
+        // convex through-cut containing all corners proves the overlap empty.
+        const x0 = Math.max(-size.x / 2, minX + left - position.x);
+        const x1 = Math.min(size.x / 2, minX + right - position.x);
+        const y0 = Math.max(-size.y / 2, minY + rear - position.y);
+        const y1 = Math.min(size.y / 2, minY + front - position.y);
+        const z0 = Math.max(-size.z / 2, z - position.z);
+        if (x0 >= x1 || y0 >= y1 || z0 >= size.z / 2) continue;
+        const open = cuts.some(({ shape, rotation, center }) => {
+          if (shape.kind !== 'box' || rotation.x || rotation.y || rotation.z) return false;
+          if (center.z - shape.size.z / 2 > z0 || center.z + shape.size.z / 2 < size.z / 2)
+            return false;
+          const edge = shape.edgeTreatment;
+          if (edge && (edge.kind !== 'fillet' || edge.edges.some((e) => !e.startsWith('side:'))))
+            return false;
+          const r = edge?.distanceMm ?? 0;
+          const dx = Math.max(center.x - x0, x1 - center.x) - shape.size.x / 2;
+          const dy = Math.max(center.y - y0, y1 - center.y) - shape.size.y / 2;
+          return Math.hypot(Math.max(0, dx + r), Math.max(0, dy + r)) <= r + 1e-6;
+        });
+        assert.ok(open, id + ' ' + refs + ' blocked by ' + body.name);
+      }
+    }
   }
 });
 
@@ -232,7 +311,7 @@ test('all nine assemblies reopen as editable profiles, including angled vents an
     ['lt8710-sepic', [90, 90, 90, 90, 90, 90, 90]],
     ['emc-flyback-demo', [0, 0, 0, 0, 0]],
     ['pfc-boost-stm32', [0, 45, 90, 135, 180, 225, 270, 315]],
-    ['usb-c-buck-boost', [-55, -55, -55, -55, -55, -55]],
+    ['usb-c-buck-boost', Array<number>(14).fill(0)],
     ['bldc-inverter', [26, -26, 26, -26, 26, -26]],
     ['battery-balancer', []],
     ['llc-converter', [90, 90, 90, 90, 90, 90]],
@@ -254,13 +333,19 @@ test('all nine assemblies reopen as editable profiles, including angled vents an
         part = withMachiningProfile(part, group, p);
       }
       assert.deepEqual(updateMachinedSolid(body, part), body, body.name);
-      if (body.material !== 'pmma') continue;
+      if (!body.name.endsWith(' cover')) continue;
       const slots = groups.filter((g) => g.profile.kind === 'slot');
-      assert.deepEqual(
-        slots.map((g) => g.profile.angle ?? 0),
-        patterns.get(id),
-        id,
-      );
+      const vent =
+        id === 'pfc-boost-stm32' ? [11, 3] : id === 'usb-c-buck-boost' ? [23, 2.6] : null;
+      const angles = vent
+        ? original.cuts
+            .filter(
+              ({ shape }) =>
+                shape.kind === 'box' && shape.size.x === vent[0] && shape.size.y === vent[1],
+            )
+            .map(({ rotation }) => rotation.z)
+        : slots.map((g) => g.profile.angle ?? 0);
+      assert.deepEqual(angles, patterns.get(id), id);
       if (id === 'battery-balancer')
         assert.equal(groups.filter((g) => g.profile.kind === 'hexagon').length, 19);
       if (id === 'llc-converter')

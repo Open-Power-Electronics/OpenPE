@@ -18,8 +18,8 @@ import { footprintPoint, padPosition, padRotation } from '@/lib/pcb/layout';
 import { borrowPCBPadOutline } from '@/lib/pcb/pad-contour';
 import type { PCBTagPaths } from '@/lib/pcb/tag-paths';
 import type { TagConnection } from './LayoutTagAnalysis';
+import { LayoutHighlightBody } from './LayoutHighlightBody';
 import { PadDrillGraphic } from './PadDrillGraphic';
-import PCBGraphic from './PCBGraphic';
 
 function HighlightedDrill({
   footprint,
@@ -53,6 +53,7 @@ export function LayoutTagDrawing({
   hiddenNets,
   parts,
   colors,
+  located,
   bounds,
 }: {
   board: PCB;
@@ -62,6 +63,7 @@ export function LayoutTagDrawing({
   hiddenNets: ReadonlySet<string>;
   parts: ReadonlyMap<string, Part>;
   colors: ReadonlyMap<string, string>;
+  located?: ReadonlySet<string>;
   bounds: ReadonlyMap<string, GeometryBounds | null>;
 }) {
   const chosenLayer = useTagLayer(paths);
@@ -92,9 +94,15 @@ export function LayoutTagDrawing({
   const lands = new Map<CopperLayer, TagLand[]>();
   const paintedPads = new Set<string>();
   const drills = [];
+  const memberColor = (f: Footprint) =>
+    located?.has(f.id) ? 'var(--pcb-selected)' : f.symbolId && colors.get(f.symbolId);
   for (const f of board.footprints) {
+    // A component jump or a standalone member has no route to supply contacts.
+    // Never paint a transformer's other winding as part of the inspected loop.
+    const isolated = located?.has(f.id) || !f.pads.some((p) => contacts.has(p.id));
+    const member = isolated && memberColor(f);
     for (const p of f.pads) {
-      const color = contacts.get(p.id);
+      const color = (p.type !== 'np_thru_hole' && member) || contacts.get(p.id);
       if (!color) continue;
       const copper = padCopperLayers(board, f, p).filter((l) => layers[l]);
       // In plan view use the layer entering a plated pad, preferring the focused route.
@@ -115,7 +123,7 @@ export function LayoutTagDrawing({
   const emphasis = visible.some(([layer]) => layer === chosenLayer);
   if (emphasis) visible.sort(([a], [b]) => Number(a === chosenLayer) - Number(b === chosenLayer));
   const marked = board.footprints.flatMap((f) => {
-    const color = f.symbolId && colors.get(f.symbolId);
+    const color = memberColor(f);
     const b = bounds.get(f.id);
     if (!color || !b) return [];
     return [{ f, color, b, ref: parts.get(f.symbolId!)?.ref ?? f.reference }];
@@ -130,24 +138,10 @@ export function LayoutTagDrawing({
       strokeLinecap="round"
       strokeLinejoin="round"
     >
+      {marked.map(({ f, color }) => (
+        <LayoutHighlightBody key={f.id} footprint={f} layers={layers} color={color} />
+      ))}
       {connections}
-      {marked.map(({ f, color }) => {
-        const artwork = f.graphics.filter(
-          (g) =>
-            layers[g.layer] &&
-            g.kind !== 'text' &&
-            g.kind !== 'dimension' &&
-            /\.(Fab|SilkS)$/.test(g.layer),
-        );
-        const fab = artwork.filter((g) => g.layer.endsWith('.Fab'));
-        return (
-          <g key={f.id} transform={`translate(${f.x} ${f.y}) rotate(${-f.rotation})`}>
-            {(fab.length ? fab : artwork).map((g) => (
-              <PCBGraphic key={g.id} graphic={g} color={color} width={Math.max(0.1, g.width)} />
-            ))}
-          </g>
-        );
-      })}
       {visible.map(([layer, nets]) => {
         const dim = emphasis && chosenLayer !== layer;
         const pads = lands.get(layer) ?? [];
@@ -240,9 +234,9 @@ export function LayoutTagDrawing({
               dominantBaseline="central"
               fill="var(--text-strong)"
               stroke="var(--panel)"
-              strokeWidth={0.21}
+              strokeWidth={0.32}
               paintOrder="stroke"
-              fontWeight={650}
+              fontWeight={750}
               fontSize={fontSize}
             >
               {ref}

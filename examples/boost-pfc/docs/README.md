@@ -114,7 +114,7 @@ See [mounting hardware](#mounting-hardware) for the editable enclosure and board
 Open [boost-pfc.kicad_pro](../boost-pfc.kicad_pro) and select **Assembly** to inspect the supports, tray and cover in [boost-pfc.FCStd](../boost-pfc.FCStd).
 The PCB outline spans 100 × 100 mm. Board thickness is 1.6 mm.
 
-The insulating tray spans 122 × 112 × 31.2 mm and the clear service cover spans 122 × 112 × 3 mm (X × Y × Z).
+The insulating tray spans 122 × 112 × 31.2 mm and the radial vent cover spans 122 × 112 × 3 mm (X × Y × Z).
 
 The board rests on edge saddles. Each row locates a saddle centre, which can lie outside the PCB outline. These positions are not drill targets.
 Coordinates are in millimetres from the upper left of the PCB bounding box, with X increasing right and Y increasing down.

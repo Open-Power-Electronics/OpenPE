@@ -246,7 +246,7 @@ try {
   };
   const motion = (list) =>
     list.evaluate((node) => ({
-      entrance: getComputedStyle(node).animationName !== 'none',
+      entrance: /[1-9]/.test(getComputedStyle(node).transitionDuration),
       transitions: Array.from(node.querySelectorAll('*')).some((part) =>
         /[1-9]/.test(getComputedStyle(part).transitionDuration),
       ),
@@ -268,6 +268,39 @@ try {
     await wait(50);
   };
 
+  const checkActions = async (navigation, content) => {
+    const surface = page.locator(content);
+    const before = await box(surface);
+    for (const label of [
+      'Home',
+      'New project',
+      'Open project',
+      'Plugins',
+      'Choose agent',
+      'Settings',
+    ]) {
+      const action = navigation.locator(`button[aria-label="${label}"]`);
+      await point(action);
+      await wait(150);
+      assert.ok(!(await action.getAttribute('title')));
+      assert.equal(await name.innerText(), label);
+      assert.equal((await box(navigation)).width, 44);
+      assert.deepEqual(await box(surface), before);
+    }
+    await away();
+    await wait(400);
+    assert.equal(await name.count(), 0);
+  };
+  const checkFolder = async (target) => {
+    await point(folder(target));
+    await wait(340);
+    assert.equal(await name.count(), 0);
+    assert.equal(await popup.count(), 0);
+    await wait(80);
+    assert.equal(await popup.getByRole('heading').innerText(), target.title);
+    assert.equal(await popup.locator('.conversation-list-new, hr').count(), 0);
+    assert.equal(await name.count(), 0);
+  };
   // The popup and the pinned column in both themes.
   for (const theme of ['dark', 'light']) {
     host.theme = theme;
@@ -281,7 +314,8 @@ try {
     await pin(column, 'Unpin list').click();
   }
 
-  // Passing over the rail names folders and never opens a list.
+  await checkActions(page.locator('.nav-rail:visible'), '.workspace > .editor:visible');
+  // Passing over folders never opens a preliminary name or a list.
   await page.evaluate(() => {
     window.listsOpened = 0;
     new MutationObserver((records) => {
@@ -294,20 +328,14 @@ try {
   for (const target of [...projects, ...projects.toReversed()]) {
     await point(folder(target));
     await wait(150);
-    assert.equal(await name.innerText(), target.title);
+    assert.equal(await name.count(), 0);
   }
   await away();
   await wait(1000);
   assert.equal(await page.evaluate(() => window.listsOpened), 0);
 
-  // A rest replaces the name with the list, without taking focus or the draft.
-  await point(folder(modem));
-  await wait(340);
-  assert.equal(await name.innerText(), 'modem-tracker');
-  assert.equal(await popup.count(), 0);
-  await wait(80);
-  assert.equal(await popup.count(), 1);
-  assert.equal(await name.count(), 0);
+  // One popup contains both the project name and rows without taking focus.
+  await checkFolder(modem);
   assert.equal(await focused(composer), true);
   assert.deepEqual(await motion(popup), { entrance: true, transitions: true });
   assert.deepEqual(await popup.locator('button').allInnerTexts(), [
@@ -317,7 +345,6 @@ try {
     'C1 ripple current',
     'SEPIC start-up',
     'Check the thermal budget',
-    'New session',
   ]);
   assert.equal(await pin(popup, 'Pin list').count(), 1);
   // The gap to the list is covered. Leaving both closes it.
@@ -350,7 +377,7 @@ try {
   await wait(300);
   assert.equal(await popup.count(), 0);
   assert.equal(await name.innerText(), 'C1 ripple current');
-  // Sweeping on from an open list closes it on time and goes back to names.
+  // Sweeping on from an open list closes it without flashing folder names.
   await open(modem);
   const opened = await page.evaluate(() => window.listsOpened);
   for (const target of [charger, drive, charger]) {
@@ -359,7 +386,7 @@ try {
   }
   await wait(50);
   assert.equal(await popup.count(), 0);
-  assert.equal(await name.innerText(), 'bench-charger');
+  assert.equal(await name.count(), 0);
   await away();
   await wait(1000);
   assert.equal(await page.evaluate(() => window.listsOpened), opened);
@@ -467,9 +494,9 @@ try {
   await wait(50);
   assert.equal(await ring('ripple').getAttribute('aria-label'), 'C1 heating');
 
-  // New session matches the project menu, in the project whose list is open.
-  await open(charger);
-  await popup.getByRole('button', { name: 'New session', exact: true }).click();
+  // The folder menu still creates or reuses a session in the chosen project.
+  await folder(charger).click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'New session', exact: true }).click();
   await wait(50);
   assert.equal(await popup.count(), 0);
   assert.equal(await project.innerText(), 'bench-charger');
@@ -494,9 +521,10 @@ try {
   await walk('ArrowUp', 'move');
   await page.keyboard.press('Home');
   assert.equal(await focused(pin(popup, 'Pin list')), true);
-  await page.keyboard.press('ArrowUp');
-  assert.equal(await focused(popup.getByRole('button', { name: 'New session' })), true);
   await walk('ArrowUp', 'thermal');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await focused(pin(popup, 'Pin list')), true);
+  await walk('End', 'thermal');
   // Composition moves nothing, activates nothing and keeps the list open.
   for (const key of ['ArrowDown', 'Home', 'Enter', ' ', 'Escape', 'Tab', 'ContextMenu'])
     await compose(row(popup, 'thermal'), key);
@@ -579,13 +607,15 @@ try {
     assert.ok(frame.top >= 30 && frame.bottom <= 740, 'The list stays inside the window.');
     const scroll = list.locator('.conversation-list-rows');
     assert.ok(await scroll.evaluate((node) => node.scrollHeight > node.clientHeight));
-    const [area, current, fresh] = [
-      await box(scroll),
-      await box(row(list, 'motor-4')),
-      await box(list.getByRole('button', { name: 'New session', exact: true })),
-    ];
+    const area = await box(scroll);
+    const current = await box(row(list, 'motor-4'));
     assert.ok(current.top >= area.top - 1 && current.bottom <= area.bottom + 1);
-    assert.ok(fresh.top >= area.bottom && fresh.bottom <= frame.bottom);
+    if (list === column) {
+      const fresh = await box(column.getByRole('button', { name: 'New session', exact: true }));
+      assert.ok(fresh.top >= area.bottom && fresh.bottom <= frame.bottom);
+    } else {
+      assert.ok(frame.bottom - area.bottom <= 10, 'Popup rows use the space below the header.');
+    }
   };
   await open(drive);
   await bounded(popup);
@@ -887,10 +917,23 @@ try {
     .locator('.nav-rail:visible')
     .getByRole('button', { name: 'Home', exact: true })
     .click();
-  await page.getByRole('navigation', { name: 'Home navigation', exact: true }).waitFor();
+  const home = page.getByRole('navigation', { name: 'Home navigation', exact: true });
+  await home.waitFor();
   assert.equal(await column.count(), 0);
   assert.equal(await rail.locator('.project-session').count(), 0);
-  await open(modem);
+  await checkActions(home, '.home-surface:visible');
+  const chooseAgent = home.getByRole('combobox', { name: 'Choose agent' });
+  await home.getByRole('button', { name: 'Settings', exact: true }).focus();
+  await page.keyboard.press('Shift+Tab');
+  await wait(150);
+  assert.equal(await focused(chooseAgent), true);
+  assert.equal(await name.innerText(), 'Choose agent');
+  await page.keyboard.press('Enter');
+  assert.equal(await chooseAgent.getAttribute('aria-expanded'), 'true');
+  assert.equal(await name.count(), 0);
+  await page.keyboard.press('Escape');
+  await checkFolder(modem);
+  assert.equal((await box(home)).width, 44);
   assert.equal(await popup.locator('[aria-current]').count(), 0);
   await row(popup, 'bom').click({ button: 'right' });
   await assertContextMenuGroups(menu, [
@@ -911,9 +954,11 @@ try {
   });
   assert.equal(await column.count(), 1);
   await page.locator('.nav-rail:visible').getByRole('button', { name: 'Plugins' }).click();
-  await page.getByRole('navigation', { name: 'Plugin page navigation', exact: true }).waitFor();
+  const plugins = page.getByRole('navigation', { name: 'Plugin page navigation', exact: true });
+  await plugins.waitFor();
   assert.equal(await column.count(), 0);
-  await open(charger);
+  await checkActions(plugins, '.plugins-page:visible');
+  await checkFolder(charger);
   await row(popup, 'isolation').click();
   await wait(50);
   assert.equal(await heading.innerText(), longName);

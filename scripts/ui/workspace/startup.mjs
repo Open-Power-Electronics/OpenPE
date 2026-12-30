@@ -1,3 +1,7 @@
+import {
+  defaultAppearance,
+  defaultLayoutPreferences,
+} from '../../../server/generated/appearance-format.mjs';
 import { defaultAgentPreferences } from '../../../server/generated/workspace-format.mjs';
 import {
   formatTestProjectSource,
@@ -63,6 +67,7 @@ const deferredEntries = [
   'components/project/SourceEditor.tsx',
   'plugins/spice-simulation/renderer/SimulationDialog.tsx',
   'components/assembly/ModelPreview.tsx',
+  'components/assembly/model-preview-scene.ts',
   'components/assembly/PCBModelPreview.tsx',
   'components/layout/LayoutEditor.tsx',
   'components/library/LibraryChooser.tsx',
@@ -76,6 +81,7 @@ const homeCatalog = [...homeManifest.examples, ...homeManifest.references];
 const projectData = homeCatalog.map(({ id }) => `lib/home-project-data/${id}.json`);
 for (const deferred of [
   ...deferredEntries,
+  'components/AppearanceSettings.tsx',
   '@codemirror/',
   'node_modules/three/',
   'components/drawing/backend.ts',
@@ -92,9 +98,7 @@ for (const deferred of [
 
 // Count the same emitted graph with selected lazy entries included. This keeps
 // shared chunks unique and works independently of how the imports are written.
-const chunks = new Map(
-  deferredEntries.map((file) => [path.basename(file, '.tsx'), entryFile(file)]),
-);
+const chunks = new Map(deferredEntries.map((file) => [path.parse(file).name, entryFile(file)]));
 function startupBytes(entries) {
   const files = new Set(startupFiles);
   for (const file of entries) staticClosure(file, files);
@@ -189,6 +193,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 850 } });
   const errors = [],
     requested = new Set();
+  let appearance = defaultAppearance;
   let modelRequests = 0,
     simulationChecks = 0;
   let releaseMarkdown;
@@ -240,7 +245,12 @@ try {
       return route.fulfill({ json: bundledWorkbenchCatalog() });
     if (url.pathname === '/api/agent-settings')
       return route.fulfill({ json: { followUpMode: 'queue' } });
-    if (url.pathname === '/api/appearance') return route.fulfill({ json: null });
+    if (url.pathname === '/api/appearance') {
+      if (route.request().method() === 'POST') appearance = route.request().postDataJSON();
+      return route.fulfill({ json: appearance });
+    }
+    if (url.pathname === '/api/layout-preferences')
+      return route.fulfill({ json: defaultLayoutPreferences });
     if (url.pathname === '/api/agents') return route.fulfill({ json: [] });
     if (url.pathname === '/api/simulation/status') {
       simulationChecks++;
@@ -323,6 +333,12 @@ try {
     false,
     'Recovering a project does not fetch Home example data.',
   );
+  const preload = page.waitForRequest(
+    (request) => new URL(request.url()).pathname === chunkFor('SettingsDialog'),
+  );
+  await button('Settings').hover();
+  await preload;
+  assert.equal(await page.getByRole('dialog', { name: 'Settings' }).count(), 0);
   await button('Settings').click();
   const loadingSettings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await loadingSettings.getByRole('status').waitFor();
@@ -424,7 +440,7 @@ try {
   await page.evaluate(() => window.showFootprints());
   await page.getByRole('img', { name: 'Footprint preview', exact: true }).waitFor();
   assert.equal(
-    requested.has(chunkFor('ModelPreview')),
+    requested.has(chunkFor('model-preview-scene')),
     false,
     '2D browsing does not load Three.js.',
   );
@@ -436,7 +452,7 @@ try {
       exact: true,
     })
     .waitFor();
-  assert.ok(requested.has(chunkFor('ModelPreview')));
+  assert.ok(requested.has(chunkFor('model-preview-scene')));
   assert.equal(modelRequests, 1);
   await page.evaluate(() => window.showFootprints());
   await page.getByRole('img', { name: 'Footprint preview', exact: true }).waitFor();
@@ -503,6 +519,42 @@ try {
     { buck, source: exampleWorkspaceSource(buck), emcSource, nativeId },
   );
   const examples = page.getByRole('region', { name: 'Examples', exact: true });
+  const homeSettings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  const homeTab = homeSettings.getByRole('tab', { name: 'Home', exact: true });
+  const columns = homeSettings.getByRole('radiogroup', { name: 'Cards per row', exact: true });
+  const fullWidth = homeSettings.getByRole('radio', { name: 'Full width', exact: true });
+  const homeWidths = () =>
+    page
+      .locator('.home-content')
+      .evaluate((home) => [home.clientWidth, home.querySelector('.home-composer').clientWidth]);
+  const [centeredWidth, composerWidth] = await homeWidths();
+  await button('Settings').click();
+  await homeTab.click();
+  await columns.getByRole('radio', { name: '2', exact: true }).check();
+  await fullWidth.check();
+  await button('Done').click();
+  await examples.getByText('1 / 5', { exact: true }).waitFor();
+  const visibleCards = examples.locator('.home-example-list:not([inert]) .home-project-card');
+  assert.equal(await visibleCards.count(), 4);
+  assert.equal(
+    await visibleCards.evaluateAll(
+      (cards) => new Set(cards.map((card) => card.getBoundingClientRect().x)).size,
+    ),
+    2,
+  );
+  assert.equal(appearance.homeColumns, 2);
+  assert.equal(appearance.fullWidth, true);
+  const [wideWidth, wideComposer] = await homeWidths();
+  assert.ok(wideWidth > centeredWidth);
+  assert.equal(wideComposer, composerWidth);
+  await button('Settings').click();
+  await homeTab.click();
+  assert.ok(await columns.getByRole('radio', { name: '2', exact: true }).isChecked());
+  assert.ok(await fullWidth.isChecked());
+  await homeSettings.getByRole('button', { name: 'Reset Home' }).click();
+  await button('Done').click();
+  await examples.getByText('1 / 3', { exact: true }).waitFor();
+  assert.deepEqual(await homeWidths(), [centeredWidth, composerWidth]);
   const next = examples.getByRole('button', { name: 'Next Examples page', exact: true });
   assert.equal(await page.getByRole('heading', { name: 'Reference circuits' }).count(), 0);
   await next.focus();

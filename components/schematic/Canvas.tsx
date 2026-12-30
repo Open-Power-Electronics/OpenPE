@@ -44,7 +44,7 @@ import {
 } from '@/lib/circuit';
 import SymbolGraphic from './SymbolGraphic';
 import SchematicDrawing, { SchematicMarkerPreview } from './SchematicDrawing';
-import { DrawingGrid, DrawingSurface, useDrawingSurface } from '../drawing/DrawingPlane';
+import { DrawingGrid, DrawingSurface, drawingResizeAnchor, useDrawingSurface } from '../drawing/DrawingPlane';
 import useCanvasBrightness from '../useCanvasBrightness';
 import { pointerGuideStroke } from '../pointer-guide-stroke';
 import type { SchematicDisplayLayers } from '@/lib/schematic/layers';
@@ -114,6 +114,9 @@ import {
 } from '@/lib/schematic/selection-filters';
 import { isCommandModifier } from '@/lib/command-modifier';
 import usePanelFindCanvas, { panelFindCanvasView } from '../usePanelFindCanvas';
+import { highlightedDrawingView } from '../drawing/highlight-view';
+import { useTagColors } from '../tags/TagVisualization';
+import { useSchematicHighlight } from './SchematicVisualization';
 import type { ComponentRuleTargetPicker } from '../parts/component-rule-target';
 import {
   maxSchematicPages,
@@ -222,6 +225,7 @@ type Props = {
   agentActions?: CanvasMenuAction[];
   organizationMotion?: { from: Circuit; to: Circuit };
   active?: boolean;
+  visible?: boolean;
   editingBlocked?: boolean;
   moveRequest?: SchematicMoveRequest | null;
   onMoveRequestHandled?: (id: number) => void;
@@ -230,6 +234,7 @@ type Props = {
   onNavigationRequestHandled?: (id: number) => void;
   doc: Circuit;
   pages?: readonly SheetPage[];
+  showSubsheetPreviews?: boolean;
   reservedReferences?: readonly string[];
   selection: string[];
   onSelection: (ids: string[]) => void;
@@ -280,6 +285,7 @@ export default function Canvas({
   agentActions,
   organizationMotion,
   active = true,
+  visible = active,
   editingBlocked = false,
   moveRequest,
   onMoveRequestHandled,
@@ -288,6 +294,7 @@ export default function Canvas({
   onNavigationRequestHandled,
   doc,
   pages,
+  showSubsheetPreviews = true,
   reservedReferences,
   selection,
   onSelection,
@@ -319,7 +326,9 @@ export default function Canvas({
   onError,
 }: Props) {
   const svg = useRef<SVGSVGElement>(null);
-  const drawingSurface = useDrawingSurface(svg, active);
+  const drawingSurface = useDrawingSurface(svg, visible);
+  const highlight = useSchematicHighlight();
+  const taggedSymbols = useTagColors();
   const [organizing, setOrganizing] = useState(false);
   const animatedOrganization = useRef<typeof organizationMotion>(undefined);
   useLayoutEffect(() => {
@@ -1072,25 +1081,19 @@ export default function Canvas({
   moveContext.current = { active, editingBlocked, doc, layers, tool, beginPickup };
   useEffect(() => {
     let previous: CanvasBounds | null = null;
-    let windowWidth = window.innerWidth;
-    let windowHeight = window.innerHeight;
+    const resizeAnchor = drawingResizeAnchor(svg.current);
     const observer = new ResizeObserver(() => {
       flushLayoutCamera(svg.current);
       const b = svg.current?.getBoundingClientRect();
       if (!b?.width || !b.height) return;
       const before = previous;
       previous = b;
-      const windowResized =
-        windowWidth !== window.innerWidth || windowHeight !== window.innerHeight;
-      windowWidth = window.innerWidth;
-      windowHeight = window.innerHeight;
+      const anchor = resizeAnchor();
       // ResizeObserver runs before paint. Commit the SVG viewBox and scale together
       // now, so a changed sidebar cannot paint one frame with the old viewport.
       flushSync(() => {
         if (before) {
-          setView((current) =>
-            resizeDrawingView(current, before, b, windowResized ? 'center' : 'screen'),
-          );
+          setView((current) => resizeDrawingView(current, before, b, anchor));
         } else setZoomBaseWidth(b.width);
         setRatio(b.height / b.width);
         setCanvasWidth(b.width);
@@ -2317,6 +2320,34 @@ export default function Canvas({
             e.stopPropagation();
             return;
           }
+          if (
+            (highlight || taggedSymbols.size) &&
+            plain &&
+            !e.shiftKey &&
+            !e.repeat &&
+            !e.defaultPrevented &&
+            (e.code === 'Space' || key === ' ')
+          ) {
+            const symbols = highlight?.symbols ?? taggedSymbols;
+            const target = highlightedDrawingView(
+              e.currentTarget,
+              '[data-selection-id], [data-schematic-path]',
+              (node) => {
+                const id = node.dataset.selectionId;
+                const member = id && (symbols.has(id) || highlight?.markers.has(id));
+                if (!member && node.dataset.schematicPath === undefined) return false;
+                return !node.closest('[data-schematic-sheet-preview]');
+              },
+              32,
+            );
+            if (target) {
+              e.preventDefault();
+              e.stopPropagation();
+              fittedKey.current = fitKey;
+              setView(target);
+              return;
+            }
+          }
           if (e.key === 'Shift' && tool === 'wire') {
             if (!e.repeat) refreshWireCursor(true);
             return;
@@ -2640,10 +2671,23 @@ export default function Canvas({
             />
           </DrawingGrid>
         </DrawingSurface.Provider>
+        {(highlight || taggedSymbols.size > 0) && (
+          <rect
+            data-export-exclude
+            data-highlight-dimming=""
+            x={view.x}
+            y={view.y}
+            width={view.width}
+            height={view.width * ratio}
+            fill="#101820"
+            opacity={0.06}
+            pointerEvents="none"
+          />
+        )}
         {layers.symbols && drawingSheetBlocks.length > 0 && (
           <SchematicPageDrawing
             parentId={doc.id}
-            pages={pages}
+            pages={showSubsheetPreviews ? pages : undefined}
             blocks={drawingSheetBlocks}
             pixelsPerUnit={canvasWidth / view.width}
             selection={selection}

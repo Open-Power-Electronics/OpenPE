@@ -61,6 +61,8 @@ to replace Electron itself.
 
 Up to 12 projects remain mounted with independent Core/undo/Source/sessions; inactive Workbenches live in detached DOM. Only the active editor handles global keys. Closing blocks edits, cancels/suspends capabilities, stops replies and stores the conversations before the recovery write; a failure resumes editing. The grant is released after the project has left.
 
+[Split editor](../design/shell.md#split-editor) is local Workbench presentation. `components/editor-panes.ts` assigns each retained view to at most one column. Focus determines the active view for navigation and capabilities. Both visible drawings can render and resize, and visible Source reads the current native files. The split, divider position and dock visibility stay outside Core and recovery.
+
 Each mounted Workbench owns the shared [canvas mode](../design/panels.md#annotations) through `useCanvasModes`. Schematic, Layout and editable Assembly show both mode buttons in the status bar before the check indicators, outside the drawing transform and exported artwork. The active editor owns tool handlers and availability checks. Source and read-only previews have no switch.
 
 Workbench retains pending component drawings while switching views. Its project
@@ -69,12 +71,12 @@ review tracks their revisions until the drafts are applied or discarded.
 
 Retained presentation is separate from document ownership. Pointer/camera readouts, conversations and recovery status avoid unrelated renders. Workspace presentation subscriptions retain immutable navigation snapshots, including project and conversation pin flags. When development refresh replaces the presentation implementation, DesktopWorkspace rebuilds only that cache and republishes current projects/status before paint; project, draft and mounted editor state remain intact.
 
-Hidden Layout/Assembly and clean Source defer presentation, then consume current documents/revision guards on reveal. Library selection, version history, Plugins, Settings and About load their modules on first use; deferred modal dialogs keep background input blocked and remain cancellable during loading. Native contexts and Send read current state. Internally owned immutable inputs support bounded caches; caller freezing never grants reuse. [Core](../CORE.md#immutable-data-and-bounded-caches) owns cache correctness.
+Hidden Layout/Assembly and clean Source defer presentation, then consume current documents/revision guards on reveal. Library selection, version history, Plugins and About load their modules on first use. DesktopWorkspace loads [appearance preferences](../../components/useAppearance.ts) independently of the Settings controls. The Settings rail button starts loading the dialog module on pointer entry or focus. Opening Settings also requests it directly. [Settings categories and tabs](../design/shell.md#settings-and-appearance) mount on first visit and stay mounted until close. Deferred modal dialogs keep background input blocked and remain cancellable during loading. Native contexts and Send read current state. Internally owned immutable inputs support bounded caches; caller freezing never grants reuse. [Core](../CORE.md#immutable-data-and-bounded-caches) owns cache correctness.
 
 `PanelFindController` routes presentation searches to the active pane, including
 Assembly's bounded scene metadata adapter. `components/parts/component-highlight.ts`
 resolves cross-mode targets from native associations for the existing camera
-and selection adapters. [Panel Find](../design/panels.md#panel-find) · [Cross-mode highlighting](../design/panels.md#cross-mode-component-highlighting)
+and selection adapters. The Source adapter in `components/project/source-highlight.ts` maps native drawing UUIDs to CodeMirror offsets in clean text. [Panel Find](../design/panels.md#panel-find) · [Cross-mode highlighting](../design/panels.md#cross-mode-component-highlighting)
 
 `lib/schematic/wire-target.ts` snapshots visible anchors and wire bounds for the current gesture. Pointer updates reject candidates outside a conservative tolerance box before exact distance/projection checks, preserving native coordinates, inclusive tolerance and anchor tie priority.
 
@@ -135,9 +137,10 @@ Workbench shares one `lib/agent/chat-stream.ts` adapter across conversations. [R
 ## Native saving and example preparation
 
 `electron/file-grants.cjs` owns one `ProjectLocks` set per desktop grant.
-`electron/project-locks.cjs` holds the [design files](../projects/save.md)
-from acceptance through release. `electron/native-project.cjs` reads the
-owner's open handles and publishes through `server/atomic-write.mjs`.
+`electron/project-locks.cjs` tracks [design file identity](../projects/save.md#editing-in-one-application-at-a-time)
+from acceptance through release. Only an unpackaged host using `OPENPE_DEV_URL`
+skips exclusive handles and KiCad markers. `electron/native-project.cjs` reads
+through the grant and publishes through `server/atomic-write.mjs`.
 `electron/native-save.cjs` reserves destinations before asset preparation
 and transfers ownership on a successful Save as. Opening a project after
 an external edit uses the normal validated import path.
@@ -177,7 +180,7 @@ open as another project. Example edits recovered as a separate project have no l
 
 Save validates the complete project, resolves a grant/native picker, prepares verified model/footprint files, writes the native set by atomic per-file replacement with rollback, then updates grant/baseline. This path is independent of plugin UI. The desktop Rename dialog can request the [in-place filename change](../projects/save.md#saving-a-native-project) through the same Save port. Only the host tracks original files and transfers the Recent entry and pin to the new location.
 
-`electron/project-directory.cjs` owns grant-bound directory listings, ordinary-text reads/writes and local PDF reads. Listing returns actual relative names and opaque file IDs. Reads and writes recheck the originating frame, grant, regular parents and file identity; writes compare the complete expected text before atomic replacement. Native text stays on the validated Core Source path. `components/project/useProjectDirectory.ts` loads the active Source view, retains eight bounded previews and keeps ordinary-file drafts across selection, navigation and refresh. Save file writes the selected draft; project Save/close also handles pending file drafts, retaining them on failure. These files stay outside Core, document undo, recovery and automatic Agent context. Hidden/private entries and links are excluded; [Project files and Source](../projects/source.md#source-transactions) owns the bounds.
+`electron/project-directory.cjs` owns grant-bound directory listings, ordinary-text reads/writes and local PDF reads. Listing returns actual relative names and opaque file IDs. Reads and writes recheck the originating frame, grant, regular parents and file identity; writes compare the complete expected text before atomic replacement. Native text stays on the validated Core Source path. `components/project/useProjectDirectory.ts` loads the visible Source view, retains eight bounded previews and keeps ordinary-file drafts across selection, navigation and refresh. Save file writes the selected draft; project Save/close also handles pending file drafts, retaining them on failure. These files stay outside Core, document undo, recovery and automatic Agent context. Hidden/private entries and links are excluded; [Project files and Source](../projects/source.md#source-transactions) owns the bounds.
 
 `components/project/ProjectPdfPreview.tsx` requests complete local PDF bytes through the same opaque observation, up to 32 MiB. It validates the byte count and PDF signature, creates an `application/pdf` Blob URL for an iframe, and revokes it on replacement or hiding. PDF display remains outside document state and Agent capture. Other binary files show metadata; large text has a bounded read-only prefix.
 

@@ -1,11 +1,11 @@
 'use client';
 
 import { useId, useRef, useState } from 'react';
-import { RotateCcw } from 'lucide-react';
 import { defaultModelTransparency, type ModelTransparency } from './model-transparency';
 import { saveModelTransparency, useModelTransparency } from './useModelTransparency';
 import { guardButtonActivation } from '../button-activation';
 import {
+  defaultModelPreviewBudget,
   isModelPreviewBudgetValue,
   modelPreviewBudgetRanges,
   type ModelPreviewBudgetField,
@@ -23,6 +23,11 @@ const transparencyRows = [
   ['other', 'Other parts'],
   ['copper', 'Copper layers'],
 ] as const;
+
+export function resetModelPreview() {
+  for (const [field] of fields) setModelPreviewBudget(field, defaultModelPreviewBudget[field]);
+  saveModelTransparency(defaultModelTransparency);
+}
 
 export function ModelTransparencySettings() {
   const transparency = useModelTransparency();
@@ -44,25 +49,10 @@ export function ModelTransparencySettings() {
       className="model-transparency"
       data-edit-action
     >
-      <div className="model-transparency-heading">
-        <h4 id={heading} className="settings-group-heading">
-          Highlight transparency
-        </h4>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label="Reset highlight transparency"
-          title="Reset"
-          disabled={transparencyRows.every(
-            ([key]) => transparency[key] === defaultModelTransparency[key],
-          )}
-          onKeyDown={guardButtonActivation}
-          onClick={() => save(defaultModelTransparency)}
-        >
-          <RotateCcw size={15} aria-hidden />
-        </button>
-      </div>
-      <div className="appearance-card appearance-group">
+      <h4 id={heading} className="settings-group-heading">
+        Highlight transparency
+      </h4>
+      <div className="settings-card">
         {transparencyRows.map(([key, label]) => {
           const value = transparency[key] + '%';
           return (
@@ -186,9 +176,9 @@ export default function ModelPreviewSettings() {
   return (
     <section aria-labelledby={heading}>
       <h4 id={heading} className="settings-group-heading">
-        Assembly preview
+        Preview limits
       </h4>
-      <div className="appearance-card appearance-group">
+      <div className="settings-card">
         {fields.map(([field, label]) => (
           <BudgetInput key={field} field={field} label={label} value={budget[field]} />
         ))}

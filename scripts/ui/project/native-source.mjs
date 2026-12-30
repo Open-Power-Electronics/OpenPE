@@ -5,6 +5,7 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
 import {
+  applySourceEdits,
   fillSource,
   projectHistory,
   readSource,
@@ -117,11 +118,11 @@ const bundle = await build({
               .replace(
                 '  const sourceReadOnly =',
                 `window.nativeSourcePresentation = {entry:nativeSource.entry,
-                files:nativeSource.files, name:activeSourceFile?.name, visible:sourceVisible};
+                files:nativeSource.files, name:activeSourceFile?.name, visible:sourcePresented};
               useLayoutEffect(()=>{
-                if(sourceVisible && document.querySelector('.cm-editor'))
+                if(sourcePresented && document.querySelector('.cm-editor'))
                   window.nativeSourceBeforePaint.push(window.inspectSource().text);
-              },[sourceVisible,nativeSource,activeSourceFile]);
+              },[sourcePresented,nativeSource,activeSourceFile]);
               const sourceReadOnly =`,
               )
               .replace(
@@ -210,7 +211,7 @@ try {
   const selectFile = async (name) => {
     await selectSourceFile(page, name);
     await page.waitForFunction(
-      (name) => document.querySelector('.source-editor-title > span').textContent === name,
+      (name) => document.querySelector('.source-editor [aria-current="page"]')?.dataset.sourceFile === name,
       name,
     );
   };
@@ -411,7 +412,7 @@ try {
   await settle();
   await button('Source').click();
   assert.equal(await readSource(page), '(');
-  await button('Apply').click();
+  await applySourceEdits(page);
   await page.locator('.source-editor-error').waitFor();
   assert.notEqual((await coreSnapshot()).sourceDraft, null);
   await page.evaluate(() => window.nativeSourceCore.discardSource());
@@ -423,7 +424,7 @@ try {
 
   await fillSource(page, '{');
   const invalidJSONState = await inspect();
-  await button('Apply').click();
+  await applySourceEdits(page);
   await page.locator('.source-editor-error').waitFor();
   assert.equal(
     (await coreSnapshot()).undoDepth,
@@ -499,7 +500,7 @@ try {
     originalModel + 'Ω',
     'Invalid encoding drafts survive file switching.',
   );
-  await button('Apply').click();
+  await applySourceEdits(page);
   await page.locator('.source-editor-error').waitFor();
   assert.equal(
     await readSource(page),
@@ -535,7 +536,7 @@ try {
     'Source file switching preserves text, selection and local history without display drawers.',
   );
 
-  await button('Apply').click();
+  await applySourceEdits(page);
   await page.waitForFunction(() => window.nativeSourceCore.getSnapshot().sourceDraft === null);
   assert.equal(
     (await coreSnapshot()).undoDepth,
@@ -569,14 +570,31 @@ try {
     ctrlKey: true,
     isComposing: true,
   });
+  await editor.dispatchEvent('keydown', { key: 'F12', keyCode: 229 });
+  await editor.dispatchEvent('compositionstart');
+  await editor.press('F12');
+  await editor.press('ControlOrMeta+Shift+s');
+  await editor.dispatchEvent('compositionend');
+  const leftPanel = button('Toggle sidebar');
+  assert.equal(await leftPanel.getAttribute('aria-pressed'), 'true');
+  await editor.press('ControlOrMeta+Shift+s');
+  assert.equal(await leftPanel.getAttribute('aria-pressed'), 'false');
+  await editor.press('ControlOrMeta+Shift+s');
+  assert.equal(await leftPanel.getAttribute('aria-pressed'), 'true');
   assert.equal(
     await page.evaluate(() => window.nativeSaveRequests.length),
     0,
-    'IME input never triggers Save.',
+    'Composition and toggling the conversation panel never trigger a save.',
   );
   await editor.press('ControlOrMeta+s');
   await page.waitForFunction(() => window.nativeSaveRequests.length === 1);
   await headerDirty.waitFor({ state: 'detached' });
+  await editor.press('F12');
+  await page.waitForFunction(() => window.nativeSaveRequests.length === 2);
+  assert.deepEqual(
+    await page.evaluate(() => window.nativeSaveRequests.map((request) => request.saveAs)),
+    [false, true],
+  );
   await editor.focus();
   await editor.press('Escape');
   await editor.press('Tab');

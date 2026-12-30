@@ -85,22 +85,10 @@ try {
     );
   await page.evaluate(observeGraphicsContexts);
   if (requested !== defaultRenderSettings.samples || scale !== defaultRenderSettings.scale) {
-    // Adjust the private profile through the actual Settings controls.
-    await button('Settings').click();
-    const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
-    await dialog.getByRole('tab', { name: 'Render', exact: true }).click();
-    for (const [key, name, suffix] of [
-      ['samples', 'Samples per pixel', ''],
-      ['scale', 'Resolution scale', '×'],
-    ]) {
-      const field = dialog.getByRole('combobox', { name, exact: true });
-      assert.equal(await field.innerText(), defaultRenderSettings[key] + suffix);
-      if (results.settings[key] === defaultRenderSettings[key]) continue;
-      await field.click();
-      await page.getByRole('option', { name: results.settings[key] + suffix, exact: true }).click();
-    }
-    await dialog.locator('footer').getByRole('button', { name: 'Done', exact: true }).click();
-    await dialog.waitFor({ state: 'hidden' });
+    // Seed this private benchmark profile before the first timed render.
+    await page.evaluate((settings) => {
+      localStorage.setItem('openpe.model-render-settings', JSON.stringify(settings));
+    }, results.settings);
     assert.deepEqual(
       await page.evaluate(() => JSON.parse(localStorage.getItem('openpe.model-render-settings'))),
       results.settings,

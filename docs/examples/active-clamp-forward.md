@@ -21,6 +21,11 @@ The courtyard adds 0.25 mm on every side, leaving about 0.064 mm to the Q1 court
 The original pad centres and 150 regenerated teardrop zones remain. Each of the 48 original copper arcs now uses two straight segments meeting at a 45° bend. The curved edges of the connector tabs remain on Edge.Cuts.
 Use [Source for copper changes](../layout/objects.md) and regenerate teardrops in KiCad.
 
-The light gray tray supports a 55.88 × 44.196 mm board at its edges. The tray and lid step out by 8.128 mm at J1. The right front post follows the shorter edge. Two header openings and six graded 64° vents are editable in the clear lid. The [editable enclosure](README.md#enclosures) is a fit study. Layout Thermal cannot prepare this board because its vias use connection-dependent copper layers.
+The black tray supports a 55.88 × 44.196 mm board at its edges. Each
+side flange has two 4.5 × 11 mm mounting slots outside the saddles. The tray
+and lid step out by 8.128 mm at J1. The right front post follows the
+shorter edge. Opposite cutouts expose the short vertical headers at the
+front left (J1) and rear right (J2). Six graded 64° vents cross the opaque
+white lid. The [editable enclosure](README.md#enclosures) is a fit study. Layout Thermal cannot prepare this board because its vias use connection-dependent copper layers.
 
 OpenPE adapts [ionutms/Minimal_ADP1074](https://github.com/ionutms/Minimal_ADP1074/tree/5491be79ae34b4d19a204c9a6721662f44306977) under the [MIT license](../../examples/active-clamp-forward/LICENSES/LICENSE.txt). Keep the [notice](../../examples/active-clamp-forward/LICENSES/NOTICE.txt), [source manifest](../../resources/example-catalog/sources/adp1074-forward/manifest.json) and editable package sources with the design. The default [OpenPE_ACF.lib](../../examples/active-clamp-forward/models/OpenPE_ACF.lib) uses OpenPE behavioural models. See [SPICE checks](TESTBENCHES.md#power-hardware-transients) for the acceptance windows.

@@ -451,9 +451,9 @@ try {
   assert.equal(await readSource(page), '(kicad_sch (unfinished');
   assert.deepEqual(
     await page
-      .locator('.source-editor-actions button')
+      .locator('.source-tools button')
       .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))),
-    ['Copy', 'Apply', 'Revert project to last save'],
+    ['Toggle Source file list', 'Revert project to last save', 'Undo', 'Redo'],
   );
   await fileMenuAction(page, 'Discard changes');
   const discard = page.getByRole('dialog', { name: 'Discard Source changes?', exact: true });

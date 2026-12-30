@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { fileMenuAction } from '../test-support/file-menu.mjs';
 import { nativeFileState, nativeFilterFiles } from '../test-support/native-files.mjs';
 import {
+  applySourceEdits,
   fillSource,
   projectHistory,
   readSource,
@@ -156,7 +157,7 @@ try {
     await selectFile(name);
     await fillSource(page, fromSource[name]);
   }
-  await button('Apply').click();
+  await applySourceEdits(page);
   const applied = await sourceFiles();
   assert.equal(nativeProject(applied).pcb.thickness, 2);
   await projectHistory(page, 'Undo');

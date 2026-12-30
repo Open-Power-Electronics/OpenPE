@@ -33,7 +33,7 @@ export default function ConversationList({
   pinned: boolean;
   onPin: (keyboard: boolean) => void;
   onSelect: (sessionId: string, keyboard: boolean) => void;
-  onNewSession: (keyboard: boolean) => void;
+  onNewSession?: () => void;
   onMenu: (sessionId: string, row: HTMLElement, x?: number, y?: number) => void;
 }) {
   const sessions = visibleSessions(project);
@@ -150,17 +150,21 @@ export default function ConversationList({
           </button>
         ))}
       </div>
-      <hr />
-      <button
-        type="button"
-        className="conversation-row conversation-list-new"
-        onClick={(event) => onNewSession(event.detail === 0)}
-        onKeyDown={guardButtonActivation}
-        onKeyUp={guardButtonActivation}
-      >
-        <MessageSquarePlus size={16} aria-hidden="true" />
-        <span className="conversation-row-name">New session</span>
-      </button>
+      {onNewSession && (
+        <>
+          <hr />
+          <button
+            type="button"
+            className="conversation-row conversation-list-new"
+            onClick={onNewSession}
+            onKeyDown={guardButtonActivation}
+            onKeyUp={guardButtonActivation}
+          >
+            <MessageSquarePlus size={16} aria-hidden="true" />
+            <span className="conversation-row-name">New session</span>
+          </button>
+        </>
+      )}
     </div>
   );
 }

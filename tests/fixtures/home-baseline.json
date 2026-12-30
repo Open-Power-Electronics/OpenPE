@@ -12,7 +12,7 @@
   },
   "pfc-boost-stm32": {
     "files": 11,
-    "contents": "3d06237d7d882d3a5baf93109be85dfc62d310b75c1a87b6e56340e83922058d",
+    "contents": "2d88200b9bcbceb36d6d45af58f33eff72bf8091d078024c7d8abdcb4548e62a",
     "models": [
       "models/OpenPE_PFC.lib"
     ],
@@ -22,7 +22,7 @@
   },
   "usb-c-buck-boost": {
     "files": 16,
-    "contents": "ca2933ac973e34ecd574dfc9a2c946fcb821bc9ed799ea4f167402759790891e",
+    "contents": "0024faa39c5e7ac5f4fb0b6cb444de39fe459d655d4c8657dee68aa7b2d79e5d",
     "models": [
       "models/OpenPE_USB.lib"
     ],
@@ -32,7 +32,7 @@
   },
   "bldc-inverter": {
     "files": 10,
-    "contents": "e8e12deaba6ea23b7056db95df2c4d7c203ec1e821970295e335f80423301d46",
+    "contents": "6ea918dc3768522320f12e6b007b0fd2b11317036eddba37093bafae5b449f57",
     "models": [
       "models/OpenPE_BLDC.lib"
     ],
@@ -42,7 +42,7 @@
   },
   "battery-balancer": {
     "files": 31,
-    "contents": "ab450fce73bc6b0f69b54bab429e41255847554400d2071649280ef31b1c34dc",
+    "contents": "027eefdbaf1e35dc627c954d56fbf1c7f50b705e3e561ec4f5c6a43eaa40ba44",
     "models": [
       "models/OpenPE_BMS.lib"
     ],
@@ -52,7 +52,7 @@
   },
   "llc-converter": {
     "files": 116,
-    "contents": "add42ae02551f0cfde1c72f9e0687aa09cea8fa808702dea749f434329dc0cee",
+    "contents": "a7402ef9958c5003838e210f4657501a8d5c1353a5dbdddeca7de49fcaa0bbaf",
     "models": [
       "models/OpenPE_LLC.lib"
     ],
@@ -62,7 +62,7 @@
   },
   "lm5116-buck": {
     "files": 23,
-    "contents": "b0106e9e9f6c5c09948824adf70fc058e2a550bcd2af449c298e8dab4f7bc7de",
+    "contents": "5dbcab2417fb353bab33328b6d503cf70cc397e23f98a8a5cb0a037766d6e250",
     "models": [
       "models/OpenPE_BUCK.lib"
     ],
@@ -72,7 +72,7 @@
   },
   "adp1074-forward": {
     "files": 27,
-    "contents": "7065e1e3c72c27396196c0f168d522698cb81313004e31b10be0ac5365e15166",
+    "contents": "320daab7cf2a851eea010681a8367ae1b280da517246ad7e5ede5ff0f7ac9ba2",
     "models": [
       "models/OpenPE_ACF.lib"
     ],
@@ -82,7 +82,7 @@
   },
   "lt8710-sepic": {
     "files": 29,
-    "contents": "616c84dd181ad0282a7aa052e5ac4fb030bff7e6a3bc3e5c1e57055492c5f18f",
+    "contents": "a4d61217317d1a2e8d0e70470ad30abfdbab9e919e319a521c685eaaa091c45b",
     "models": [
       "models/OpenPE_SEPIC.lib"
     ],

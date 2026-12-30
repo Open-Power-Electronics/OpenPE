@@ -44,11 +44,12 @@ OpenPE 是面向电力电子工程师的开源 AI 原生桌面工作台。原理
 
 - **直接编辑。** 在 **Open project** 中选择 KiCad 工程（`.kicad_pro`）或 PCB（`.kicad_pcb`）。OpenPE 会一起读取关联的原理图、板文件、库和同名 FreeCAD 装配（`.FCStd`）。单独打开没有配套工程的 PCB 时，首次保存需要选择工程位置。
 - **导入副本。** 通过 **File → Import Altium Designer…** 或 **Open project** 选择 `.PrjPcb`、`.SchDoc` 或 `.PcbDoc`。可同时选择多张图纸和一块 PCB。核对[导入报告和限制](docs/projects/README.md#altium-designer-import)后，在所选父目录下新建可编辑的 KiCad 工程，原始 Altium 文件保持不变。
+- **左右分屏。** 点击视图标签栏右侧的 [Split editor](docs/design/shell.md#split-editor)，即可并排查看同一工程的两个视图。两侧都有 Schematic、Layout、Assembly 和 Source 四个标签。关闭任一侧，另一侧就会恢复全宽。
 - **保存。** 在 Source 中直接修改工程文本。**Save** 写回当前工程，未改动的设计文件逐字节保留。使用 **Save as** 创建单独的工作副本。[文件支持范围与保存规则](docs/projects/README.md)
 
 ### 试用示例
 
-在 **Home → Examples** 选择[示例工程](docs/examples/README.md#catalog)。点击任意项目卡片左上角的星星，即可将项目收藏到 Examples 最前面。再次点击可取消收藏。首页默认显示 3 个最近项目和 6 张 Examples 卡片。左右滑动或点击箭头即可查看更多。在 **Settings → Appearance → Advanced → Home** 中可设置首页共用的列数。桌面版直接打开原文件。想保留原示例，请先用 **Save as** 另存。装有 Git 时，OpenPE 会为打开的示例准备[本地版本历史](docs/projects/version-history.md#per-project-opening-and-concurrency)。浏览器开发版打开的是可编辑副本。
+在 **Home → Examples** 选择[示例工程](docs/examples/README.md#catalog)。点击任意项目卡片左上角的星星，即可将项目收藏到 Examples 最前面。再次点击可取消收藏。首页默认显示 3 个最近项目和 6 张 Examples 卡片。左右滑动或点击箭头即可查看更多。在 **Settings → Appearance → Home** 中点选列数预览卡，即可设置首页每行显示的卡片数。桌面版直接打开原文件。想保留原示例，请先用 **Save as** 另存。装有 Git 时，OpenPE 会为打开的示例准备[本地版本历史](docs/projects/version-history.md#per-project-opening-and-concurrency)。浏览器开发版打开的是可编辑副本。
 
 从 [EMC Flyback](docs/examples/emc-flyback.md#loop-tags) 的原边回路开始，在原理图和 Layout 中追踪同一组元件，再到 Assembly 中[查看外壳结构](docs/examples/emc-flyback.md#enclosure-cad)。九个精选工程中包括 LM5116 降压、ADP1074 正激和 LT8710 SEPIC。全部工程均配有可编辑外壳，并自带[瞬态仿真](docs/examples/TESTBENCHES.md#power-hardware-transients)所需的模型。目录中还包括九个[控制器参考电路](docs/examples/README.md#reference-circuits)。
 
@@ -106,7 +107,7 @@ OpenPE 自动检测本机的 Codex、Claude Code、DeepSeek Harness、Pi 和 Ant
 - **元件标签与网络。** 在 **Properties → Setup** 分配标签，通过 **Visualization → Tags** 跨编辑器追踪导线、[PCB 走线和铺铜](docs/layout/display.md#tag-connections)，或用 **Visualization → Nets** 查看网络分支。[高亮操作说明](docs/design/panels.md#properties-visualization-and-selection)
 - **装配文件。** 将同名 `.FCStd` 与 KiCad 工程放在一起，也可导出 STEP。在 OpenPE、KiCad 和 [FreeCAD](docs/examples/emc-flyback.md#edit-in-freecad-and-return-to-assembly) 之间切换前，请先保存并关闭工程。
 - **装配检查。** 查看[焊盘与连接](docs/assembly/README.md#assembly-tag-inspection)、调整高亮透明度，或用[爆炸视图](docs/assembly/README.md#exploded-presentation)分层查看，元件实际位置保持不变。
-- **[装配渲染](docs/assembly/rendering.md#render-settings-and-output)。** 在 Views → Render 调整采样次数、分辨率和灯光角度，在 Settings → Render 设置颜色和光照强度，完成后可导出 PNG。
+- **[装配渲染](docs/assembly/rendering.md#render-settings-and-output)。** 在 Views → Render 调整采样次数、分辨率和灯光角度，在 Settings → Workspace → Render 设置颜色和光照强度，完成后可导出 PNG。
 - **默认本地。** 独立管理工程与对话，恢复草稿，比较本地 Git 版本。
 
 ## 内置插件

@@ -89,6 +89,9 @@ prebuilt solver resources, prepares Pulsim and starts Electron with renderer hot
 `npm run dev -- --verbose` for preparation logs. If a solver release is
 unavailable, prepare [a verified local archive or rebuild](development/packaging.md#solver-release-access).
 
+`npm run dev` leaves [project files unlocked](projects/save.md#editing-in-one-application-at-a-time).
+Use `npm start` after a build to test desktop file locking.
+
 Run one development server at a time. Save work and restart the app after Electron or service changes; renderer reload does not replace those modules. Agent integrations are configured separately in Settings. Manual editing and simulation do not require an Agent.
 
 ## Linux prerequisites

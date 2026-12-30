@@ -174,7 +174,7 @@ try {
   await toggleLayoutVisualization(page, 'Net visibility');
   await page.getByRole('checkbox', { name: 'Show airwires for OUT', exact: true }).uncheck();
   await button('Highlight OUT').click();
-  assert.ok((await canvas.locator('[data-net-id][opacity="0.2"]').count()) > 0);
+  assert.ok((await canvas.locator('[data-net-id][opacity="0.4"]').count()) > 0);
   await button('Clear net highlight').click();
   await page.getByRole('checkbox', { name: 'Show airwires for OUT', exact: true }).check();
   await page.getByRole('textbox', { name: 'Search nets' }).press('Escape');

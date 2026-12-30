@@ -18,7 +18,10 @@ const { createProject, serializeProject } = await tsImport(
   '../../../lib/project/model.ts',
   import.meta.url,
 );
-const { defaultLayoutPreferences } = await tsImport('../../../lib/appearance.ts', import.meta.url);
+const { defaultAppearance, defaultLayoutPreferences } = await tsImport(
+  '../../../lib/appearance.ts',
+  import.meta.url,
+);
 const source = serializeProject(createProject());
 const documentId = '00000000-0000-4000-8000-000000000001';
 const originalModels = Object.fromEntries(agentProviderIds.map((id) => [id, `fixture/${id}`]));
@@ -115,7 +118,7 @@ try {
     }
     if (url.pathname === '/api/agent-settings')
       return route.fulfill({ json: { followUpMode: 'queue' } });
-    if (url.pathname === '/api/appearance') return route.fulfill({ json: null });
+    if (url.pathname === '/api/appearance') return route.fulfill({ json: defaultAppearance });
     if (url.pathname === '/api/layout-preferences')
       return route.fulfill({ json: defaultLayoutPreferences });
     if (url.pathname === '/api/agents') {
@@ -216,7 +219,7 @@ try {
         name,
       provider.name,
     );
-    assert.equal(await picker.getAttribute('title'), 'Choose agent');
+    assert.ok(!(await picker.getAttribute('title')), 'The rail provides the animated action label.');
     assert.equal(await composer.getAttribute('placeholder'), `Work with ${provider.name}`);
     await waitUntil(() => state.provider === provider.id, 'Selected Agent was not persisted.');
   };
@@ -495,7 +498,7 @@ try {
 
       await button('Settings').click();
       await settings.waitFor();
-      for (const name of ['Reset appearance', 'Copy appearance', 'Export appearance'])
+      for (const name of ['Copy appearance', 'Export appearance'])
         assert.equal(await settings.getByRole('button', { name, exact: true }).count(), 0);
       assert.equal(await button('Settings').getAttribute('aria-haspopup'), null);
       assert.equal(await page.getByRole('menu', { name: 'OpenPE menu', exact: true }).count(), 0);

@@ -35,7 +35,9 @@ const { registerPluginInstaller } = require('./plugin-installer.cjs');
 const { registerAgentCliPicker } = require('./agent-cli-picker.cjs');
 const { registerAgentNotifications } = require('./agent-notifications.cjs');
 const { registerProjectFolder } = require('./project-folder.cjs');
-const fileGrants = new FileGrants();
+const fileGrants = new FileGrants({
+  lockDesignFiles: app.isPackaged || !process.env.OPENPE_DEV_URL,
+});
 let win,
   service,
   history,

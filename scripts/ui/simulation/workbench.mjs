@@ -11,7 +11,7 @@ import { waitForAsync } from '../../async-browser-test-helpers.mjs';
 
 import { tsImport } from 'tsx/esm/api';
 import { readExampleProject } from '../../test-support/project-source.mjs';
-import { readSource, fillSource } from '../../source-editor-test-helpers.mjs';
+import { applySourceEdits, readSource, fillSource } from '../../source-editor-test-helpers.mjs';
 import { createCheckOutput } from '../../test-support/output.mjs';
 
 const uiOutput = await createCheckOutput(import.meta.url);
@@ -1248,7 +1248,7 @@ async function checkSimulationUi() {
   const buckSchematic = buckNative.files.find((file) => file.name === 'buck.kicad_sch');
   assert.ok(buckSchematic);
   await fillSource(page, buckSchematic.source);
-  await button('Apply').click();
+  await applySourceEdits(page);
   assert.equal(
     await readSource(page),
     buckSchematic.source,
@@ -1312,7 +1312,7 @@ async function checkSimulationUi() {
     { 'OpenPE.InitialVoltage': '0' },
   );
   await fillSource(page, edited);
-  await button('Apply').click();
+  await applySourceEdits(page);
   expectedSource = await primarySimulationSource();
   await button('Schematic').click();
   await openSimulation();
@@ -1374,7 +1374,7 @@ async function checkSimulationUi() {
         .postDataJSON()
         .documents.some((document) => document.source.includes('unavailable.mod')),
   );
-  await button('Apply').click();
+  await applySourceEdits(page);
   await button('Schematic').click();
   await openSimulation();
   await settings.getByRole('alert').waitFor();

@@ -19,6 +19,8 @@ import {
   selectCanvasMode,
 } from '../../test-support/visualization.mjs';
 import {
+  applySourceEdits,
+  canApplySourceEdits,
   readSource,
   readNativeProject,
   readNativeFiles,
@@ -343,12 +345,13 @@ try {
       'List',
       'Git',
       'Rules',
+      'Split editor',
       ...(mode === 'Source' ? [] : ['Toggle right sidebar']),
     ];
     assert.deepEqual(
       labels,
       expected,
-      `${mode} keeps Rules between Git and the optional dock visibility control.`,
+      `${mode} keeps Rules between Git and the split control.`,
     );
     const rules = page.getByRole('button', { name: 'Rule', exact: true });
     assert.equal(
@@ -2566,14 +2569,14 @@ try {
   const pendingSource = await inspectSource();
   assert.equal(pendingSource.text, originalNativeSource + ' ');
   assert.equal(pendingSource.undo, 1);
-  assert.equal(await button('Apply').isEnabled(), true);
+  assert.equal(await canApplySourceEdits(page), true);
   assert.equal(await page.locator('.project-navigation .dirty-dot').count(), 1);
   await assertSourceWithoutDrawers();
   assert.deepEqual(await inspectSource(), pendingSource);
   assert.equal(await sourcePanel.locator('.cm-lineNumbers').count(), 1);
   assert.ok((await sourcePanel.locator('.cm-highlightSpace').count()) > 0);
   assert.equal(await sourcePanel.locator('.cm-lineWrapping').count(), 0);
-  assert.equal(await button('Apply').isEnabled(), true);
+  assert.equal(await canApplySourceEdits(page), true);
   assert.equal(await page.locator('.project-navigation .dirty-dot').count(), 1);
   await sourceEditor.focus();
   await sourceEditor.press('ControlOrMeta+z');
@@ -2581,7 +2584,7 @@ try {
   await sourceEditor.press('ControlOrMeta+Shift+z');
   assert.equal((await inspectSource()).text, pendingSource.text);
   await sourceEditor.press('ControlOrMeta+z');
-  assert.equal(await button('Apply').isEnabled(), false);
+  assert.equal(await canApplySourceEdits(page), false);
   await page.locator('.project-navigation .dirty-dot').waitFor({ state: 'detached' });
   assert.equal(await page.locator('.project-navigation .dirty-dot').count(), 0);
 
@@ -2605,7 +2608,7 @@ try {
   await sourceEditor.focus();
   await sourceEditor.press('ControlOrMeta+z');
   assert.equal((await inspectSource()).text, originalNativeSource);
-  assert.equal(await button('Apply').isEnabled(), false);
+  assert.equal(await canApplySourceEdits(page), false);
   await page.locator('.project-navigation .dirty-dot').waitFor({ state: 'detached' });
   assert.equal(await page.locator('.project-navigation .dirty-dot').count(), 0);
   await button('Assembly').click();
@@ -2688,10 +2691,10 @@ try {
   const changed = await readNativeProject(page);
   changed.pcb.footprints[0].x += 3;
   await fillNativeProject(page, changed);
-  await button('Apply').click();
+  await applySourceEdits(page);
   changed.pcb.footprints[0].x += 2;
   await fillNativeProject(page, changed);
-  await button('Apply').click();
+  await applySourceEdits(page);
   assert.equal(
     await page.evaluate(() => window.created),
     2,
@@ -2725,7 +2728,7 @@ try {
   failing.pcb.footprints[0].libraryId = 'Fixture:Retry';
   rejectNextModel = true;
   await fillNativeProject(page, failing);
-  await button('Apply').click();
+  await applySourceEdits(page);
   await button('Assembly').click();
   await ready();
   await button('Rule').click();
@@ -2739,7 +2742,7 @@ try {
   await button('Source').click();
   failing.pcb.footprints[0].x += 1;
   await fillNativeProject(page, failing);
-  await button('Apply').click();
+  await applySourceEdits(page);
   await button('Assembly').click();
   await ready();
   assert.equal(requests.models, failedRequests + 1);

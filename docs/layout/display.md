@@ -84,9 +84,19 @@ against the caller's existing work limit. A limit failure produces no partial tr
 ## Tag connections
 
 **Visualization → Tags** lists project tag names with their color swatches.
-One tag can be highlighted across the three editors. Selecting a different
+A tag highlights all three drawing editors and matching references in [Source](../projects/source.md#component-highlights). Selecting a different
 tag replaces the highlight. Selecting the active tag again clears it.
-Only pads from at least two distinct tagged footprints on the same net qualify.
+Tags and component jumps tint the visible package body beneath the contacts
+and keep the reference legible. Layout fills closed shapes in the footprint's
+fabrication drawing or, when that drawing is absent or hidden, its visible
+silkscreen. Open strokes stay open. A footprint without visible body artwork
+keeps its pads and reference. No bounding box is added. Net inspection uses
+the original artwork colors for bodies with a visible pad on that net.
+
+On a tagged connection, only the participating pads take the tag color.
+A component jump or a tagged part without a connection emphasizes all
+visible electrical pads on that part. Connections
+require pads from at least two distinct tagged footprints on the same net.
 The [airwire analysis](#airwires-and-copper-display) partitions those pads by
 physical copper. Dashed lines connect separate islands using the tagged pad
 centers. The normal airwire and net visibility controls apply.

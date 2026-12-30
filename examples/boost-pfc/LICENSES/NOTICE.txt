@@ -30,6 +30,7 @@ On 2026-12-24 OpenPE contributors removed all print from the transparent cover.
 The enclosure now has a slotted mounting flange, inlet skirt, clipped upper
 housing, through bolts and a radial vent pattern aligned with L1.
 On 2026-12-28 OpenPE contributors added the power path, aligned one track corner, refilled the plane, relieved the mounting flange and revised the vents and display finishes.
+On 2026-12-30 OpenPE contributors opened both terminal bays and the front connector shelf and fitted an opaque radial vent cover.
 The circuit remains non-isolated and operates at high voltage.
 The editable enclosure in boost-pfc.FCStd and original OpenPE
 DKX_F103_2x20_Inverted.step fit model are supplied under CERN-OHL-S-2.0.

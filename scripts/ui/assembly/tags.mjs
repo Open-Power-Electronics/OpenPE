@@ -42,7 +42,7 @@ const bundle = await build({
 import React,{useState,useRef} from 'react';
 import {createRoot} from 'react-dom/client';
 import Preview from './components/assembly/PCBModelPreview';
-import {ModelTransparencySettings} from './components/assembly/ModelPreviewSettings';
+import {ModelTransparencySettings,resetModelPreview} from './components/assembly/ModelPreviewSettings';
 import {ComponentTagProvider} from './components/tags/TagVisualization';
 import {defaultModelBoardDisplay} from './components/assembly/model-board-display';
 import {ownProjectData} from './lib/project/immutable';
@@ -60,6 +60,7 @@ function Fixture(){
  const [active,setActive]=useState(true);
  const [settings,setSettings]=useState(false);
  window.showTransparency=setSettings;
+ window.resetModelPreview=resetModelPreview;
  const [pcb,setBoard]=useState(board);
  const [groups,setGroups]=useState(window.fixture.timing?choices:tags);
  window.includeClamp=()=>setGroups(choices);
@@ -313,12 +314,11 @@ async function check(browser) {
     const highlighted = range('Highlighted parts');
     const other = range('Other parts');
     const copperRange = range('Copper layers');
-    const reset = button('Reset highlight transparency');
+    const resetPreview = () => page.evaluate(() => window.resetModelPreview());
     const settings = () =>
       transparency.getByRole('slider').evaluateAll((inputs) => inputs.map((n) => n.valueAsNumber));
     const wall = drawing.locator('[data-tag-barrel]').first();
-    assert.deepEqual(await settings(), [64, 88, 40]);
-    assert.equal(await reset.isDisabled(), true);
+    assert.deepEqual(await settings(), [28, 60, 10]);
     assert.equal(await drawer.evaluate((n) => n.scrollWidth <= n.clientWidth), true);
     await transparency.screenshot({ path: dir + '/assembly-transparency.png' });
     const canvas = await viewport.locator('canvas').first().elementHandle();
@@ -343,7 +343,7 @@ async function check(browser) {
     }
     await highlighted.press('End');
     await copperRange.press('Home');
-    assert.deepEqual(await settings(), [100, 88, 0]);
+    assert.deepEqual(await settings(), [100, 60, 0]);
     assert.equal(await opacity(wall), '1');
     const hiddenT1 = await sample(await shoot('transparent-highlight'));
     await copperRange.press('End');
@@ -356,20 +356,20 @@ async function check(browser) {
     await showSettings(true);
     await tab('Tags');
     await tab('Objects');
-    assert.deepEqual(await settings(), [100, 88, 99]);
+    assert.deepEqual(await settings(), [100, 60, 99]);
     const track = await copperRange.boundingBox();
     assert.ok(track);
     await page.mouse.move(track.x + track.width - 8, track.y + track.height / 2);
     await page.mouse.down();
     await page.mouse.move(track.x + track.width / 2, track.y + track.height / 2, { steps: 4 });
     const [activePart, otherParts, copperPercent] = await settings();
-    assert.deepEqual([activePart, otherParts], [100, 88]);
+    assert.deepEqual([activePart, otherParts], [100, 60]);
     assert.ok(Math.abs(copperPercent - 50) <= 1);
     assert.equal(Number(await opacity(wall)), (100 - copperPercent) / 100);
     await page.mouse.up();
-    await reset.click();
-    assert.deepEqual(await settings(), [64, 88, 40]);
-    assert.equal(await opacity(wall), '0.6');
+    await resetPreview();
+    assert.deepEqual(await settings(), [28, 60, 10]);
+    assert.equal(await opacity(wall), '0.9');
     assert.equal(await canvas.evaluate((n) => n.isConnected), true);
     assert.equal(await trackNode.evaluate((n) => n.isConnected), true);
     assert.equal(pathLoads, requestsBefore);
@@ -385,7 +385,7 @@ async function check(browser) {
     assert.equal(await drawing.locator('[data-tag-via]').count(), 4);
     for (const layer of [top, bottom]) {
       const copper = layer.locator('[data-tag-overlay]');
-      assert.equal(await opacity(copper), '0.6');
+      assert.equal(await opacity(copper), '0.9');
       assert.ok(await copper.locator('[data-tag-track]').count());
       assert.ok(await copper.locator('[data-tag-via]').count());
       assert.equal(await copper.locator('[opacity]').count(), 0, 'No double tint at contacts.');
@@ -397,8 +397,8 @@ async function check(browser) {
     await showSettings(true);
     await other.press('Home');
     const visibleT1 = await sample(await shoot('opaque-context'));
-    assert.deepEqual(await settings(), [64, 0, 40]);
-    await reset.click();
+    assert.deepEqual(await settings(), [28, 0, 10]);
+    await resetPreview();
     await showSettings(false);
     await hide('Show components');
     await drawing.locator('[data-tag-ref]').first().waitFor({ state: 'detached' });
@@ -413,7 +413,7 @@ async function check(browser) {
     );
     assert.ok(
       difference(transparent, background) < difference(focused, background) &&
-        difference(focused, background) < difference(normal, background) * 0.65,
+        difference(focused, transparent) > difference(transparent, background),
       'T1 stays distinct from background components while revealing the board in both states.',
     );
     await hide('Show components');
@@ -565,7 +565,7 @@ async function check(browser) {
         groups.map(
           (group) =>
             getComputedStyle(group).display !== 'none' &&
-            getComputedStyle(group).opacity === '0.6' &&
+            getComputedStyle(group).opacity === '0.9' &&
             group.querySelector('[data-wall]').getTotalLength() > 5 &&
             group.querySelector('[data-bore]').getTotalLength() > 5 &&
             group.querySelector('[data-rim]').getAttribute('d').split('Z').length === 3,
@@ -813,10 +813,10 @@ async function check(browser) {
     await page.getByRole('tab', { name: 'Views', exact: true }).press('ArrowRight');
     await showSettings(true);
     await highlighted.press('ArrowLeft');
-    assert.deepEqual(await settings(), [63, 88, 40]);
+    assert.deepEqual(await settings(), [27, 60, 10]);
     assert.equal(await drawer.evaluate((n) => n.scrollWidth <= n.clientWidth), true);
     await transparency.screenshot({ path: dir + '/assembly-transparency-light.png' });
-    await reset.click();
+    await resetPreview();
     await showSettings(false);
     await page.getByRole('tab', { name: 'Objects', exact: true }).press('ArrowRight');
     assert.equal(await swRow.getAttribute('aria-pressed'), 'true');
@@ -916,7 +916,7 @@ async function check(browser) {
     await viaWall.waitFor({ state: 'visible' });
     assert.equal(
       await viaWall.evaluate((wall) => getComputedStyle(wall.parentElement).opacity),
-      '0.6',
+      '0.9',
     );
     await centerWalls(54, viaWall);
     await shoot('net-wall');

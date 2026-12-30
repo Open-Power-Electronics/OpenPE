@@ -7,12 +7,14 @@ This page covers the drawing path shared by editors. See [Schematic](../schemati
 [Copper batches and reuse](#copper-batches-and-reuse) · [Zoom and viewport updates](#zoom-and-viewport-updates) · [Labels and compositing](#labels-and-compositing)
 
 `components/drawing/` is a browser-only GUI adapter for the main Schematic
-and PCB Layout canvases. Each active surface requests one WebGPU device with
+and PCB Layout canvases. Each visible surface requests one WebGPU device with
 three pipelines sharing a shader module. Missing adapters, initialization failures and GPU errors leave SVG
 visible. On device loss the controller restores SVG and tries one fresh
-device. Deactivation releases targets, buffers and the device. Reactivation
+device. Hiding a surface releases targets, buffers and the device. Revealing it
 starts a new session. Pending initialization cannot publish to a retired
 surface.
+
+Resizing the window or [editor panes](../design/shell.md#split-editor) preserves the drawing center and scale. Resizing a Properties dock keeps the drawing under the same screen pixels.
 
 `drawing/batch.ts` packs GPU instances and triangulates display polygons.
 The WebGPU backend and Layout load it on demand. Copper workers use the same

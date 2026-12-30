@@ -33,7 +33,7 @@ Passing the project rules cannot establish safe operating limits.
 
 ## Module and enclosure
 
-The 32-solid assembly has clipped corners, split edge supports, a black inlet skirt, graded side vents and four slotted mounting ears. The cover has eight radial vents over L1.
+The assembly has clipped corners, split edge supports, a dark gray inlet skirt, graded side vents and four slotted mounting ears.
 
 The original controller socket accepts an inverted Blue Pill pinout. The
 [DKX STM32F103C8T6](https://item.szlcsc.com/24005615.html) module A1 uses
@@ -60,16 +60,18 @@ output current, headroom and thermal margin independently. Keep
 USB and SWD disconnected from the non-isolated circuit.
 
 The [enclosure recipe](../../scripts/examples/pfc-boost-stm32/model-cad.ts) makes
-32 editable solids in [boost-pfc.FCStd](../../examples/boost-pfc/boost-pfc.FCStd).
+41 editable solids in [boost-pfc.FCStd](../../examples/boost-pfc/boost-pfc.FCStd).
 Open **Assembly** to inspect them. Four split edge supports hold the
 undrilled board inside a 122 × 112 mm housing with 8 mm corner chamfers.
 An inlet skirt raises the housing above a 146 × 112 mm mounting flange
 with four 14 × 5 mm slots. Its top face sits 18 mm below the PCB underside
-to clear the long D16 leads. The 3 mm transparent cover has eight radial
-vents over L1, spaced 45° apart, and separate J14, J2 and J11 cable ports.
-Side openings align with J1 (AC input) and J10 (DC output). The cover is
-unprinted. Check the schematic for the I²C (J14), encoder (J2) and fan
-(J11) pin assignments. The two module sockets are below the cover.
+to clear the long D16 leads. The black cover has eight radial vents over
+L1, spaced 45° apart. Four socket screws secure a vented 35 × 60 mm
+aluminium hatch over the controller. Two cutouts run through the cover and down the side
+walls to expose both the wire entries and screws of J1 (AC input) and
+J10 (DC output). The low front ledge exposes the three upright JSTs for
+I²C (J14), encoder (J2) and fan (J11). The two module sockets stay inside.
+
 **High voltage. The controller return is connected to rectified mains.**
 The model shows simplified hardware. Verify all real clearances, retention,
 strain relief, insulation, thermal performance and touch protection separately.

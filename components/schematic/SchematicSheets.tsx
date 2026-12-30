@@ -17,7 +17,7 @@ import {
 } from '@/lib/schematic/hierarchy';
 import type { SchematicSheetUpdate } from '@/lib/kicad/project';
 import type { DesignReference } from '@/lib/agent/references';
-import { isCommandModifier } from '@/lib/command-modifier';
+import { projectSaveShortcut } from '@/lib/command-modifier';
 import { SheetIcon } from '../EditorIcons';
 import { PropertyTab, PropertyTabs } from '../PropertyTabs';
 import PropertyDeleteButton from '../PropertyDeleteButton';
@@ -190,10 +190,11 @@ export function SheetProperties({
       onKeyDownCapture={(event) => blockComposingKey(event, composing)}
       onKeyUpCapture={(event) => blockComposingKey(event, composing)}
       onKeyDown={(event) => {
-        if (isCommandModifier(event) && event.key.toLowerCase() === 's') {
+        const shortcut = projectSaveShortcut(event);
+        if (shortcut) {
           event.preventDefault();
           event.stopPropagation();
-          if (!event.repeat && apply()) onRequestSave(event.shiftKey);
+          if (!event.repeat && apply()) onRequestSave(shortcut === 'saveAs');
         } else if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
           event.preventDefault();
           if (!event.repeat) apply();

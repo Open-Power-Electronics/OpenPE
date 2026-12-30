@@ -9,8 +9,9 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { Check, ChevronDown, ChevronRight } from 'lucide-react';
-import { isCommandModifier } from '@/lib/command-modifier';
+import { ArrowLeft, Check, ChevronDown, ChevronRight } from 'lucide-react';
+import { guardButtonActivation } from './button-activation';
+import { projectSaveShortcut } from '@/lib/command-modifier';
 import { scrollMovesAnchor } from '@/lib/popup-scroll';
 
 export type SelectOption = {
@@ -107,13 +108,14 @@ export default function Select({
   popupClassName?: string;
   popupMaxHeight?: number;
   popupMaxOptions?: number;
-  popupPlacement?: 'bottom' | 'right' | 'top-start' | 'top-end';
+  popupPlacement?: 'bottom' | 'right' | 'top-start' | 'top-end' | 'inline';
   popupAnchor?: string;
   popupBoundary?: string;
   popupMatchWidth?: 'trigger' | 'parent' | 'content';
 }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
+  const inlineHeader = useRef<HTMLDivElement>(null);
   const menus = useRef<(HTMLDivElement | null)[]>([]);
   const [open, setOpen] = useState(false);
   const [activeIndices, setActiveIndices] = useState<number[]>([0]);
@@ -220,6 +222,19 @@ export default function Select({
     const button = trigger.current;
     const menu = menus.current[0];
     if (!open || !enabled || !button || !menu) return;
+    if (popupPlacement === 'inline') {
+      const measure = () => {
+        const height = Math.min(popupMaxHeight ?? Infinity, optionsHeight(menu, popupMaxOptions));
+        menu.style.setProperty(
+          '--select-list-height',
+          Number.isFinite(height) ? `${height}px` : '100vh',
+        );
+      };
+      measure();
+      const observer = new ResizeObserver(measure);
+      observer.observe(menu);
+      return () => observer.disconnect();
+    }
     const widthAnchor = popupMatchWidth === 'parent' ? button.parentElement! : button;
     const anchor = (popupAnchor && button.closest(popupAnchor)) || widthAnchor;
     const boundary = popupBoundary ? button.closest(popupBoundary) : null;
@@ -362,6 +377,7 @@ export default function Select({
     const outside = (e: PointerEvent) => {
       if (
         !trigger.current?.contains(e.target as Node) &&
+        !inlineHeader.current?.contains(e.target as Node) &&
         !menus.current.some((menu) => menu?.contains(e.target as Node))
       ) {
         // A target-picker view must receive this press after the menu is gone.
@@ -453,7 +469,9 @@ export default function Select({
         }
         disabled={disabled || !enabled}
         onClick={() => (open ? dismiss() : show())}
-        onBlur={() => setOpen(false)}
+        onBlur={(event) => {
+          if (!inlineHeader.current?.contains(event.relatedTarget)) setOpen(false);
+        }}
         onKeyDown={(e) => {
           if (!enabled) return;
           // A completed selection returns focus to the trigger. Keep the
@@ -461,11 +479,9 @@ export default function Select({
           if (
             !open &&
             !e.repeat &&
-            !e.altKey &&
             !e.nativeEvent.isComposing &&
             e.nativeEvent.keyCode !== 229 &&
-            isCommandModifier(e) &&
-            e.key.toLowerCase() === 's'
+            projectSaveShortcut(e)
           )
             return;
           e.stopPropagation();
@@ -556,6 +572,32 @@ export default function Select({
         {suffix}
         {showChevron && <ChevronDown className="select-chevron" size={14} aria-hidden />}
       </button>
+      {open && enabled && popupPlacement === 'inline' && (
+        <div className="select-inline-header" ref={inlineHeader}>
+          <button
+            type="button"
+            aria-label="Back"
+            title="Back"
+            onPointerDown={(event) => event.preventDefault()}
+            onKeyDown={(event) => {
+              guardButtonActivation(event);
+              if (!event.defaultPrevented && event.key === 'Escape') {
+                event.stopPropagation();
+                event.preventDefault();
+                trigger.current?.focus({ preventScroll: true });
+                dismiss();
+              }
+            }}
+            onClick={() => {
+              trigger.current?.focus({ preventScroll: true });
+              dismiss();
+            }}
+          >
+            <ArrowLeft size={16} aria-hidden="true" />
+            <span>{label}</span>
+          </button>
+        </div>
+      )}
       {open &&
         enabled &&
         levels.map((items, level) =>
@@ -575,18 +617,24 @@ export default function Select({
                   : undefined
               }
               style={
-                (level
-                  ? (childPositions[level - 1] ?? { left: 8, top: 8, maxHeight: 300 })
-                  : {
-                      left: position.left,
-                      top: position.top,
-                      maxHeight: position.maxHeight,
-                      width: position.width,
-                      minWidth: position.width,
-                      maxWidth: position.maxWidth,
-                      '--select-popup-width-limit':
-                        position.maxWidth === undefined ? undefined : `${position.maxWidth}px`,
-                    }) as CSSProperties & { '--select-popup-width-limit'?: string }
+                (level === 0 && popupPlacement === 'inline'
+                  ? {
+                      position: 'static',
+                      maxHeight:
+                        'min(var(--select-list-height), var(--select-available-height, 100vh))',
+                    }
+                  : level
+                    ? (childPositions[level - 1] ?? { left: 8, top: 8, maxHeight: 300 })
+                    : {
+                        left: position.left,
+                        top: position.top,
+                        maxHeight: position.maxHeight,
+                        width: position.width,
+                        minWidth: position.width,
+                        maxWidth: position.maxWidth,
+                        '--select-popup-width-limit':
+                          position.maxWidth === undefined ? undefined : `${position.maxWidth}px`,
+                      }) as CSSProperties & { '--select-popup-width-limit'?: string }
               }
               onPointerDown={(event) => event.preventDefault()}
             >
@@ -606,7 +654,9 @@ export default function Select({
                 items.map((option, index) => optionElement(option, index, level))
               )}
             </div>,
-            trigger.current?.closest('dialog') ?? document.body,
+            (popupPlacement === 'inline'
+              ? trigger.current?.parentElement
+              : trigger.current?.closest('dialog')) ?? document.body,
             String(level),
           ),
         )}

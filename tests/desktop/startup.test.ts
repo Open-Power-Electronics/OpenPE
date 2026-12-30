@@ -58,6 +58,7 @@ function desktopStartup({
   let clock = 0;
   const immediates: (() => void | Promise<void>)[] = [];
   let unrefCount = 0;
+  let lockDesignFiles: boolean | undefined;
   let revocations = 0;
   let modelCancellations = 0;
   let updateModuleLoads = 0;
@@ -229,6 +230,9 @@ function desktopStartup({
     '../resources/example-catalog/home-manifest.json': homeManifest,
     './file-grants.cjs': {
       FileGrants: class {
+        constructor(options: { lockDesignFiles: boolean }) {
+          lockDesignFiles = options.lockDesignFiles;
+        }
         clear() {
           revocations++;
         }
@@ -326,6 +330,7 @@ function desktopStartup({
 
   return {
     bootstrap,
+    lockDesignFiles,
     switches,
     loading,
     handlers,
@@ -415,6 +420,17 @@ test('packaged Chromium chooses only shipped languages before opening a window',
     assert.equal(startup.switches.get('lang'), expected);
     await startup.bootstrap;
   }
+});
+
+test('only the unpackaged development renderer disables project file locks', async () => {
+  const env = { OPENPE_DEV_URL: 'http://127.0.0.1:3000' };
+  const development = desktopStartup({ env });
+  const start = desktopStartup();
+  const packaged = desktopStartup({ packaged: true, env });
+  await Promise.all([development.bootstrap, start.bootstrap, packaged.bootstrap]);
+  assert.equal(development.lockDesignFiles, false);
+  assert.equal(start.lockDesignFiles, true);
+  assert.equal(packaged.lockDesignFiles, true);
 });
 
 test('desktop windows use the current brand icon in source and packaged builds', async () => {

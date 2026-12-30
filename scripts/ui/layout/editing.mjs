@@ -1341,7 +1341,7 @@ try {
       assert.deepEqual(await snapshot(), { board, commits: 0 });
       assert.deepEqual(await page.evaluate(() => window.saves ?? []), []);
       assert.equal(await x.inputValue(), '20.7');
-      await x.press('ControlOrMeta+Shift+s');
+      await x.press('F12');
       await pending.waitFor();
       assert.deepEqual(await page.evaluate(() => window.saves ?? []), []);
       await page.evaluate(() => window.acceptPending());

@@ -284,6 +284,7 @@ export const LayoutZoneFillDrawing = memo(function LayoutZoneFillDrawing({
     <g
       data-vector-ink
       data-copper-fill={zoneId}
+      data-net-id={netId ?? undefined}
       data-selection-id={ownerId}
       opacity={copperFillOpacity * netOpacity(netId, highlightNets, selected)}
       data-export-opacity={copperFillOpacity * netOpacity(netId, highlightNets)}

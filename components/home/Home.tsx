@@ -5,22 +5,19 @@ import {
   useState,
   type Dispatch,
   type ReactElement,
-  type ReactNode,
   type SetStateAction,
 } from 'react';
 import type { AgentFile } from '@/lib/agent/files';
 import AnnotationAttachments from '../agent/AnnotationAttachments';
 import { useAgentFiles } from '../agent/useAgentFiles';
-import { Blocks, FolderPlus, FolderOpen, House, Settings } from 'lucide-react';
 import type { HomeExampleId as ExampleId } from '@/lib/home-examples';
 import HomeProjectSection from './HomeProjectSection';
 import HomeBackdrop from './HomeBackdrop';
 import Logo from '../Logo';
 import HomeUpdateNotice from './HomeUpdateNotice';
 import AgentComposer, { type AgentComposerProps } from '../agent/AgentComposer';
-import NavigationButton from '../NavigationButton';
-import DesktopUpdateButton from '../DesktopUpdateButton';
-import AgentPicker, { type AgentPickerProps } from '../agent/AgentPicker';
+import NavigationRail, { type NavigationActions } from '../NavigationRail';
+import type { AgentPickerProps } from '../agent/AgentPicker';
 import ProjectNavigation, {
   type ProjectNavigationItem,
   type ProjectAction,
@@ -60,38 +57,6 @@ function HomeComposer(props: AgentComposerProps) {
   );
 }
 
-// Startup uses the same rail before project and Agent state are available.
-export function HomeSidebar({
-  actions,
-  children,
-}: {
-  actions?: {
-    onHome: () => void;
-    onNew: () => void;
-    onOpen: () => void;
-    onPlugins: () => void;
-    onSettings: () => void;
-  };
-  children?: ReactNode;
-}) {
-  return (
-    <nav className="home-sidebar" aria-label="Home navigation" inert={!actions}>
-      <NavigationButton
-        compact
-        icon={House}
-        label="Home"
-        active={Boolean(actions)}
-        onClick={actions?.onHome}
-      />
-      <NavigationButton compact icon={FolderPlus} label="New project" onClick={actions?.onNew} />
-      <NavigationButton compact icon={FolderOpen} label="Open project" onClick={actions?.onOpen} />
-      <NavigationButton compact icon={Blocks} label="Plugins" onClick={actions?.onPlugins} />
-      {children ?? <div className="rail-spacer" />}
-      <NavigationButton compact icon={Settings} label="Settings" onClick={actions?.onSettings} />
-    </nav>
-  );
-}
-
 export default function Home({
   active,
   inert,
@@ -101,17 +66,14 @@ export default function Home({
   setBrief,
   projects,
   error,
-  onHome,
+  railActions,
   onNew,
-  onOpen,
   onExample,
   onRenameRecent,
   onResume,
   onNewSession,
   onSessionAction,
   onProjectAction,
-  onSettings,
-  onPlugins,
   composer,
   agentPicker,
 }: {
@@ -123,17 +85,14 @@ export default function Home({
   setBrief: Dispatch<SetStateAction<HomeBrief>>;
   projects: readonly ProjectNavigationItem[];
   error: string;
-  onHome: () => void;
+  railActions: NavigationActions;
   onNew: (brief?: HomeBrief) => void;
-  onOpen: () => void;
   onExample: (id: ExampleId) => void;
   onRenameRecent: (id: ExampleId) => void;
   onResume: (id: string, sessionId?: string) => void;
   onNewSession: (id: string) => void;
   onSessionAction: (projectId: string, sessionId: string, action: SessionAction) => void;
   onProjectAction: (id: string, action: ProjectAction) => void;
-  onSettings: () => void;
-  onPlugins: () => void;
   agentPicker: AgentPickerProps;
   composer: Pick<
     AgentComposerProps,
@@ -193,7 +152,7 @@ export default function Home({
   }, [contentActive, loadPreview, previewError]);
   return (
     <div className="home-layout">
-      <HomeSidebar actions={{ onHome, onNew: () => onNew(), onOpen, onPlugins, onSettings }}>
+      <NavigationRail page="home" active={active} actions={railActions} agentPicker={agentPicker}>
         <ProjectNavigation
           active={active}
           projects={projects}
@@ -202,10 +161,7 @@ export default function Home({
           onSessionAction={onSessionAction}
           onAction={onProjectAction}
         />
-        <div className="rail-spacer" />
-        {active && <DesktopUpdateButton />}
-        <AgentPicker {...agentPicker} compact />
-      </HomeSidebar>
+      </NavigationRail>
       <section className="home-surface" aria-label="Welcome to OpenPE" inert={inert}>
         <HomeBackdrop />
         <div className="home-scroll">

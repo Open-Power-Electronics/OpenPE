@@ -2,7 +2,7 @@ import QuantityInput from '../QuantityInput';
 import { quantityUnitFromLabel, quantityLabel } from '../quantity-units';
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import Select from '../Select';
-import { isCommandModifier } from '@/lib/command-modifier';
+import { isCommandModifier, projectSaveShortcut } from '@/lib/command-modifier';
 
 export type LayoutCommit = boolean | Promise<boolean>;
 type FieldResult = LayoutCommit | void;
@@ -56,15 +56,15 @@ function submitField(
 
 function saveField(
   event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>,
+  saveAs: boolean,
   commit: () => LayoutCommit,
   save?: (saveAs: boolean) => void,
 ) {
   const result =
-    !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229 && commit();
+    !event.repeat && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229 && commit();
   if (result === true && !save) return;
   event.preventDefault();
   event.stopPropagation();
-  const saveAs = event.shiftKey;
   if (result instanceof Promise) void result.then((ok) => { if (ok) save?.(saveAs); });
   else if (result) save?.(saveAs);
 }
@@ -183,8 +183,9 @@ export function NumberField({
         }}
         onBlur={commit}
         onKeyDown={(e) => {
-          if (isCommandModifier(e) && e.key.toLowerCase() === 's') {
-            saveField(e, commit, onRequestSave);
+          const shortcut = projectSaveShortcut(e);
+          if (shortcut) {
+            saveField(e, shortcut === 'saveAs', commit, onRequestSave);
             return;
           }
           if (!active || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
@@ -274,8 +275,9 @@ export function TextField({
     },
     onBlur: commit,
     onKeyDown: (event: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-      if (isCommandModifier(event) && event.key.toLowerCase() === 's') {
-        saveField(event, commit, onRequestSave);
+      const shortcut = projectSaveShortcut(event);
+      if (shortcut) {
+        saveField(event, shortcut === 'saveAs', commit, onRequestSave);
         return;
       }
       if (

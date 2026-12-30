@@ -52,7 +52,7 @@ Use shared typography and surfaces with soft section dividers and 12 px content 
 
 | Task | Where to start |
 | --- | --- |
-| Place a footprint | [Choose, preview and place](placement.md#placing-a-footprint). To preview an arrangement for multiple off-board footprints, enable [Layout shadow suggestions](../design/shell.md#workspace) and [select the group](placement.md#placement-suggestions). |
+| Place a footprint | [Choose, preview and place](placement.md#placing-a-footprint). To preview an arrangement for multiple off-board footprints, enable [Show placement suggestions](../design/shell.md#layout) and [select the group](placement.md#placement-suggestions). |
 | Draw tracks or add a via | Use [Route tracks](routing.md#bounded-walk-around-routing) or the standalone via tool. The [tool sheets](#track-and-via-settings) retain sizes across operations. |
 | Draw a copper zone or graphic | Use [Draw rectangle or Draw polygon](placement.md#drawing-a-closed-region), then adjust width, layer, net or fill in Properties. |
 | Resize a board or region | Use [rectangle handles or numeric bounds](placement.md#rectangular-outline-editing). |

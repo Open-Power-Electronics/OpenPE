@@ -9,7 +9,6 @@ import {
 } from './model-render-settings';
 import ModelViewRuler from '../ModelViewRuler';
 import { CadError } from '../../OperationNotice';
-import Select from '../../Select';
 import { saveModelRenderSettings, useModelRenderSettings } from './useModelRenderSettings';
 
 const parameters = {
@@ -19,32 +18,6 @@ const parameters = {
 };
 
 type Field = keyof typeof parameters;
-
-export function RenderParameter({
-  field,
-  settings,
-  disabled = false,
-  onChange,
-}: {
-  field: Field;
-  settings: ModelRenderSettings;
-  disabled?: boolean;
-  onChange: (changes: Partial<ModelRenderSettings>) => void;
-}) {
-  const { name, values, unit } = parameters[field];
-  return (
-    <div className="appearance-row">
-      <span>{name}</span>
-      <Select
-        label={name}
-        value={String(settings[field])}
-        disabled={disabled}
-        options={values.map((n) => ({ value: String(n), label: String(n) + unit }))}
-        onChange={(value) => onChange({ [field]: Number(value) })}
-      />
-    </div>
-  );
-}
 
 function RenderRuler({
   field,
@@ -131,7 +104,7 @@ export default function ModelRenderControls() {
   const settings = useModelRenderSettings();
   const [error, setError] = useState('');
   if (!settings)
-    return <CadError message="Could not read Render settings. Reset them in Settings → Render." />;
+    return <CadError message="Could not read Render settings. Reset them in Settings → Workspace → Render." />;
   function change(patch: Partial<ModelRenderSettings>) {
     if (!settings) return;
     try {

@@ -3,6 +3,8 @@
 import { CircuitBoard, Code2 } from 'lucide-react';
 import { AssemblyIcon, SchematicIcon } from './EditorIcons';
 import RevealButton from './RevealButton';
+import type { EditorPane } from './editor-panes';
+import { editorShortcutKeys } from './editor-shortcuts';
 
 export type EditorView = 'canvas' | 'layout' | '3d' | 'source';
 
@@ -15,16 +17,26 @@ export const editorViewLabels: Record<EditorView, string> = {
 
 export default function EditorViewSwitch({
   view,
+  pane,
+  active = true,
   onChange,
 }: {
   view: EditorView;
-  onChange: (view: EditorView) => boolean | Promise<boolean>;
+  pane?: EditorPane;
+  active?: boolean;
+  onChange: (view: EditorView, pane?: EditorPane) => boolean | Promise<boolean>;
 }) {
   return (
     <div
       className="editor-view-switch"
       role="group"
-      aria-label="Editor view"
+      aria-label={
+        pane === 'left'
+          ? 'Left editor view'
+          : pane === 'right'
+            ? 'Right editor view'
+            : 'Editor view'
+      }
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
           event.preventDefault();
@@ -35,26 +47,30 @@ export default function EditorViewSwitch({
       <RevealButton
         icon={SchematicIcon}
         label={editorViewLabels.canvas}
+        keyShortcuts={active ? editorShortcutKeys('canvas') : undefined}
         active={view === 'canvas'}
-        onClick={() => onChange('canvas')}
+        onClick={() => onChange('canvas', pane)}
       />
       <RevealButton
         icon={CircuitBoard}
         label={editorViewLabels.layout}
+        keyShortcuts={active ? editorShortcutKeys('layout') : undefined}
         active={view === 'layout'}
-        onClick={() => onChange('layout')}
+        onClick={() => onChange('layout', pane)}
       />
       <RevealButton
         icon={AssemblyIcon}
         label={editorViewLabels['3d']}
+        keyShortcuts={active ? editorShortcutKeys('3d') : undefined}
         active={view === '3d'}
-        onClick={() => onChange('3d')}
+        onClick={() => onChange('3d', pane)}
       />
       <RevealButton
         icon={Code2}
         label={editorViewLabels.source}
+        keyShortcuts={active ? editorShortcutKeys('source') : undefined}
         active={view === 'source'}
-        onClick={() => onChange('source')}
+        onClick={() => onChange('source', pane)}
       />
     </div>
   );

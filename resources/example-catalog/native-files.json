@@ -60,7 +60,7 @@
       "fp-lib-table": "ab73ba6bf098cc21cbaf9ea1459521368c41012c58663ad3bfa460874cd2d779",
       "boost-pfc.kicad_sch": "a9e6b2f3bcb0e3115064e89334551e0891442725d0b714b3b28f14d9a3f0a9d1",
       "boost-pfc.kicad_pcb": "0a1b5a3eb3628d4f195e55ea611a77fbe455ba13196e81919ff9d0a6ec8d098c",
-      "boost-pfc.FCStd": "e5309e72a95bc9fcba5ca321f8b92f35ec1fb16443581e7cb31250c65b229950"
+      "boost-pfc.FCStd": "87f23c37b56e26f52c655c10c3c86572dba21fe3e118deb901b6810c3cd27bdb"
     },
     "support": {
       "LICENSES/CERN-OHL-S-2.0.txt": "d6475a84171f0cf7ff52667dea714df268fc65cea42f0bf328b0b70d4cd0ebab",
@@ -69,10 +69,10 @@
       "LICENSES/KICAD-CREDITS.txt": "febbe915dc56e177644ee9f34cd118477e00740f6e602fffa7321aa7dbc2852a",
       "LICENSES/KICAD-LIBRARIES.txt": "45d2bce75e5a4208f5afb01b8fb2c406e700371c4fe2b5f5cd5c443d46db4d8f",
       "LICENSES/LICENSE-OpenPE.txt": "b4aebcd9441442ed81fe10a93cf74e27bd1d7050e531655ea0d25db402c455e2",
-      "LICENSES/NOTICE.txt": "ed48b32404c6a7c9d90dfc7362d502f82b179ce18162d07667f2bf5c57fbb450",
+      "LICENSES/NOTICE.txt": "8a6f055e16cb0ac671b1f57ef961e6bb19ad23d2944115d3cb5f6aba2d7f2b3b",
       "LICENSES/UPSTREAM-LICENSE.txt": "61ced98f3ca48d307365d64bdb419d4b39a8eb5171ff3cf6231865761ec9c303",
       "docs/A1-PINOUT.csv": "c4fa6048bc97f5fed6b95f4e01337e1129d08f2f988635e4be70ef1bde8eb809",
-      "docs/README.md": "7ed56cb27abf9365a5b2932d18ea17100dc10f96dad90225eecbb5d0f765a3ea",
+      "docs/README.md": "a30c5cae22f4c51ed3e70e1473902502ae6f42d237718f5353582d1cf9f1d471",
       "docs/SOURCING.csv": "fbe7063f12f467c645abba373f6b5c6baa2edc7df9dfa88d1565f76116de0af1",
       "docs/manifest.json": "224df884e79d5ef13df334d1277be536365c8cf73e4b0a515ffb274a78c1327a",
       "models/OpenPE_PFC.lib": "876206ea5993d24dc9843d0e430ed46c05aa2e046e7b4d2c8406cfadcab7730c",
@@ -83,7 +83,7 @@
       "sources/example-step-style.ts": "13fda7f736c4a9b1342195e528c9da4722987c6d006c3e96f8d97f03f9455428",
       "sources/pfc-module-step.ts": "aa6bf5c460369069f34bccd9e634f52ca6574e86bbff7dabc413abf0a7c210c0"
     },
-    "installedSha256": "2e4a27a2a6caf1eda8c51b212771be1b38a7f43f13a8e004a7266391fcdaa3a0",
+    "installedSha256": "c75b53db219934794bc93b895d58a70b42f17f0eaf48e97fc557922952622da4",
     "thumbnailSha256": "2fa2e38fcbc61c8442d0a7e26461ff04e4e77b998880773f41be4eb9df7f247e"
   },
   "usb-c-buck-boost": {
@@ -101,7 +101,7 @@
       "sheets/digital-control.kicad_sch": "15f0a137316e2dc0c48f83479ca5acf80da5336e88da15e0bbbfec832eb98a2f",
       "sheets/user-interface.kicad_sch": "3fc0e3443b968fb505eaae65afbd23454fdd47f61089f41af0166e61783fa37f",
       "usb-c-buck-boost.kicad_pcb": "3e7ec3e1dffb3d8aefb44acf89c6cd2f5e5b813c951a460ba10181cc377595c3",
-      "usb-c-buck-boost.FCStd": "20bd7db952b09d642f8febd29ebd6e1860340a932c7aec188861292c6a4ecd70",
+      "usb-c-buck-boost.FCStd": "f6ddb65c1b21561bf17eaf65db47e31a3cd8ab135bc28ea6e1fbe74e9ba24d26",
       "sym-lib-table": "f0a968721300f08edd614be072119b2a7330299102ff32f58eb65e129e6900e6",
       "symbols/usb-c-buck-boost.kicad_sym": "1c52098b6dee4ad24d67ff37d58c22adeae05af9d2a07c9eeb870feaee84b029"
     },
@@ -112,8 +112,8 @@
       "LICENSES/KICAD-LIBRARIES.txt": "45d2bce75e5a4208f5afb01b8fb2c406e700371c4fe2b5f5cd5c443d46db4d8f",
       "LICENSES/LICENSE-OpenPE.txt": "b4aebcd9441442ed81fe10a93cf74e27bd1d7050e531655ea0d25db402c455e2",
       "LICENSES/LICENSE.txt": "253ad3f89603e728abfa60c36fbcaf8225cf55c1eab12725f19fb3d74d647f3a",
-      "LICENSES/NOTICE.txt": "0d7bae2b076b6c35abe5fb3b68333036a4ffc4f9da8bd397e4e8516a5ca05324",
-      "docs/README.md": "2259387d73f1dbbf16bd856f994d3376ca8689ff3821274fee5a8b36fa3410d9",
+      "LICENSES/NOTICE.txt": "78a79a992d8ad32fe36ec6b41978caedc02b4bbdc50c94ef7701bec0248bff9d",
+      "docs/README.md": "8bc6487d956527d6a28c739a21d29073c661aa48453add35dae335528d588a3a",
       "docs/SOURCING.csv": "913fe563df0e4d4a8a620da80149383bf37c35bb4576fb744328a1258b9e6c25",
       "docs/manifest.json": "6a85287dd258dfab4ce69bc246208ba38eb2aff5844122108c532f4e6d34d47e",
       "models/OpenPE_USB.lib": "4a4a211afac9ef051b72b3081477d276f2fb7beb85983a7e024afad5b5d71868",
@@ -122,7 +122,7 @@
       "sources/usb_c_hro_type-c-31-m-12.geo": "aa71369f2d37c438046e2c83b3ca451b8bd64bc89c7edc7dc093d3f5e6152ce7",
       "sources/usb_c_hro_type-c-31-m-12.wrl": "51fa8d6493773f1636019073c3b211a18f1f8383afc391d81816304fcf24849e"
     },
-    "installedSha256": "8208f2e9caaa428d520d3889e2e3a17720fa614d8031620570df1c87475c0dcb",
+    "installedSha256": "746f08ada76b812ded2a5997742cef67158f214cc64af1d3b7776821b30122f2",
     "thumbnailSha256": "54e96a851a1e91e32901389938a261fecdc95bdb6212df0482725a88d75746dd"
   },
   "bldc-inverter": {
@@ -134,7 +134,7 @@
       "footprints/bldc-inverter.pretty/TerminalBlock_MaiXu_MX126-5.0-02P_1x02_P5.00mm.kicad_mod": "f08128499782c4e8f962d2bf2e45a758fc52c1e9d70a11696b4f7badc76d9f17",
       "bldc-inverter.kicad_sch": "4b4113f2837031d503454add8c70f224cfb8c1251106d3213ccb4b47d5aab7d1",
       "bldc-inverter.kicad_pcb": "e52514818e1866fc2ccd63add2088d6b93d91a50178d17b449cd255d602fc7d9",
-      "bldc-inverter.FCStd": "7bef318941dde118b5ce336a0f66811fbabd9bd1f83551b1ba916a921564acbe",
+      "bldc-inverter.FCStd": "e16e5efc6a6e962a1b6a13e0922646ba54036687d5941a393f475f16fc237975",
       "sym-lib-table": "e159fb645cc3f348f36aa50334bdc21be886253fc29aa63c6760dfe070d44834",
       "symbols/bldc-inverter.kicad_sym": "aa6bc3e341d68f7723058310544945c292a66ad8f4b11f43b6c8d116b5a83ed4"
     },
@@ -145,8 +145,8 @@
       "LICENSES/KICAD-LIBRARIES.txt": "45d2bce75e5a4208f5afb01b8fb2c406e700371c4fe2b5f5cd5c443d46db4d8f",
       "LICENSES/LICENSE-OpenPE.txt": "b4aebcd9441442ed81fe10a93cf74e27bd1d7050e531655ea0d25db402c455e2",
       "LICENSES/LICENSE.txt": "253ad3f89603e728abfa60c36fbcaf8225cf55c1eab12725f19fb3d74d647f3a",
-      "LICENSES/NOTICE.txt": "dda82c0d0ac438694d5764d7d473390c5c7f0d57d2d0d54e5648175a87313c75",
-      "docs/README.md": "5f253fbcb4d090ba7ebbf2989491e25918fbe7a51cc6ee1eba9f2d8c995a6d88",
+      "LICENSES/NOTICE.txt": "4868ca2711f6c3acac7d1e5f640d9f6e420ab4ac6b785114d87df7ccf5ed9e2f",
+      "docs/README.md": "9a2dc5e8fda39b7008df4466f776888c5f2e0496be06ba09726f0334d69a7a12",
       "docs/SOURCING.csv": "d2253c665fbf891598688367401cfa3b944707d4a5beef8a58b3417d5010f1f1",
       "docs/manifest.json": "c28b38f5e45c3a563cf0002cfed02c1f04eabec59f0439c07c5fe6b3d88813a3",
       "models/OpenPE_BLDC.lib": "d54cd05aee1d27e9c17c874be296d636a3127c390d6e9cc35174650544d78c18",
@@ -155,7 +155,7 @@
       "sources/maixu_mx126_5.0_03p.geo": "57d6c5422fd33f31fbb3503c28f0bd965becb333bc1e74d7caf163684ab868a1",
       "sources/maixu_mx126_5.0_03p.wrl": "5b4d97dd7d1f252238847923a9b949d05384b30d21a8433104e125640eed2ce8"
     },
-    "installedSha256": "e14c28c6610f8124abbf1ee23d4b3d9f121473b64f7f7be7b87aa1ec9f717abe",
+    "installedSha256": "a6023ba6e97c68b63d8f197b7de17b7a891bcd168f433c081c2ab044af790a50",
     "thumbnailSha256": "dd80407b452d18d15afbfcd4183e0405c7ad246d0d3b4018724354fb6cf72140"
   },
   "battery-balancer": {
@@ -190,7 +190,7 @@
       "sheets/batterypositive_to_8V8.kicad_sch": "ac61237688593c9e302d8aaf41d696706a9cfe1e4a0fa846f82d7e76d7ac8b0a",
       "sheets/testbench.kicad_sch": "2f868869ac9c54408625891c555ff348ab4ad74232b4c89cab546f5a4af533a2",
       "battery-balancer.kicad_pcb": "807fb09554b7213a9060bf5f6d1889a474ac841d85eb7ca98cc5cdf72364368e",
-      "battery-balancer.FCStd": "4f662b77e65c4b4e3ee574f318235a750ee019c55bcb3da78409d12fbbec64c8"
+      "battery-balancer.FCStd": "2b5e115222947d6e724603f34e493f16d636185aef2b8917e417e866c2b8967e"
     },
     "support": {
       "LICENSES/CC-BY-SA-4.0.txt": "5831b1c22277f757090a3c6903ccfbf742bbbb90b5fb918e675c5371dfeb1cbb",
@@ -201,7 +201,7 @@
       "LICENSES/KICAD-LIBRARY-EXCEPTION.txt": "1801da19ad16df7dd896e69ad283624deea479eae7a85435c2d1a46be8351050",
       "LICENSES/LIBRARY-NOTICE.md": "d941c30c19c522daff541ca9ad8d6cfa3194f6433fefd5cf8a9baad06c17b2c6",
       "LICENSES/LICENSE-OpenPE.txt": "b4aebcd9441442ed81fe10a93cf74e27bd1d7050e531655ea0d25db402c455e2",
-      "LICENSES/NOTICE.txt": "e23ad3157d2f581398561a4c036c8cb5624ecb635ad8d9c577955980ea377f35",
+      "LICENSES/NOTICE.txt": "0df9fd6f26260b2f2aa417b3249398dcf78f9cb2ffbe719b42f2a17a0fea3efc",
       "LICENSES/THIRD-PARTY-NOASSERTION.txt": "4e8d204e97c10ca05c0375cc9878f8dd0af1ccc297bc73ce56b03826558db623",
       "LICENSES/UPSTREAM-NOTICE.md": "b9caa1207e04e37505e856767d5f1a0d880e2ba104fae9bcad8ff3fa4fab1b89",
       "docs/README.md": "aaa71f813d775882edc3c8444ec947f504fbb5707f06f8a5b1cec7ae0e20e7bd",
@@ -209,7 +209,7 @@
       "docs/manifest.json": "c3be43e2916c6eb58e89fcf318775df67bb6c94cc3a9053791bb090cd6d0214b",
       "models/OpenPE_BMS.lib": "ca6dba9aa1c9a739da8816fc49fcaf5d942d80b3fc04b5e7b1721c12df6f897a"
     },
-    "installedSha256": "c71402882ffecfe9b673c945f93ed83c5d37472bba59712425687f5f71398bf7",
+    "installedSha256": "b249f55206184a5dd17ba8ffdc49b67aee5a0b6c30a0d5072a7ca11032189ff5",
     "thumbnailSha256": "1c8a440afae6cb43b1bf78766572645361ac9ee27c2456190155468be4893130"
   },
   "llc-converter": {
@@ -329,7 +329,7 @@
       "sheets/bias-protection.kicad_sch": "bcb8702591964d4ea52ef562383c0ed9931c9ff7fe151f7b4df0a840ad2d8f58",
       "sheets/harness.kicad_sch": "401d68c6a384f7b6e3cf13ea704c46462e8fd45a67fe387102ffbab1260bfc8f",
       "llc-converter.kicad_pcb": "d70418d71bbce7614176249fb469923845c872b6af655773610e68579f05d08a",
-      "llc-converter.FCStd": "cd3c2e462c70b222ce818c9d5b218b5714408963588cfe96aa095f190235a887"
+      "llc-converter.FCStd": "c82877f1bf99416479c8d1d0ea0ec54239f56bca810ad52154c03ab89fbbcca7"
     },
     "support": {
       "LICENSES/GPL-3.0-only.txt": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
@@ -338,8 +338,8 @@
       "LICENSES/KICAD-LIBRARIES.txt": "45d2bce75e5a4208f5afb01b8fb2c406e700371c4fe2b5f5cd5c443d46db4d8f",
       "LICENSES/LICENSE-OpenPE.txt": "b4aebcd9441442ed81fe10a93cf74e27bd1d7050e531655ea0d25db402c455e2",
       "LICENSES/LICENSE.txt": "e258a9c6833bfd17fb90252df8c33e29d13fabc2768508248927824c17878db7",
-      "LICENSES/NOTICE.txt": "287ac71ede87699e87f36df4b6fba8bd3653196e636603e600a3caa748a906fe",
-      "docs/README.md": "4aab4d71bbc9f65eb8e080e28f7bf7d122be5add5dcc22319f50e43c3ceccec9",
+      "LICENSES/NOTICE.txt": "907b01121b44edb206e5f17586760c3c2517f8ad78007a88ab53fb89477eafca",
+      "docs/README.md": "b195cc4d96ca07edc4e650c6353603bc07b24728af02faa5dd5a928d6b4dc87d",
       "docs/SOURCING.csv": "ae3fe2af127cdc8cb26f55613297006e9536852d99c27021f16f4655e93470ee",
       "docs/T1-INSPECTION.csv": "eae639c8cb3af69aee8253fe16e07ad3c2233b533d95a156d75173785126bafd",
       "docs/T1-WINDING.md": "45744aad3cd390acbdd26ceec67eaa0b7a4904dd4192681cf6f55624228b8883",
@@ -371,7 +371,7 @@
       "transformer/ETD39_transformer_isolator.step": "e72031bbeac1e8e242e1465239b647fcbedd5aa65374c4e1b85508cfba9aa478",
       "transformer/ETD39_transformer_isolator.stl": "16b85b41678dd8d24c3599c4660302e410be817ca6e9220d1d3060813312b856"
     },
-    "installedSha256": "5bdab3a15d2dc16e3c78535c83d0bac0029d661399e1acfc268145e04d1062d9",
+    "installedSha256": "061a3da0b7af016a03f7939ca8b8fe11c5b4b2b4c53daac5c46b94c0faaddf55",
     "thumbnailSha256": "3019923762bea7e6ab3265a47ef25c8d9ab1f456d5998079dd7e33ba889f55ae"
   },
   "lm5116-buck": {
@@ -392,7 +392,7 @@
       "footprints/synchronous-buck.pretty/SOP65P640X110-21N.kicad_mod": "577831d0d0ab7226547d29ecd7bb8a67db97257683819754f85a1f132fb70ab6",
       "footprints/synchronous-buck.pretty/TerminalBlock_MaiXu_MX126-5.0-02P_1x02_P5.00mm.kicad_mod": "d96b76de4d08831611814d63c6242e8974980604f375b6be50e2627c40862b48",
       "fp-lib-table": "447e5ac7fca13a840fb6c138c1fe453230c2671fa57934a734504a55c2ab06cc",
-      "synchronous-buck.FCStd": "44554a80e0b7f613314f0dad6483b1421b59f4a04281f6409cc347548e67ca75",
+      "synchronous-buck.FCStd": "f9b1bf3d3ded1cf4a6453f84ca199f7be843c67bbd509a9bf345618deb2be37a",
       "synchronous-buck.kicad_pcb": "538f57e624eecb7c7e523dad6f00ad0eacf7ade21e32592eb21af4f9e4fbb272",
       "synchronous-buck.kicad_pro": "5e9357872688cdc3eb4963b9e27380e5586cf21a22aafbb43b10adcc82d5d0c6",
       "synchronous-buck.kicad_sch": "f9fb8c58f3a3bce40d8fae99fa5f5ab0191cce3a1dd88d66643f4c7c58097f61",
@@ -407,8 +407,8 @@
       "LICENSES/KICAD-LIBRARIES.txt": "45d2bce75e5a4208f5afb01b8fb2c406e700371c4fe2b5f5cd5c443d46db4d8f",
       "LICENSES/LICENSE-OpenPE.txt": "b4aebcd9441442ed81fe10a93cf74e27bd1d7050e531655ea0d25db402c455e2",
       "LICENSES/LICENSE.txt": "12d1ddb525c50b7a1e7ed3cecae293cd634132cd48008201477385346d564caa",
-      "LICENSES/NOTICE.txt": "0ec542081fcba83c016aba0bfbdbbe4fc24554eb139e2dd74589e84944904d0c",
-      "docs/README.md": "bdeccf9f776faad92965d6fae01cb2a3b7bf6462b31071f2cbbf4d3eff6cb589",
+      "LICENSES/NOTICE.txt": "f77bddd5de9004ec29f2c0a4b2c06ee756b0270f33452def1bbac22d31c639b5",
+      "docs/README.md": "6b013c002964293a4017269992d45234fd381c217c65c4f51d1f69f56c282f8e",
       "docs/SOURCING.csv": "71e611fc60e947e8f54108cd64721340c0545597acdb5ba450c865501ab633c7",
       "docs/manifest.json": "6eef5a8f36f8b24ee854f66c1303bec9acabad10b8876296e45ec813f51ba341",
       "sources/BUCK_D1.geo": "1d8b5d5c15e7b9c6bc4bb8eaa0f865a09b039a0416d27eee595dcc9ca9b95457",
@@ -418,12 +418,12 @@
       "sources/BUCK_Q1.geo": "266f46be167c9ceb685c2f7ab78316f986bd1c80a5a8a4c295d231ab1b9f5239",
       "sources/BUCK_Q3.geo": "c1a7175c059d41c0eef1a2b051df7e8bface83a282d294821a61dd5b74a3c5cd"
     },
-    "installedSha256": "57c2fd48d074b5a01c51a3a590cd1ec5069db7b03b2250aeda193b6de55b2c01",
+    "installedSha256": "64a5fdb749b240769d1c85f8689724cc10ac2824158c9430395313ffe38c50a7",
     "thumbnailSha256": "d30bee3ca61e1781631de62b729de959cb8e7b1e669da2c25f9ef647e0caf3f1"
   },
   "adp1074-forward": {
     "native": {
-      "active-clamp-forward.FCStd": "37b4b97ee7b59709670be9de360a302d6b4b417c10c3cd652fe0f39dce71c33b",
+      "active-clamp-forward.FCStd": "c009acfb2e27c6f942badc2a8893fe714c533775bb3e8b8c62a8f8bbadc0cfb9",
       "active-clamp-forward.kicad_pcb": "076872f3dd20c0a685f8b5b6c8b8195665bc6ac7b62e0afca769b467c1033cfe",
       "active-clamp-forward.kicad_pro": "30e75c689f550ffbff91e29ca66d39d81104a8a6540e782c6e8566cb61bd91ad",
       "active-clamp-forward.kicad_sch": "b186711b3008fc4c554b06c7b642d744ef310571ed60b1f6c6d26a18c9c0f142",
@@ -458,8 +458,8 @@
       "LICENSES/KICAD-LIBRARIES.txt": "45d2bce75e5a4208f5afb01b8fb2c406e700371c4fe2b5f5cd5c443d46db4d8f",
       "LICENSES/LICENSE-OpenPE.txt": "b4aebcd9441442ed81fe10a93cf74e27bd1d7050e531655ea0d25db402c455e2",
       "LICENSES/LICENSE.txt": "78e88ce71cb817d288a15fcd21ec8e913ff3b0d656296fde06c470745cb1b521",
-      "LICENSES/NOTICE.txt": "a20444bae612c7c58789739a02b763215bd2af9bae87b5bb14b53072c5bbbcca",
-      "docs/README.md": "87e3c40eac04ddc5aaff26559595b63b3cb5dc80777aa59d9146f7b794323162",
+      "LICENSES/NOTICE.txt": "4318e92973320de10da7cfb235dbcb0d1a09d05ad63e518e8031b1f520536b94",
+      "docs/README.md": "ab381d750b414dcab3762ab54c7f74fc6ef76e60ee93f39c2e070af67c211f45",
       "docs/SOURCING.csv": "1014eb67fb50518b0cc19c06b0599795902b48c4784a879c7a504df24788b257",
       "docs/manifest.json": "3f6068c57397d262547d6f57b93dbe6022b22bb114312e78778bb741d2ee95b4",
       "sources/ACF_J1.geo": "0f18eb7be934d9a522916a9c68053d24e60c9490941decb26f96138e02ead263",
@@ -471,7 +471,7 @@
       "sources/ACF_T1.geo": "d2b7e178b72938763975739251d4d1e85b140af146c510844b3ed0c32ef12966",
       "sources/ACF_U1.geo": "29fd5c8d1bbdf8ee2370606f23a7e8ef35677d54721756661d1ab6be04cf41c0"
     },
-    "installedSha256": "5ba5cb5ad904c9d30e9a484b312f8c108a27d9a812f4fad0bba133893e02541b",
+    "installedSha256": "ad25ba09e2f01a032b18030dda1dea442bc0722573c3cc26e5dd4717f8c40210",
     "thumbnailSha256": "31b1bce6f2b3bbf09e5c624511bdda7d9f0c2352fd0e768e2db7385e0b0aa0b2"
   },
   "lt8710-sepic": {
@@ -498,7 +498,7 @@
       "footprints/synchronous-sepic.pretty/TestPoint_Pad_D1.0mm.kicad_mod": "912b5be090432d5c2938d5dc269ab0277c45905aa0fc49da5ef6cb58d023247c",
       "footprints/synchronous-sepic.pretty/Wurth_WE-CFWI_1813.kicad_mod": "610dfb2e2d4425fecaae28dff806a5653086cd4f5046fce0477fd7cf0c0f3d26",
       "fp-lib-table": "8e47b555be52de3ba87ccc709d22efd6c297e5ed08a4be1055ff48f467bb3a52",
-      "synchronous-sepic.FCStd": "b65dd7050eeb61a8c146a180a98999662de99694854ab5c439af31b7fd91b3ae",
+      "synchronous-sepic.FCStd": "958f98ffc1e0e0b389e99ee6227ef33df80e66a402c2942dd30638e0a07531a8",
       "synchronous-sepic.kicad_pcb": "4c1c09912ed5efd6ae874574189575680e395000fe13293c90f3cf79dd0305fc",
       "synchronous-sepic.kicad_pro": "723bd11f93bb9e4f5eb2517b263d1b433b53027339e4aa0a72fd4e3427090975",
       "synchronous-sepic.kicad_sch": "649da09728a76ea059ed1331e07086c050a30af5dcdc38bbd6eac73d26efca37",
@@ -513,8 +513,8 @@
       "LICENSES/KICAD-LIBRARIES.txt": "45d2bce75e5a4208f5afb01b8fb2c406e700371c4fe2b5f5cd5c443d46db4d8f",
       "LICENSES/LICENSE-OpenPE.txt": "b4aebcd9441442ed81fe10a93cf74e27bd1d7050e531655ea0d25db402c455e2",
       "LICENSES/LICENSE.txt": "a1cad6bfa507e5bd2f86e7661a712de602fccaf4c139db8cbaba16a62fe544c8",
-      "LICENSES/NOTICE.txt": "bcd37d616836aed02bdd261c10afa8c5faef7ffef96d383291af6f5114df3ef0",
-      "docs/README.md": "c21cc072124fcae0cdc85ce922608dd5ed179f710db9120226e47448c66fee23",
+      "LICENSES/NOTICE.txt": "3c85b463168954c6006d16be9bc177bd918601b6f9c5009d5a3902bc2b857288",
+      "docs/README.md": "a54179a35a8acaf8dfcecd7bdf0cc14b717c67da96ee8d9ffcb3fd836951ec35",
       "docs/SOURCING.csv": "fca6858052dc2b2983bd525712590f4496598f8e102b2cbc26992c2bedf04a62",
       "docs/manifest.json": "7cdff9524043f8bd709e13ef5ec3555e8dadf47169f2036777029888d901dfc9",
       "sources/SEPIC_F1.geo": "5bf3868b60ad293d75ac8c8f5f1de3cb4432f8588309afd2d33f370bdb3a9fd1",
@@ -522,7 +522,7 @@
       "sources/SEPIC_L1.geo": "f82045484c28818122e82e6e63a43b9fb629a3bf399fb3aca74ffe555d990734",
       "sources/SEPIC_RV1.geo": "bdda0c00b6f1c2da7f11a051b652d0498c5b16a52a04b678b4006adbb4862656"
     },
-    "installedSha256": "465ae5244ef5222952d6d69ec87819e37f891bda015bace0e171c2d6c053164d",
+    "installedSha256": "bef5ce9c00800f9b322995ba6471f571df330878043fadb64c5e792100cfb293",
     "thumbnailSha256": "b43ca61ae657f3c229651a0dfddfdda84dafff1dd49b9a5b1cfbd26f1efc36c1"
   },
   "reference-lm2596-to220-5-buck": {

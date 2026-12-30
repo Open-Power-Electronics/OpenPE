@@ -15,13 +15,12 @@ const busy = (file) =>
 // with dwShareMode = 0, including no deletion or replacement by another app.
 // Darwin O_EXLOCK is advisory. Never block the main process on a held lock.
 // https://docs.libuv.org/en/v1.x/fs.html#c.UV_FS_O_EXLOCK
-const openFlags =
+const readFlags =
   fs.constants.O_RDONLY |
-  (process.platform === 'win32'
-    ? 0x10000000
-    : fs.constants.O_NOFOLLOW |
-      fs.constants.O_NONBLOCK |
-      (process.platform === 'darwin' ? 0x20 : 0));
+  (process.platform === 'win32' ? 0 : fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+const exclusiveFlags =
+  readFlags |
+  (process.platform === 'win32' ? 0x10000000 : process.platform === 'darwin' ? 0x20 : 0);
 
 function sameFile(a, b) {
   return (
@@ -65,10 +64,10 @@ function readAt(fd, size) {
   return data;
 }
 
-function openLocked(file, info) {
+function openVerified(file, info, flags = exclusiveFlags) {
   let fd;
   try {
-    fd = fs.openSync(file, openFlags);
+    fd = fs.openSync(file, flags);
     checkFile(file, info, fs.fstatSync(fd));
     return fd;
   } catch (error) {
@@ -128,11 +127,16 @@ function ownsMarker({ name, info, bytes }) {
 // One set per live desktop grant. During Save as keep both sets until
 // publication succeeds. A cancelled operation drops only new reservations.
 class ProjectLocks {
+  #exclusive;
   #entries = new Map();
   #published = new Set();
   #original;
   #cancelPending = false;
   #closed = false;
+
+  constructor(exclusive = true) {
+    this.#exclusive = exclusive;
+  }
 
   begin() {
     if (this.#closed) throw new Error('This project is closed.');
@@ -152,23 +156,24 @@ class ProjectLocks {
       this.#verify(held, info);
       return;
     }
-    const parent = parentOf(file);
-    const fd = info ? openLocked(file, info) : undefined;
+    const record = { file, info };
     try {
-      // A new child sheet may need a directory that Save has not created yet.
-      const marker = parent && !/\.fcstd$/i.test(file) ? makeMarker(file) : null;
-      this.#entries.set(key, { file, info, fd, parent, marker });
+      this.#verify(record, info);
+      this.#entries.set(key, record);
     } catch (error) {
-      if (fd !== undefined) fs.closeSync(fd);
+      if (record.fd !== undefined) fs.closeSync(record.fd);
       throw error;
     }
   }
 
   #verify(record, info) {
     if (record.parent && !sameParent(record.file, record.parent)) throw changed(record.file);
+    // A new child sheet may need a directory that Save has not created yet.
     record.parent ??= parentOf(record.file);
     if (record.info || info) checkFile(record.file, record.info, info);
-    if (info && record.fd === undefined) record.fd = openLocked(record.file, info);
+    // Development still tracks file identity and ownership through Save and rollback.
+    if (!this.#exclusive) return;
+    if (info && record.fd === undefined) record.fd = openVerified(record.file, info);
     // KiCad's Open Anyway can replace the warning and then remove it on
     // exit. Recreate only a missing marker. 'wx' refuses a foreign one.
     if (
@@ -186,10 +191,15 @@ class ProjectLocks {
     const held = this.#entries.get(key);
     if (!held) return;
     checkFile(file, held.info, info);
-    if (held.fd === undefined) held.fd = openLocked(file, info);
-    const data = readAt(held.fd, Math.min(held.info.size, limit));
-    checkFile(file, held.info, fs.fstatSync(held.fd));
-    return data;
+    const fd = held.fd ?? openVerified(file, info, this.#exclusive ? exclusiveFlags : readFlags);
+    if (this.#exclusive) held.fd = fd;
+    try {
+      const data = readAt(fd, Math.min(held.info.size, limit));
+      checkFile(file, held.info, fs.fstatSync(fd));
+      return data;
+    } finally {
+      if (!this.#exclusive) fs.closeSync(fd);
+    }
   }
 
   // The completed temp file is ready. Only this synchronous rename/unlink
@@ -223,7 +233,7 @@ class ProjectLocks {
         throw changed(file);
       held.info = result;
     } finally {
-      if (held.info) held.fd = openLocked(file, held.info);
+      if (this.#exclusive && held.info) held.fd = openVerified(file, held.info);
     }
   }
 

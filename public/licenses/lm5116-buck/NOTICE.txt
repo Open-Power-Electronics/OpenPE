@@ -4,5 +4,6 @@ Design: KICAD FILES/120W_BUCK
 Original license and attribution in LICENSE.txt.
 OpenPE changes include KiCad conversion, local libraries, test fixtures, model bindings, assembly fit bodies and editable enclosures. See docs/README.md for parts and simulation details.
 On 2026-12-28 OpenPE contributors revised the schematic layout, board finish and enclosure.
+On 2026-12-30 OpenPE contributors reshaped the enclosure around the fitted connectors and changed its colors.
 Retain the KiCad contributor credits, library exception and any individual GPL model headers. https://www.kicad.org/libraries/license/
 Illustrative only. No safety, regulatory, electrical or manufacturing qualification.

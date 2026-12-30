@@ -50,6 +50,8 @@ test('appearance persists across service origins without creating or changing pr
       textSize: 'large',
       motion: 'reduced',
       homeColumns: 4,
+      showSubsheetPreviews: false,
+      showLayoutScaleBar: true,
       sourceWhitespace: 'rainbow',
       gridSpacing: 5,
       modelGridSpacing: 10,
@@ -138,6 +140,10 @@ test('appearance persists across service origins without creating or changing pr
       { ...chosen, contrast: 101 },
       { ...chosen, sidebarOpacity: 0 },
       { ...chosen, fullWidth: 'true' },
+      ...[null, 1, 'false', [true], {}].flatMap((value) => [
+        { ...chosen, showSubsheetPreviews: value },
+        { ...chosen, showLayoutScaleBar: value },
+      ]),
       ...[null, 0, 7, 1.5, '3', true].map((homeColumns) => ({ ...chosen, homeColumns })),
       {
         ...chosen,

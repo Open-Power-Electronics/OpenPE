@@ -24,7 +24,8 @@ a finite fallback.
 Fit shares the Isometric preset's equal-axis direction and native-Z up vector;
 both discard orbit inertia before applying the exact orientation. Fit centres
 and scales visible bounds while view presets retain their target and zoom.
-Space on the active canvas invokes this same Fit action without changing
+Space on the active canvas [frames highlights](../design/panels.md#fitting-highlights)
+when present and otherwise invokes this same Fit action without changing
 projection, selection, drafts or undo. Modified/repeated/composing keys, inputs,
 overlays and held pointer gestures cannot trigger it.
 
@@ -182,7 +183,7 @@ drawing idle previews. If no device is available, a required feature exceeds
 device limits or recovery fails, the preview reports an error with a retry
 action. A failure confined to Render leaves the editing viewport usable.
 
-Settings → Workspace and mounted Assembly views share the local
+Settings → Workspace → Assembly and mounted Assembly views share the local
 `openpe.model-transparency` record through `components/assembly/useModelTransparency.ts`.
 `components/assembly/model-transparency.ts` validates the complete record. An invalid or
 unreadable record leaves the defaults active without a write on read.

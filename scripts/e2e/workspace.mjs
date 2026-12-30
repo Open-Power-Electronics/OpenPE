@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
+  applySourceEdits,
   fillSource,
   readSource,
   projectHistory,
@@ -220,7 +221,7 @@ try {
     page,
     (await readSource(page)).replace('(property "Value" "1k"', '(property "Value" "2k"'),
   );
-  await button('Apply').click();
+  await applySourceEdits(page);
   const canonicalA = await readSource(page);
   await fillSource(page, '{unfinished A');
   await open('B');
@@ -453,7 +454,7 @@ try {
   const freshSettings = JSON.parse(await readSource(page));
   freshSettings.text_variables = { NOTE: 'Edited project before quit' };
   await fillSource(page, JSON.stringify(freshSettings, null, 2));
-  await button('Apply').click();
+  await applySourceEdits(page);
   const quitDestination = path.join(dir, 'saved-before-quit');
   await mkdir(quitDestination);
   const quitFile = path.join(quitDestination, 'saved-before-quit.kicad_pro');

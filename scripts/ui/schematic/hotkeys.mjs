@@ -1097,15 +1097,17 @@ try {
         const action = (name) => menu.getByRole('menuitem', { name, exact: true });
         await clickFrame({ button: 'right' });
         await assertContextMenuGroups(menu, [
-          ['Highlight in Layout', 'Highlight in Assembly'],
+          ['Highlight'],
           ['Move', 'Drag with connections', 'Rotate selection', 'Mirror horizontally', 'Mirror vertically'],
           ['Delete selection'],
         ]);
         for (const name of [
-          'Highlight in Layout', 'Highlight in Assembly', 'Move', 'Drag with connections',
+          'Highlight', 'Move', 'Drag with connections',
           'Rotate selection', 'Mirror horizontally', 'Mirror vertically', 'Delete selection',
         ]) assert.equal(await action(name).isEnabled(), true, name);
-        await action('Highlight in Layout').click();
+        await action('Highlight').press('ArrowRight');
+        for (const name of ['Layout', 'Assembly', 'Source']) assert.ok(await action(name).isEnabled());
+        await action('Layout').click();
         await t.page.locator('[data-testid="layout-canvas"][data-layout-selection-count="1"]').waitFor();
         await t.button('Schematic').click();
         await clickFrame({ button: 'right' });
@@ -1466,6 +1468,20 @@ try {
       ]);
       const thumbnailWires = thumbnail.locator(':scope > svg > path[stroke-linecap="square"]');
       const originalThumbnail = await thumbnailGeometry();
+      const filesBeforeSettings = await t.currentNativeFiles();
+      await t.button('Settings').click();
+      const preferences = t.page.getByRole('dialog', { name: 'Settings', exact: true });
+      await preferences.getByRole('tab', { name: 'Workspace' }).click();
+      const previews = preferences.getByRole('switch', { name: 'Show subsheet previews' });
+      assert.ok(await previews.isChecked());
+      await previews.click();
+      await thumbnail.waitFor({ state: 'detached' });
+      assert.ok(await sheet.locator(':scope > .schematic-sheet-frame').isVisible());
+      await preferences.getByRole('button', { name: 'Reset schematic settings' }).click();
+      await preferences.getByRole('button', { name: 'Done' }).click();
+      await thumbnail.waitFor();
+      assert.deepEqual(await thumbnailGeometry(), originalThumbnail);
+      assert.deepEqual(await t.currentNativeFiles(), filesBeforeSettings);
       const originalThumbnailWires = await thumbnailWires.getAttribute('d');
       assert.equal(await thumbnail.evaluate((node) => getComputedStyle(node).opacity), '0.3');
       assert.equal(await thumbnail.locator('.schematic-sheet-terminal').count(), 0);
@@ -3328,21 +3344,20 @@ try {
       await t.page.evaluate(() => {
         window.escapedPropertySaveKeys = [];
         window.addEventListener('keydown', (event) => {
-          if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's')
+          if (event.key === 'F12' || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's'))
             window.escapedPropertySaveKeys.push({
               composing: event.isComposing,
               keyCode: event.keyCode,
-              shift: event.shiftKey,
+              key: event.key,
             });
         });
       });
       for (const composing of [{ isComposing: true }, { keyCode: 229 }])
-        for (const shiftKey of [false, true]) {
+        for (const key of ['s', 'F12']) {
           await input.dispatchEvent('keydown', {
-            key: 's',
-            code: 'KeyS',
-            ctrlKey: true,
-            shiftKey,
+            key,
+            code: key === 's' ? 'KeyS' : 'F12',
+            ctrlKey: key === 's',
             bubbles: true,
             cancelable: true,
             ...composing,
@@ -3365,9 +3380,7 @@ try {
   for (const surface of propertySaveSurfaces)
     for (const shortcut of [
       { name: 'Ctrl+S', key: 'ControlOrMeta+s', saveAs: false },
-      ...(surface.name === 'component Value'
-        ? [{ name: 'Ctrl+Shift+S', key: 'ControlOrMeta+Shift+s', saveAs: true }]
-        : []),
+      { name: 'F12', key: 'F12', saveAs: true },
     ])
       for (const valid of [true, false])
         await run(

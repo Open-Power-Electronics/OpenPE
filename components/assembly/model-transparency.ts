@@ -1,5 +1,5 @@
 /** Display percentages. Zero retains the authored opacity. */
-export const defaultModelTransparency = Object.freeze({ highlighted: 64, other: 88, copper: 40 });
+export const defaultModelTransparency = Object.freeze({ highlighted: 28, other: 60, copper: 10 });
 export type ModelTransparency = Readonly<Record<keyof typeof defaultModelTransparency, number>>;
 
 export function isModelTransparency(value: unknown): value is ModelTransparency {

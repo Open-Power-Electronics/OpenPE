@@ -254,7 +254,7 @@ test('PFC resolves and tessellates every referenced STEP offline', async (t) => 
 test('native enclosure and browser copies retain independent nested identities and editable geometry', async () => {
   const p = projectFromNativeFiles(await open());
   const model = modelCadFromProject(p)!;
-  assert.equal(model.objects.length, 32);
+  assert.equal(model.objects.length, 41);
   assert.deepEqual(
     model,
     pfcEnclosure(p, (name) => nativeIdentity(id + ':' + name)),
@@ -264,7 +264,7 @@ test('native enclosure and browser copies retain independent nested identities a
   const parts = projectSchematicSymbols(copy).parts;
   assert.ok(parts.every((item) => !before.has(item.id)));
   assert.ok(copy.pcb!.footprints.every((fp) => parts.some((item) => fp.symbolId === item.id)));
-  assert.equal(modelCadFromProject(copy)?.objects.length, 32);
+  assert.equal(modelCadFromProject(copy)?.objects.length, 41);
   const step = await createEnclosureStep(p);
-  assert.equal(step.toString('ascii').match(/MANIFOLD_SOLID_BREP\(/g)?.length, 32);
+  assert.equal(step.toString('ascii').match(/MANIFOLD_SOLID_BREP\(/g)?.length, 41);
 });

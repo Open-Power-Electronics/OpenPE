@@ -53,10 +53,14 @@ with no overlap with the previous one, including the first package placement.
 
 Equal X/Y millimetre scaling and the current SVG transform govern pointers,
 hit geometry, annotations and export. Camera scale uses CSS 96 px/in, independently
-of monitor calibration. Resize retains scale. Space/Home and the canvas-menu Fit board action use closed Edge.Cuts;
-Ctrl/Cmd+Home fits visible objects. These camera bindings remain available during
+of monitor calibration. Resize retains scale. Home and the canvas-menu Fit board
+action use closed Edge.Cuts. Space [frames highlights](../design/panels.md#fitting-highlights)
+when present and otherwise fits the board. Ctrl/Cmd+Home fits visible objects.
+These camera bindings remain available during
 thermal probing. Middle/right drag pans; a stationary right click opens canvas actions without changing design geometry.
 The drawing reports absolute mm in its status bar and distance through a scale bar.
+**Settings → Workspace → Layout → Show scale bar** defaults on. Turning it
+off hides the lower-left scale and leaves coordinates, zoom and measurement intact.
 In a status bar at least 48 em wide, the live coordinates reserve 32 ch of
 intrinsic width and one line of height. A change of digits then lays out
 only the readout. Narrower bars keep their content-sized middle column.

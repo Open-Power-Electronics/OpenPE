@@ -11,8 +11,8 @@ const { canonicalGrantPath } = require('../server/host-path.cjs');
 // preview, failed parse or unaccepted open never holds any project handles.
 const observations = new WeakMap();
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
-// Design files have exclusive handles. Retain small fingerprints for the
-// unlocked library and rule files before allowing an in-place rename.
+// ProjectLocks tracks design file identity. Retain small fingerprints for
+// library and rule files before allowing an in-place rename.
 function nativeSources(bundle) {
   return new Map(
     bundle.files.map(({ name, source, encoding }) => [

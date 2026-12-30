@@ -13,6 +13,10 @@ class FileGrants {
   #nativeSources = new Map();
   #assemblies = new Map();
   #locks = new Map();
+  #lockDesignFiles;
+  constructor({ lockDesignFiles = true } = {}) {
+    this.#lockDesignFiles = lockDesignFiles;
+  }
   create(file = null) {
     if (file) {
       const existing = this.find(file);
@@ -22,7 +26,7 @@ class FileGrants {
       throw new Error('Close a project before opening another (maximum 12).');
     const id = randomUUID();
     this.#files.set(id, file);
-    this.#locks.set(id, new ProjectLocks());
+    this.#locks.set(id, new ProjectLocks(this.#lockDesignFiles));
     return id;
   }
   find(file) {

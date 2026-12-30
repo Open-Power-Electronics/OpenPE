@@ -110,7 +110,6 @@ export default function DesktopUpdateButton() {
         aria-haspopup="dialog"
         aria-expanded={showDialog}
         disabled={restarting}
-        title={label}
         onKeyDown={preventCompositionActivation}
         onKeyUp={preventCompositionActivation}
         onClick={() => {

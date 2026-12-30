@@ -15,6 +15,7 @@ const { switchingStageSource } = await tsImport(
   import.meta.url,
 );
 import {
+  applySourceEdits,
   readNativeFiles,
   fillNativeProject,
   projectHistory,
@@ -107,6 +108,7 @@ async function chooseModel(page, label, trigger = agentSettings(page)) {
   } else {
     await inlineChoice.click();
   }
+  await modelField.press('Escape');
 }
 await Promise.all(
   ['rejected', 'imported', 'rectifier', 'saved', 'closing'].map((name) =>
@@ -535,16 +537,12 @@ async function checkAppearance(page) {
   assert.deepEqual(await composerStyle(), unfocusedStyle, 'Focus adds no border or halo.');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
-  const textSizeInput = dialog.getByRole('spinbutton', { name: 'Text size', exact: true });
+  const textSizeInput = dialog.getByRole('spinbutton', { name: 'Base text size', exact: true });
   const setTextSize = async (size) => {
     await textSizeInput.fill(String(size));
     await textSizeInput.press('Enter');
   };
   const choose = async (label, value) => {
-    if (label === 'Source indentation') {
-      if (!(await dialog.locator('.appearance-advanced').evaluate((el) => el.open)))
-        await dialog.getByText('Advanced', { exact: true }).click();
-    }
     if (label === 'Mode') {
       await dialog
         .getByRole('radiogroup', { name: label, exact: true })
@@ -567,17 +565,20 @@ async function checkAppearance(page) {
     await themeModes.getByRole('radio', { name: 'Dark', exact: true }).isChecked(),
     true,
   );
+  await dialog.getByRole('tab', { name: 'Fonts' }).click();
   for (const [label, value] of [
-    ['Colored blocks', 'rainbow'],
-    ['Colored lines', 'guides'],
+    ['Blocks', 'rainbow'],
+    ['Lines', 'guides'],
   ]) {
-    await choose('Source indentation', label);
+    await choose('Source indentation guides', label);
     await page.waitForFunction(
       (style) => document.documentElement.dataset.sourceWhitespace === style,
       value,
     );
   }
   await page.setViewportSize({ width: 1100, height: 740 });
+  await dialog.getByRole('tab', { name: 'Appearance' }).click();
+  await dialog.getByRole('tab', { name: 'Fonts' }).click();
   for (const pixels of [12, 14, 15, 16, 17, 19, 20]) {
     await setTextSize(pixels);
     await page.waitForFunction(
@@ -645,7 +646,11 @@ async function checkAppearance(page) {
   await choose('Mode', 'System');
   await page.emulateMedia({ colorScheme: 'light' });
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
-  await dialog.getByRole('button', { name: 'Reset', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Reset theme', exact: true }).click();
+  await dialog.getByRole('tab', { name: 'Fonts' }).click();
+  await dialog.getByRole('button', { name: 'Reset fonts' }).click();
+  await dialog.getByRole('tab', { name: 'Home', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Reset Home' }).click();
   await dialog.getByRole('button', { name: 'Done', exact: true }).click();
   await waitForAsync(page, async () => {
     const c = await window.openpe.connection();
@@ -667,7 +672,7 @@ async function checkAppearance(page) {
     'PASS: appearance persistence, system theme, compact settings and nested menu focus.',
   );
 }
-async function checkAdvancedAppearance(page) {
+async function checkAppearancePreferences(page) {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   const choose = async (name, label) => {
@@ -710,8 +715,8 @@ async function checkAdvancedAppearance(page) {
     () => document.documentElement.style.getPropertyValue('--surface') === '#f2f4f8',
   );
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await dialog.getByRole('tab', { name: 'Fonts' }).click();
   await choose('Interface font', 'Bahnschrift');
-  await dialog.getByText('Advanced', { exact: true }).click();
   for (const [name, value] of [
     ['Interface text size', '18'],
     ['Content text size', '24'],
@@ -734,6 +739,7 @@ async function checkAdvancedAppearance(page) {
   assert.match(await css('--content-font'), /Georgia/);
   assert.match(await css('--code-font'), /Consolas/);
   assert.equal(await css('--code-style'), 'italic');
+  await dialog.getByRole('tab', { name: 'Theme', exact: true }).click();
   await dialog
     .getByRole('radiogroup', { name: 'Mode', exact: true })
     .getByRole('radio', { name: 'Dark', exact: true })
@@ -746,8 +752,13 @@ async function checkAdvancedAppearance(page) {
     .check();
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
   assert.equal(await css('--surface'), '#f2f4f8');
-  for (const name of ['Translucent sidebar', 'Smart punctuation', 'Full-width content'])
-    await dialog.getByRole('switch', { name, exact: true }).click();
+  await dialog.getByRole('switch', { name: 'Translucent sidebar' }).click();
+  await dialog.getByRole('tab', { name: 'Home', exact: true }).click();
+  await dialog.getByRole('radio', { name: 'Full width', exact: true }).check();
+  await dialog.getByRole('tab', { name: 'Agents' }).click();
+  await dialog.getByRole('switch', { name: 'Smart punctuation' }).click();
+  await dialog.getByRole('tab', { name: 'Appearance' }).click();
+  await dialog.getByRole('tab', { name: 'Theme', exact: true }).click();
   const contrast = dialog.getByRole('slider', { name: 'Contrast', exact: true });
   await contrast.focus();
   await contrast.press('End');
@@ -789,7 +800,13 @@ async function checkAdvancedAppearance(page) {
   assert.equal(await css('--surface'), '#f2f4f8');
   // Restore the isolated fixture's preferences for subsequent checks.
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await dialog.getByRole('button', { name: 'Reset', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Reset theme', exact: true }).click();
+  await dialog.getByRole('tab', { name: 'Fonts' }).click();
+  await dialog.getByRole('button', { name: 'Reset fonts' }).click();
+  await dialog.getByRole('tab', { name: 'Home', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Reset Home' }).click();
+  await dialog.getByRole('tab', { name: 'Agents' }).click();
+  await dialog.getByRole('switch', { name: 'Smart punctuation' }).click();
   await dialog.getByRole('button', { name: 'Done', exact: true }).click();
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.waitForFunction(() => document.documentElement.dataset.smartPunctuation === 'false');
@@ -872,7 +889,8 @@ async function checkComposerLayout(page) {
   const textSize = async (size) => {
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-    const input = settings.getByRole('spinbutton', { name: 'Text size', exact: true });
+    await settings.getByRole('tab', { name: 'Fonts' }).click();
+    const input = settings.getByRole('spinbutton', { name: 'Base text size', exact: true });
     await input.fill(String(size));
     await input.press('Enter');
     await settings.getByRole('button', { name: 'Done', exact: true }).click();
@@ -1859,7 +1877,7 @@ try {
   await (async () => {
     if (section === 'all' || section === 'appearance') {
       await checkAppearance(page);
-      await checkAdvancedAppearance(page);
+      await checkAppearancePreferences(page);
       if (section === 'appearance') return;
     }
     if (section === 'all' || section === 'home') {
@@ -2340,7 +2358,7 @@ try {
     const closeProjectSource = JSON.parse(await readSnapshotFromNative(page));
     closeProjectSource.schematic.name = 'Edited before quit';
     await fillSnapshotAsNative(page, JSON.stringify(closeProjectSource, null, 2));
-    await page.getByRole('button', { name: 'Apply', exact: true }).click();
+    await applySourceEdits(page);
     await page.evaluate(() => window.openpe.resolveClose(true));
     assert.equal(application.windows().length, 1, 'Unsolicited close approval is ignored.');
     const requestClose = () =>

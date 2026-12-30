@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { fmt, snap, type Point } from '@/lib/circuit';
 import type { SelectableField } from '@/lib/schematic/edit';
 import QuantityInput from '../QuantityInput';
-import { isCommandModifier } from '@/lib/command-modifier';
+import { projectSaveShortcut } from '@/lib/command-modifier';
 
 export default function FieldProperties({
   field,
@@ -106,21 +106,21 @@ export default function FieldProperties({
           }}
           onBlur={saveText}
           onKeyDown={(event) => {
+            const shortcut = projectSaveShortcut(event);
             if (
               !active ||
               composingText.current ||
               event.nativeEvent.isComposing ||
               event.nativeEvent.keyCode === 229
             ) {
-              if (isCommandModifier(event) && event.key.toLowerCase() === 's')
-                event.preventDefault();
+              if (shortcut) event.preventDefault();
               event.stopPropagation();
               return;
             }
-            if (onRequestSave && isCommandModifier(event) && event.key.toLowerCase() === 's') {
+            if (onRequestSave && shortcut) {
               event.preventDefault();
               event.stopPropagation();
-              if (saveText()) onRequestSave(event.shiftKey);
+              if (!event.repeat && saveText()) onRequestSave(shortcut === 'saveAs');
               return;
             }
             if (event.key === 'Enter') event.currentTarget.blur();
@@ -156,10 +156,11 @@ export default function FieldProperties({
                   event.stopPropagation();
                   return;
                 }
-                if (onRequestSave && isCommandModifier(event) && event.key.toLowerCase() === 's') {
+                const shortcut = projectSaveShortcut(event);
+                if (onRequestSave && shortcut) {
                   event.preventDefault();
                   event.stopPropagation();
-                  if (savePosition(axis)) onRequestSave(event.shiftKey);
+                  if (!event.repeat && savePosition(axis)) onRequestSave(shortcut === 'saveAs');
                   return;
                 }
                 if (event.key === 'Enter') event.currentTarget.blur();

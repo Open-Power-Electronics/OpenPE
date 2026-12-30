@@ -109,7 +109,7 @@ See [mounting hardware](#mounting-hardware) for the editable enclosure and board
 Open [usb-c-buck-boost.kicad_pro](../usb-c-buck-boost.kicad_pro) and select **Assembly** to inspect the supports, tray and cover in [usb-c-buck-boost.FCStd](../usb-c-buck-boost.FCStd).
 The PCB outline spans 100 × 80 mm. Board thickness is 1.6 mm.
 
-The insulating tray spans 116 × 96 × 5.5 mm and the clear service cover spans 116 × 96 × 3 mm (X × Y × Z).
+The insulating tray spans 116 × 96 × 5.5 mm and the instrument cover spans 116 × 96 × 3 mm (X × Y × Z).
 
 Each row locates a mounting hole and lists the Assembly solids linked to that footprint.
 Coordinates are in millimetres from the upper left of the PCB bounding box, with X increasing right and Y increasing down.

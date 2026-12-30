@@ -33,7 +33,7 @@ separate cap and wall groups, their winding, texture coordinates and normals.
 The Assembly canvas budgets the vertices of each surface preparation stage and the
 coordinates and instances of detailed component meshes. The board and available
 components remain visible when a surface or detailed model exceeds the preview
-budget. The Assembly Rule report identifies omitted detail. Settings → Workspace → Assembly preview
+budget. The Assembly Rule report identifies omitted detail. Settings → Workspace → Assembly → Preview limits
 adjusts surface vertices, detailed model instances and mesh coordinates
 independently. Each field accepts a whole number within its supported range
 and applies and saves valid edits immediately. Invalid drafts show a range
@@ -62,21 +62,21 @@ routed intervals inside pours, shared sheet contours and airwires.
 Net focus is local to Assembly. The [shared highlight rules](../design/panels.md#properties-visualization-and-selection)
 apply when switching between nets and tags.
 
-**Settings → Workspace → Highlight transparency** adjusts Tags and Nets in the interactive
+**Settings → Workspace → Assembly → Highlight transparency** adjusts Tags and Nets in the interactive
 view. The three sliders run from 0% to 100% in 1% steps. Reset restores
-**Highlighted parts** to 64%, **Other parts** to 88% and **Copper layers**
-to 40%. Each setting updates during a drag and is saved locally for all
+**Highlighted parts** to 28%, **Other parts** to 60% and **Copper layers**
+to 10%. Each setting updates during a drag and is saved locally for all
 Assembly views, including projects opened later. The settings stay outside
 the design, undo and recovery.
 
 At 0% transparency a part keeps its authored opacity. At 100% the body is
 fully transparent. Intermediate values reduce the authored opacity
 proportionally. In Tags, matching components receive the highlight tint.
-Others keep their original color. Faded components disable depth writes. Detailed
+Other components darken as their transparency increases. Faded components disable depth writes. Detailed
 models inherit the settings when they replace estimates. The copper slider
-affects the projected highlight, including plated walls. For a selected net,
+affects the projected highlight, including plated walls. For a selected net, tag or component jump,
 the board body, underlying copper, silkscreen and exploded mask backing
-use 20% of their original opacity. Board surfaces retain depth writes
+use 40% of their original opacity. Board surfaces retain depth writes
 to occlude far-side labels. CAD solids and reference labels keep their own appearance.
 Clearing the last highlight restores the original materials and preserves
 ordinary selection. Up to 32 highlighted footprints receive reference labels

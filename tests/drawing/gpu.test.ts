@@ -768,7 +768,7 @@ test('pads and vias paint once in the chosen layer while moving owners and leads
   assert.equal(holes.instances.length, 2 * instanceFloats);
   assert.equal(holes.instances[6], 0.5);
   assert.equal(holes.instances[11], 1);
-  assert.equal(holes.instances[instanceFloats + 11], Math.fround(0.2));
+  assert.equal(holes.instances[instanceFloats + 11], Math.fround(0.4));
   assert.equal(
     draw(drills(part, { ...layers, footprints: false })).instances.length,
     instanceFloats,

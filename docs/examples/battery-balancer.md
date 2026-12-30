@@ -35,7 +35,11 @@ use 0.70 mm signal holes in the board and local package library.
 
 ## Board and mounting
 
-The 24-solid assembly has wide end cutouts for the cell harnesses, two bridges with a wider central window and four strap slots. The cover has nineteen hexagons in five staggered rows.
+The 24-solid assembly has a charcoal base with four strap slots. The cover
+narrows between the mounting tabs to expose J401 on the left and J501/J502
+on the right. The rear bridge drops below J201, leaving the temperature
+harness accessible from above and behind. Nineteen hexagonal vents form
+five staggered rows between the harnesses.
 
 Each plated mount H1–H4 has nine touching lands numbered 1. The conversion
 keeps one isolated node per mount and uses 1.02 mm satellite lands around

@@ -103,7 +103,7 @@ See [mounting hardware](#mounting-hardware) for the editable enclosure and board
 Open [bldc-inverter.kicad_pro](../bldc-inverter.kicad_pro) and select **Assembly** to inspect the supports, tray and cover in [bldc-inverter.FCStd](../bldc-inverter.FCStd).
 The PCB outline spans 84 × 66 mm. Board thickness is 1.6 mm.
 
-The insulating tray spans 98 × 80 × 25 mm and the clear service cover spans 98 × 80 × 3 mm (X × Y × Z).
+The insulating tray spans 98 × 80 × 25 mm and the motor drive cover spans 98 × 80 × 3 mm (X × Y × Z).
 
 Each row locates a mounting hole and lists the Assembly solids linked to that footprint.
 Coordinates are in millimetres from the upper left of the PCB bounding box, with X increasing right and Y increasing down.

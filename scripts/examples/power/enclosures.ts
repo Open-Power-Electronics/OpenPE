@@ -13,6 +13,7 @@ import {
   bevelStock,
   box,
   caseFinish,
+  edgeBay,
   line,
   place,
   ring,
@@ -67,7 +68,10 @@ export function powerEnclosure(
         : 16;
   const z = ceiling + 1.5;
   const mounts = Array.from({ length: converter ? 5 : 4 }, (_, i) => fromRef('H' + (i + 1)));
-  const bores = (height: number) => mounts.map(({ x, y }) => place(round(3.4, 6), x, y, height));
+  // The LLC roof ends before the two output-side mounts.
+  const underRoof = (i: number) => !converter || (i !== 1 && i !== 4);
+  const bores = (sites: typeof mounts, height: number) =>
+    sites.map(({ x, y }) => place(round(3.4, 6), x, y, height));
   const parts: MachiningPart[] = [];
   function add(
     name: string,
@@ -76,9 +80,10 @@ export function powerEnclosure(
     color: string,
     material: MachiningPart['material'] = 'plastic',
     footprintId?: string,
+    key = name,
   ) {
     parts.push({
-      id: stable('case:' + name),
+      id: stable('case:' + key),
       name,
       material,
       color,
@@ -90,16 +95,34 @@ export function powerEnclosure(
       ...(footprintId && { footprintId }),
     });
   }
-  const baseBores = bores(floor - 1.5);
-  const cuts = bores(z);
-  const slot = (x: number, y: number, w: number, d: number) =>
-    cuts.push(place(roundedStock(w, d, 6, 1), x, y, z));
-  const hole = (x: number, y: number, d: number) => cuts.push(place(round(d, 6), x, y, z));
+  const baseBores = bores(mounts, floor - 1.5);
+  const cuts = bores(
+    mounts.filter((_, i) => underRoof(i)),
+    z,
+  );
+  const bays = (...profiles: ReturnType<typeof edgeBay>[]) => {
+    cuts.push(...profiles.map((bay) => bay(z - 3, z + 3)));
+    return (bottom: number) => profiles.map((bay) => bay(bottom, ceiling + 1));
+  };
   const vent = (x: number, y: number, length: number, w: number, angle: number) =>
     cuts.push(...roundSlotCuts(vec(x, y, z), length, w, 6, angle));
   const finish = featuredFinish(stem);
-  const cover = (stock: MachiningShape) =>
-    add('Clear service cover', place(stock, cx, cy, z), cuts, finish.cover, 'pmma');
+  // Keep the native cover identity independent of its finish and display name.
+  const cover = (
+    stock: MachiningShape,
+    name: string,
+    material: MachiningPart['material'],
+    x = cx,
+  ) =>
+    add(
+      name,
+      place(stock, x, cy, z),
+      cuts,
+      finish.cover,
+      material,
+      undefined,
+      'Clear service cover',
+    );
   let postColor = caseFinish.silver;
   switch (stem) {
     case 'llc-converter': {
@@ -112,21 +135,10 @@ export function powerEnclosure(
       at('J6', 20.4, 1.95, 90);
       at('J7', 12.335, 1.95, 90);
       at('J8', 68.585, 16.11, 90);
-      // J1 numbers from right to left. The two rear DNP headers are
-      // alternate lands under J1 and do not receive a live opening.
-      slot(15, 3.72, 15, 8.6);
-      for (const name of ['RV1', 'RV2']) {
-        const { x, y } = fromRef(name);
-        hole(x, y, 3.8);
-      }
-      // J2 is isolated from the combined switch and sensor aperture.
-      slot(59.36, 11.045, 4.25, 7.3);
-      slot(67.65, 13.25, 11.35, 10.9);
-      // J5 pin 1 is downstream of F3. J4 taps 24V_TP ahead of F3.
-      slot(80.7, 38.57, 10.2, 17.8);
-      slot(76.8, 50.63, 4.75, 7.25);
-      // Short lower pan and cap surround a tall perforated sleeve. The
-      // inspection opening looks across the 39.7 mm transformer envelope.
+      // Keep the 43 mm roof over T1 only. J4 and the XT60 at J5 sit on
+      // the open right deck. The rear bays expose J1 and both trimmers,
+      // then J2/J3/J8. J6 and J7 are alternate, unpopulated lands.
+      const rear = bays(edgeBay(7, -12, 25, 22, 3), edgeBay(55.5, -12, 78, 21, 3));
       const shell = (height: number) => roundedStock(99.6, 68, height, 5);
       const hollow = (mid: number, height: number) =>
         place(roundedStock(91.6, 60, height, 2), cx, cy, mid);
@@ -137,22 +149,27 @@ export function powerEnclosure(
         finish.accent,
       );
       for (const [i, length] of [14, 21, 28, 28, 21, 14].entries())
-        vent(28 + 6 * i, 34, length, 2.8, 90);
-      cover(shell(3));
-      const openings = [hollow(21, 36), place(wallWindow('XZ', 52, 25, 12, 5), cx, 59, 21)];
-      for (const x of [6.8, 78.8]) openings.push(place(wallWindow('XZ', 6, 25, 8, 2.5), x, 59, 21));
-      for (const { x, y } of line(7.8, -5, 8, 10, 0))
+        vent(26 + 5.5 * i, 34, length, 2.8, 90);
+      cover(roundedStock(74, 68, 3, 5), 'Clear service cover', 'pmma', 30);
+      // The low continuous band ties the window uprights to the pan.
+      const openings = [
+        hollow(21, 36),
+        ...rear(6.5),
+        place(box(32, 72, 34), 83, cy, 23.5),
+        place(wallWindow('XZ', 48, 25, 12, 5), 37, 59, 21),
+        place(wallWindow('XZ', 6, 25, 8, 2.5), 6.8, 59, 21),
+      ];
+      for (const { x, y } of line(30, -5, 3, 10, 0))
         openings.push(place(wallWindow('XZ', 6, 25, 8, 2.5), x, y, 21));
-      for (const x of [-5, 90.6])
-        for (const { y } of line(x, 9, 5, 0, 9))
-          openings.push(place(wallWindow('YZ', 5.5, 25, 8, 2.5), x, y, 21));
+      for (const { x, y } of line(-5, 9, 5, 0, 9))
+        openings.push(place(wallWindow('YZ', 5.5, 25, 8, 2.5), x, y, 21));
       add('Windowed tower sleeve', place(shell(34), cx, cy, 21), openings, finish.body);
       // Shoulder the collar back from the window uprights. The outer
       // lip of the clear cover remains accessible for lifting.
       add(
         'Upper collar',
-        place(roundedStock(97.6, 66, 5, 4), cx, cy, 40.5),
-        [hollow(40.5, 7)],
+        place(roundedStock(72, 66, 5, 4), 30, cy, 40.5),
+        [place(roundedStock(74, 70, 7, 2), 34, 22, 40.5)],
         finish.accent,
       );
       break;
@@ -167,29 +184,36 @@ export function powerEnclosure(
       at('SW3', 75.75, 12);
       at('U4', 20, 6.75);
       // A recessed waist separates the two shells below the USB opening.
-      const shell = (height: number) => roundedStock(116, 96, height, 13);
+      const shell = (height: number) => bevelStock(116, 96, height, 9);
       const hollow = (mid: number, height: number) =>
-        place(roundedStock(108, 88, height, 9), cx, cy, mid);
+        place(bevelStock(108, 88, height, 5), cx, cy, mid);
       add(
         'Insulating tray',
         place(shell(5.5), cx, cy, -8.25),
         [hollow(-6, 4), ...baseBores],
         caseFinish.trim,
       );
-      // J2 faces inwards. Open the cover over the wire entry as well as both screws.
-      slot(92, 39.5, 18, 14);
-      slot(67, 6.16, 6.5, 13.4);
-      hole(47.5, 4.5, 5);
-      hole(3, 24.5, 5);
+      // The USB mouth is just 0.6 mm past the board. Drop the whole grip
+      // below the plug and RESET. Leave lead space inside J2's wire face.
+      const ports = bays(
+        edgeBay(-13, 18, 10, 47, 5),
+        edgeBay(81, 30, 113, 48, 4),
+        edgeBay(40, -13, 73, 15, 5),
+      );
       // The EC11 shaft is 7.5 mm right and 2.5 mm down from the pad datum.
       const shaft = { x: 83.25, y: 14.5 };
-      hole(shaft.x, shaft.y, 8);
-      for (const [i, length] of [12, 18, 24, 24, 18, 12].entries())
-        vent(26 + 8 * i, 52, length, 2.6, -55);
-      cover(shell(3));
+      cuts.push(place(round(8, 6), shaft.x, shaft.y, z));
+      // Recess the grille and dial seat by 0.8 mm. The centre web runs
+      // the full length of the grille between the two vent banks.
+      cuts.push(place(round(19, 2), shaft.x, shaft.y, ceiling + 3.2));
+      cuts.push(place(bevelStock(60, 42, 2, 3), 47, 49, ceiling + 3.2));
+      for (const x of [33, 61])
+        for (const { y } of line(x, 34, 7, 0, 5))
+          cuts.push(place(roundedStock(23, 2.6, 6, 1.2), x, y, z));
+      cover(shell(3), 'Instrument cover', 'plastic');
       add(
         'Recessed waist',
-        place(roundedStock(114, 94, 2.5, 12), cx, cy, -4.25),
+        place(bevelStock(114, 94, 2.5, 8), cx, cy, -4.25),
         [hollow(-4.25, 5)],
         finish.accent,
       );
@@ -198,7 +222,7 @@ export function powerEnclosure(
         place(shell(19), cx, cy, 6.5),
         [
           hollow(6.5, 21),
-          place(wallWindow('YZ', 15, 8, 10, 2.2), -6, 38, 2.5),
+          ...ports(-1.7),
           // The WROOM antenna projects 6 mm beyond Edge.Cuts at the rear.
           place(wallWindow('XZ', 23, 9, 10, 2.5), 20, -6, 3),
           // Finger reliefs stop 2.5 mm short of the inner wall.
@@ -233,31 +257,29 @@ export function powerEnclosure(
       at('J4', 3.6, 27, -90);
       at('J5', 3.6, 37.5, -90);
       at('SW1', 2.6, 47, -90);
-      // The two CAN receptacles share one side aperture. The slide switch
-      // has independent access below it. Both terminal blocks face inwards.
-      const tray = [
-        place(bevelStock(90, 72, 24, 4), cx, cy, 4),
-        ...baseBores,
-        place(box(8, 20, 8), -5, 32.25, 3),
-        place(box(8, 10, 5), -5, 47.8, 1.5),
-      ];
-      // Shallow horizontal reliefs leave a continuous wall on the motor side.
-      for (const z of [-5, 0, 5, 10]) tray.push(place(box(3, 46, 2), 90.75, cy, z));
+      // One open left edge for CAN and termination. Both power blocks
+      // face inward, so carry the cut beyond their inboard wire faces.
+      const ports = bays(
+        edgeBay(-10, 20, 10, 54, 3),
+        edgeBay(9, -10, 20, 11, 2),
+        edgeBay(27, 49, 45, 77, 3),
+        edgeBay(66, 22, 94, 44, 3),
+      );
+      const tray = [place(bevelStock(90, 72, 24, 4), cx, cy, 4), ...baseBores, ...ports(-2)];
+      for (const z of [-5, 0, 5, 10]) tray.push(place(box(3, 48, 2), 90.75, cy, z));
       add('Insulating tray', place(bevelStock(98, 80, 25, 9), cx, cy, 1.5), tray, finish.body);
-      slot(35.75, 58, 14, 16);
-      slot(14, 4.6, 8, 9);
-      slot(76.5, 33.25, 16, 19);
-      for (const [i, length] of [16, 22, 28].entries()) {
-        vent(27, 18 + i * 9, length, 3, 26);
-        vent(56, 18 + i * 9, length, 3, -26);
+      for (const [i, length] of [16, 22, 26].entries()) {
+        vent(25.5, 18 + i * 9, length, 3, 26);
+        vent(52.5, 18 + i * 9, length, 3, -26);
       }
-      cover(bevelStock(98, 80, 3, 9));
-      // Each rib bank is one machined rail. A 3 mm web remains at the case.
+      cover(bevelStock(98, 80, 3, 9), 'Motor drive cover', 'aluminium');
+      // Step the fins down at SWD and the supply. Retain the lower web.
       for (const sign of [-1, 1]) {
         const y = cy + sign * 45;
         const grooves = line(12, y + sign * 2.5, 11, 6, 0).map(({ x, y }) =>
           place(box(3.5, 9, 24), x, y, 1.5),
         );
+        grooves.push(place(box(21, 14, 16), sign < 0 ? 14 : 36, y, 6));
         add(
           sign < 0 ? 'Rear fin rail' : 'Front fin rail',
           place(bevelStock(72, 10, 20, 3), cx, y, 1.5),
@@ -293,19 +315,28 @@ export function powerEnclosure(
         base,
         finish.body,
       );
-      cuts.push(place(roundedStock(21, 35, 6, 3), 2.3, 31, z));
-      slot(56.6, 4.3, 30, 9);
-      cuts.push(place(roundedStock(21, 34, 6, 3), 98.7, 30.885, z));
+      // Leave four projecting mounting tabs and three open harness edges.
+      cuts.push(edgeBay(-10, 12, 14, 50, 5)(z - 3, z + 3));
+      cuts.push(edgeBay(85, 12, 109, 50, 5)(z - 3, z + 3));
+      const loom = bays(edgeBay(40, -9, 73, 10, 3));
       // Flat-top hexagons in a staggered 3-4-5-4-3 field above the cell bank.
       for (const [row, count] of [3, 4, 5, 4, 3].entries())
-        for (const { x, y } of line(30 - (count - 1) * 3.5, 18.5 + row * 6, count, 7, 0))
+        for (const { x, y } of line(35 - (count - 1) * 3.5, 18.5 + row * 6, count, 7, 0))
           cuts.push(place({ kind: 'hexagon', acrossFlatsMm: 4.8, heightMm: 6 }, x, y, z));
-      cover(bevelStock(109, 71, 3, 6));
+      cover(bevelStock(109, 71, 3, 6), 'Clear service cover', 'pmma');
       for (const y of [-3, 64]) {
         add(
           y < 0 ? 'Rear bridge' : 'Front bridge',
           place(roundedStock(95, 4, 16, 1.5), cx, y, 3),
-          [18, 30, 18].map((w, i) => place(wallWindow('XZ', w, 10, 8, 2.7), 17.5 + 32 * i, y, 3)),
+          y < 0
+            ? [
+                ...loom(-2),
+                place(wallWindow('XZ', 22, 10, 8, 2.7), 20, y, 3),
+                place(wallWindow('XZ', 12, 10, 8, 2.7), 85, y, 3),
+              ]
+            : [18, 30, 18].map((w, i) =>
+                place(wallWindow('XZ', w, 10, 8, 2.7), 17.5 + 32 * i, y, 3),
+              ),
           finish.accent,
         );
       }
@@ -317,7 +348,7 @@ export function powerEnclosure(
   }
   for (const [i, { x, y, footprintId }] of mounts.entries()) {
     const name = 'H' + (i + 1) + ' ';
-    const spacer = (label: string, base: number, end: number, color: string) => {
+    const spacer = (label: string, base: number, end: number, color: string, key = label) => {
       const h = end - base,
         mid = (base + end) / 2;
       add(
@@ -332,13 +363,16 @@ export function powerEnclosure(
         color,
         'plastic',
         footprintId,
+        name + key,
       );
     };
     spacer('board spacer', floor, -half, caseFinish.trim);
-    spacer('cover post', half, ceiling, postColor);
+    const boltTop = underRoof(i) ? ceiling + 3 : half + 2;
+    if (underRoof(i)) spacer('cover post', half, ceiling, postColor);
+    else spacer('retainer', half, boltTop, finish.accent, 'cover post');
     add(
       name + 'through bolt',
-      place(round(2.95, ceiling - floor + 6), x, y, (ceiling + floor) / 2),
+      place(round(2.95, boltTop - floor + 3), x, y, (boltTop + floor - 3) / 2),
       [],
       caseFinish.silver,
       'aluminium',
@@ -346,8 +380,8 @@ export function powerEnclosure(
     );
     add(
       name + 'socket head',
-      place(round(5.8, 1.8), x, y, ceiling + 3.9),
-      [place({ kind: 'hexagon', acrossFlatsMm: 2.5, heightMm: 2 }, x, y, ceiling + 4.8)],
+      place(round(5.8, 1.8), x, y, boltTop + 0.9),
+      [place({ kind: 'hexagon', acrossFlatsMm: 2.5, heightMm: 2 }, x, y, boltTop + 1.8)],
       caseFinish.silver,
       'aluminium',
       footprintId,

@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 import { fileMenuAction } from '../test-support/file-menu.mjs';
 import { nativeFileState, nativeFilterFiles } from '../test-support/native-files.mjs';
 import {
+  applySourceEdits,
+  canApplySourceEdits,
   fillSource,
   projectHistory,
   readSource,
@@ -91,7 +93,7 @@ try {
     await selectFile(name);
     await fillSource(page, next[name]);
   }
-  await button('Apply').click();
+  await applySourceEdits(page);
   const applied = await sourceFiles();
   await button('Git').click();
   await history
@@ -132,7 +134,7 @@ try {
   assert.equal(await button('Source').getAttribute('aria-pressed'), 'true');
   assert.equal(await readSource(page), '(kicad_sch (unfinished');
   await fillSource(page, applied[names[1]]);
-  if (await button('Apply').isEnabled()) await button('Apply').click();
+  if (await canApplySourceEdits(page)) await applySourceEdits(page);
   await fileMenuAction(page, 'Save');
   await page.locator('.project-navigation .dirty-dot').waitFor({ state: 'hidden' });
   await fileMenuAction(page, 'Close project');

@@ -3,11 +3,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
 import { buildRendererFixture } from '../../test-support/renderer.mjs';
-import {
-  readNativeFiles,
-  readSource,
-  selectSourceFile,
-} from '../../source-editor-test-helpers.mjs';
+import { readNativeFiles, selectSourceFile } from '../../source-editor-test-helpers.mjs';
 import { createCheckOutput } from '../../test-support/output.mjs';
 
 const uiOutput = await createCheckOutput(import.meta.url);
@@ -163,6 +159,8 @@ ids.net = board.nets[0].id;
 const mountRenderer = await buildRendererFixture({
   entry: `import React,{useEffect,useState,useSyncExternalStore}from'react';import{createRoot}from'react-dom/client';
 import LayoutEditor from './components/layout/LayoutEditor';import SourceEditor from './components/project/SourceEditor';import{ProjectCore}from'./core/project-core';import{captureLayoutPNG}from'./lib/drawing-export';
+import { EditorView } from '@codemirror/view';
+window.readVisibleSource=()=>EditorView.findFromDOM(document.querySelector('.source-editor-code .cm-editor')).state.doc.toString();
 function Fixture(){const[core]=useState(()=>new ProjectCore(window.fixture));
 const snapshot=useSyncExternalStore(core.subscribe,core.getSnapshot,core.getSnapshot);
 const[sourceView,setSourceView]=useState(false),[selectedFile,setSelectedFile]=useState('');
@@ -177,7 +175,7 @@ onCommit={next=>{if(window.rejectCommit)return false;try{if(core.replaceBoard(ne
 undoAction={<button aria-label="Undo" disabled={!snapshot.canUndo} onClick={()=>core.undo()}>Undo</button>}
 annotations={[]} annotationSessionId="properties" onAnnotationsChange={()=>{}}/></div>
 <div className="fixture-editor" hidden={!sourceView}><SourceEditor value={selected.source} pending={false} error="" active={sourceView} visible={sourceView}
-files={files} activeFile={selected.name} onSelectFile={setSelectedFile} onChange={value=>core.updateNativeSource(selected.name,value)} onApply={()=>core.applySource()} onCopy={()=>navigator.clipboard.writeText(selected.source)}/></div></>}
+files={files} activeFile={selected.name} onSelectFile={setSelectedFile} onChange={value=>core.updateNativeSource(selected.name,value)}/></div></>}
 createRoot(document.getElementById('root')).render(<Fixture/>);`,
   frameCss:
     'html,body,#root{height:100%;margin:0}.fixture-navigation{height:32px;display:flex;gap:8px}.fixture-editor{height:calc(100% - 32px)}.fixture-editor[hidden]{display:none}.layout-editor,.source-editor{height:100%}',
@@ -349,6 +347,7 @@ async function run(name, check) {
       await page.getByRole('option', { name: option, exact: true }).click();
       await frames();
     };
+    const readSource = (page) => page.evaluate(() => window.readVisibleSource());
     const native = async () => {
       await page.getByRole('button', { name: 'Source', exact: true }).click();
       const navigation = page.getByRole('navigation', { name: 'Project files', exact: true });
@@ -359,7 +358,7 @@ async function run(name, check) {
       assert.ok(name, 'The editable native PCB is present in Source.');
       await selectSourceFile(page, name);
       const source = await readSource(page);
-      assert.ok(source.startsWith('(kicad_pcb'), 'Copy reads native board text.');
+      assert.ok(source.startsWith('(kicad_pcb'), 'Source displays native board text.');
       const result = parseKiCadPCB(source, project.schematic, 'layout-properties').board;
       await page.getByRole('button', { name: 'Layout', exact: true }).click();
       await frames();
@@ -513,7 +512,7 @@ try {
     'unlinked footprint identity shares Schematic spacing without native edits',
     async ({ page, panel, click, state, frames }) => {
       await page.getByRole('button', { name: 'Source', exact: true }).click();
-      const nativeBefore = await readNativeFiles(page);
+      const nativeBefore = await readNativeFiles(page, readSource);
       await page.getByRole('button', { name: 'Layout', exact: true }).click();
       const before = await state();
       await click(20, 15);
@@ -586,7 +585,7 @@ try {
       );
       await page.getByRole('button', { name: 'Source', exact: true }).click();
       assert.deepEqual(
-        await readNativeFiles(page),
+        await readNativeFiles(page, readSource),
         nativeBefore,
         'Inspecting an unlinked footprint retains every native byte.',
       );

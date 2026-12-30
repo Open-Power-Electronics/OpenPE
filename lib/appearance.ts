@@ -28,8 +28,8 @@ export const textSizePresets = {
 } as const;
 
 export const sourceWhitespaceOptions = [
-  { value: 'guides', label: 'Colored lines' },
-  { value: 'rainbow', label: 'Colored blocks' },
+  { value: 'guides', label: 'Lines' },
+  { value: 'rainbow', label: 'Blocks' },
 ] as const;
 
 export const fontOptions = [
@@ -103,6 +103,8 @@ export type Appearance = {
   smartPunctuation: boolean;
   fullWidth: boolean;
   homeColumns?: number;
+  showSubsheetPreviews?: boolean;
+  showLayoutScaleBar?: boolean;
 };
 
 export const appearanceKey = 'openpe.appearance.v1';
@@ -161,7 +163,9 @@ export function validateAppearance(value: unknown): Appearance {
   if (
     Object.keys(defaultAppearance).some((key) => !Object.hasOwn(settings, key)) ||
     Object.keys(settings).some(
-      (key) => key !== 'homeColumns' && !Object.hasOwn(defaultAppearance, key),
+      (key) =>
+        !['homeColumns', 'showSubsheetPreviews', 'showLayoutScaleBar'].includes(key) &&
+        !Object.hasOwn(defaultAppearance, key),
     ) ||
     (Object.hasOwn(settings, 'homeColumns') &&
       !homeColumnOptions.some((columns) => columns === settings.homeColumns)) ||
@@ -195,7 +199,14 @@ export function validateAppearance(value: unknown): Appearance {
     )
       throw new Error('Font size is outside the supported range');
   }
-  for (const key of ['separateModes', 'translucentSidebar', 'smartPunctuation', 'fullWidth'])
+  for (const key of [
+    'separateModes',
+    'translucentSidebar',
+    'smartPunctuation',
+    'fullWidth',
+    'showSubsheetPreviews',
+    'showLayoutScaleBar',
+  ])
     if (Object.hasOwn(settings, key) && typeof settings[key] !== 'boolean')
       throw new Error('Invalid appearance toggle');
   for (const key of ['sidebarOpacity', 'contrast'])

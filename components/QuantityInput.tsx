@@ -8,7 +8,7 @@ import {
   quantityUnits,
   readQuantity,
 } from './quantity-units';
-import { isCommandModifier } from '@/lib/command-modifier';
+import { projectSaveShortcut } from '@/lib/command-modifier';
 
 type Props = Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'onBlur'> & {
   value: string | number;
@@ -133,7 +133,7 @@ export default function QuantityInput({
           if (
             event.key === 'Enter' ||
             event.key === 'Escape' ||
-            ((isCommandModifier(event)) && event.key.toLowerCase() === 's')
+            projectSaveShortcut(event)
           )
             event.preventDefault();
           event.stopPropagation();

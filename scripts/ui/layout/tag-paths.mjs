@@ -106,7 +106,7 @@ function Fixture(){
  return <ComponentTagProvider tags={inspectClamp?clampTags(inspectClamp):tags} parts={schematic.parts}>
  <SchematicVisualization pages={pages} boardNets={variants[index].nets} visibility={visibility}>
  <div id="sch">
- <svg id="circuit" viewBox="129 108 158 98">
+ <svg id="circuit" viewBox="100 59 158 98">
    <SchematicDrawing drawing={schematic} libraries={schematic.libraries}
      junctions={schematic.junctions} selection={[]} layers={{...defaultSchematicLayers,hiddenConnections:visibility.hiddenConnections}} hitPadding={0.5}
      offset={()=>({x:0,y:0})} onPointerDown={()=>{}} onPinPointerDown={()=>{}}/>
@@ -220,6 +220,7 @@ try {
   await layoutNet.click();
   assert.equal(await layoutNet.getAttribute('aria-pressed'), 'true');
   assert.equal(await drawing.count(), 0);
+  assert.ok(await canvas.locator('[data-highlight-body] path[fill-rule="evenodd"]').count());
   assert.equal(await page.locator('#circuit [data-component-tag]').count(), 0);
   await tab.click();
   assert.equal(await tagList.locator('[aria-pressed=true]').count(), 0);
@@ -231,7 +232,7 @@ try {
   await tab.click();
   assert.equal(await page.getByText('Highlight tags', { exact: true }).count(), 0);
   assert.equal(await page.getByText(/To create a tag/).count(), 0);
-  assert.equal(await canvas.locator('[data-layout-drawing]').getAttribute('opacity'), '0.2');
+  assert.equal(await canvas.locator('[data-layout-drawing]').getAttribute('opacity'), '0.4');
   const camera = async (target) =>
     canvas.evaluate((svg, [x, y]) => {
       const matrix = svg.getScreenCTM(),
@@ -331,8 +332,8 @@ try {
   assert.equal(await drawing.locator('[data-tag-airwire]').count(), 0);
   const pours = drawing.locator('[data-tag-pour]');
   assert.equal(await pours.count(), 1);
-  assert.equal(await pours.evaluate((el) => getComputedStyle(el).opacity), '0.5');
-  assert.equal(await pours.locator('pattern rect').getAttribute('fill-opacity'), '0.36');
+  assert.equal(await pours.evaluate((el) => getComputedStyle(el).opacity), '0.8');
+  assert.equal(await pours.locator('pattern rect').getAttribute('fill-opacity'), '0.48');
   const copperPaths = drawing.locator('[data-tag-route-layer] [data-tag-overlay] [data-tag-track]');
   const extraPaths = drawing.locator('[data-tag-overlay] path:not([data-tag-track]):not([data-tag-pad])');
   assert.equal(await extraPaths.count(), 0);
@@ -449,7 +450,7 @@ try {
     assert.equal(await wires.first().evaluate((l) => l.closest('[data-selection-id]').getAttribute('opacity')), '1');
     assert.equal(await circuit.locator('[data-tag-color]').count(), 0);
     assert.equal(await circuit.getByTestId('part-Q1').getAttribute('opacity'), '1');
-    assert.equal(await circuit.getByTestId('part-T1').getAttribute('opacity'), '0.2');
+    assert.equal(await circuit.getByTestId('part-T1').getAttribute('opacity'), '0.4');
     assert.equal(await circuit.getByTestId('label-GATE').first().getAttribute('opacity'), '1');
   };
   await assertNetInk();
@@ -519,6 +520,18 @@ try {
     assert.equal(await pours.count(), index === 2 ? 0 : 1);
     if (index === 0) {
       await staticDrawing();
+      const bodies = drawing.locator('[data-highlight-body]');
+      assert.equal(await bodies.count(), 5);
+      assert.equal(await bodies.locator('path[fill-rule="evenodd"]').count(), 5);
+      assert.equal(await bodies.locator('rect').count(), 0);
+      const transformer = board.footprints.find((f) =>
+        project.schematic.parts.some((s) => s.ref === 'T1' && s.id === f.symbolId),
+      );
+      const body = drawing.locator(`[data-highlight-body="${transformer.id}"] path`);
+      assert.deepEqual(await body.evaluate((p) => {
+        const { width, height } = p.getBBox();
+        return [width, height, getComputedStyle(p).stroke];
+      }), [26, 27, 'none']);
       const holes = await drawing
         .locator('[data-tag-pad-hole] circle[fill="var(--pcb-hole)"]')
         .evaluateAll((nodes) =>
@@ -549,6 +562,12 @@ try {
       await circuit.waitFor();
       assert.equal(await circuit.locator('[data-component-tag]').count(), 5);
       await page.screenshot({ path: dir + '/linked.png', animations: 'disabled' });
+      await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+      await settle();
+      assert.equal(await circuit.getByTestId('part-C5').getAttribute('opacity'), '1');
+      assert.equal(await circuit.getByTestId('part-C4').getAttribute('opacity'), '0.4');
+      await page.screenshot({ path: dir + '/linked-light.png', animations: 'disabled' });
+      await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
       await page.setViewportSize({ width: 1600, height: 940 });
       await settle();
     }
@@ -735,7 +754,7 @@ try {
           ]),
         );
       assert.ok(overlays.length);
-      assert.deepEqual(overlays, Array(overlays.length).fill([tagColor, '0.6']));
+      assert.deepEqual(overlays, Array(overlays.length).fill([tagColor, '0.92']));
     }
     assert.equal(await drawing.locator('pattern').count(), await pours.count());
     assert.equal(await drawing.locator('[data-tag-overlay] pattern').count(), 0);

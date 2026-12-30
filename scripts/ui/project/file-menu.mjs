@@ -330,7 +330,7 @@ try {
           'View',
           [
             ['Home', 'Plugins'],
-            ['Schematic', 'Layout', 'Assembly', 'Source'],
+            ['Schematic', 'Layout', 'Assembly', 'Source', 'Sheet hierarchy'],
             ['Hide left panel', 'Hide right panel'],
           ],
         ],
@@ -348,7 +348,7 @@ try {
     }
     const fileOptions = page.getByRole('listbox', { name: 'File', exact: true });
     const fileGroups = [
-      ['New project', 'Open project'],
+      ['New project', 'Open project', ...(titleBarOverlay ? ['Import Altium Designer…'] : [])],
       ['Save', 'Save as', 'Export', 'Revert project to last save'],
     ];
     const viewport = page.viewportSize();
@@ -356,6 +356,10 @@ try {
       await page.setViewportSize({ width, height: viewport.height });
       await fileMenu.click();
       await assertMenuGroups(fileOptions, [...fileGroups, ['Close project']]);
+      assert.equal(
+        await fileOptions.getByRole('option', { name: 'Save as', exact: true }).getAttribute('aria-keyshortcuts'),
+        'F12',
+      );
       await assertFullMenuLabels(fileOptions);
       const bounds = await fileOptions.boundingBox();
       assert.ok(bounds.width >= 140 && bounds.x >= 7 && bounds.x + bounds.width <= width - 7);
@@ -412,7 +416,16 @@ try {
     assert.equal(await page.evaluate(() => window.fileCalls.exports.length), 0);
     await page.evaluate(() => window.fileCalls.finishSave());
     await operationError.waitFor({ state: 'hidden' });
-    await fileMenuAction(page, 'Save as');
+    if (titleBarOverlay) await fileMenuAction(page, 'Save as');
+    else {
+      const canvas = page.getByTestId('schematic-canvas');
+      await canvas.dispatchEvent('keydown', { key: 'F12', keyCode: 229 });
+      await canvas.dispatchEvent('keydown', { key: 'F12', repeat: true });
+      await canvas.press('ControlOrMeta+Shift+s');
+      await canvas.press('ControlOrMeta+Shift+s');
+      assert.equal(await page.evaluate(() => window.fileCalls.saves.length), 1);
+      await canvas.press('F12');
+    }
     await page.waitForFunction(() => window.fileCalls.saves.length === 2);
     const saves = await page.evaluate(() => window.fileCalls.saves);
     assert.deepEqual(
@@ -435,7 +448,7 @@ try {
     await fileMenu.click();
     await assertMenuGroups(fileOptions, [
       ...fileGroups,
-      ['Discard changes', 'Refresh project files'],
+      ['Copy file contents', 'Apply Source edits', 'Discard changes', 'Refresh project files'],
       ['Close project'],
     ]);
     await fileMenu.press('Escape');

@@ -4,6 +4,7 @@ import { OperationNotice } from '../OperationNotice';
 import CanvasModeSwitch, { type CanvasModes } from '../CanvasModeSwitch';
 import PropertyDeleteButton from '../PropertyDeleteButton';
 import usePanelFindCanvas, { panelFindCanvasView } from '../usePanelFindCanvas';
+import { highlightedDrawingView } from '../drawing/highlight-view';
 import { layoutWheelScale, resizeDrawingView } from '@/lib/drawing-viewport';
 import { pointBounds } from '@/lib/point-bounds';
 import { loadLibraryFootprint } from '@/lib/library/package';
@@ -243,6 +244,7 @@ import {
   DrawingPasses,
   DrawingPlane,
   DrawingSurface,
+  drawingResizeAnchor,
   useDrawingSurface,
 } from '../drawing/DrawingPlane';
 import { vectorFillLayers, viaPasses } from '../drawing/layout';
@@ -265,6 +267,7 @@ import {
 import { useNetHighlight, useTagColors, useTagHighlight } from '../tags/TagVisualization';
 import { inactiveNetOpacity } from './PCBSelectionPaint';
 import { LayoutTagDrawing } from './LayoutTagPaths';
+import { LayoutHighlightBody } from './LayoutHighlightBody';
 import { useLayoutTagAnalysis, useLayoutTagPaths } from './LayoutTagAnalysis';
 import LayoutAppearancePanel, { type LayoutAppearanceTab } from './LayoutAppearancePanel';
 import useEditorSidebarSections from '../useEditorSidebarSections';
@@ -407,7 +410,7 @@ type Props = {
   getComponentActions?: (id: string) => CanvasMenuAction[];
   analysisLocateRef?: RefObject<((footprintId: string) => boolean) | null>;
   analysisObjectLocateRef?: RefObject<((objectId: string) => boolean) | null>;
-  ruleFocus?: (RuleCheckFocus & { netId?: string; report?: (text?: string) => void }) | null;
+  ruleFocus?: (RuleCheckFocus & { component?: true; netId?: string; report?: (text?: string) => void }) | null;
   changeBlockRef?: RefObject<(() => string | undefined) | null>;
   showRuleMarker?: boolean;
   capabilityHost?: CapabilityHost;
@@ -468,6 +471,7 @@ type Props = {
   gridSpacing?: number;
   placementSuggestionRevision?: number;
   leftButtonDrag?: LeftButtonDrag;
+  showScaleBar?: boolean;
   gridControl?: ReactNode;
   ruleStatus?: ReactNode;
   rulePanel?: ReactNode;
@@ -561,6 +565,7 @@ function LayoutEditor({
   gridSpacing = defaultLayoutGridSpacing,
   placementSuggestionRevision,
   leftButtonDrag = defaultLeftButtonDrag,
+  showScaleBar = true,
   gridControl,
   ruleStatus,
   rulePanel,
@@ -586,7 +591,7 @@ function LayoutEditor({
   const analysisPicking = Boolean(analysisPickMode);
   const copperLayers: readonly CopperLayer[] = pcb.layers;
   const svg = useRef<SVGSVGElement>(null);
-  const drawingSurface = useDrawingSurface(svg, active && visible);
+  const drawingSurface = useDrawingSurface(svg, visible);
   const focusCanvas = useCallback(() => svg.current?.focus({ preventScroll: true }), []);
   const snap = useCallback(
     (value: number) => Number((Math.round(value / gridSpacing) * gridSpacing).toFixed(4)),
@@ -686,7 +691,7 @@ function LayoutEditor({
   // their React props stable across edits so a pickup after zoom cannot replace
   // the retained cover and synchronously measure the entire board to restore it.
   const [initialCamera] = useState(camera.getSnapshot);
-  const frame = active && visible ? initialCamera : camera.getSnapshot();
+  const frame = visible ? initialCamera : camera.getSnapshot();
   const renderedGrid = layoutGridMetrics(gridSpacing, frame.width / size.width);
   const [darkBoard, setDarkBoard] = useState(false);
   const [layers, setLayers] = useState(defaultPCBDisplay);
@@ -2251,7 +2256,7 @@ function LayoutEditor({
   // their hit targets; viewport and non-track tree changes replace the binding.
   useLayoutEffect(() => {
     const target = svg.current;
-    if (!active || !visible || !target || !measured) return;
+    if (!visible || !target || !measured) return;
     const applyCamera = createLayoutCameraApplicator(target, {
       fixedTargets: true,
       compositor: true,
@@ -2303,7 +2308,6 @@ function LayoutEditor({
   }, [
     camera,
     cameraTrackTargets,
-    active,
     visible,
     measured,
     size.width,
@@ -2462,16 +2466,12 @@ function LayoutEditor({
   useLayoutEffect(() => {
     if (!host.current) return;
     let previous: DOMRect | undefined;
-    let windowWidth = window.innerWidth;
-    let windowHeight = window.innerHeight;
+    const resizeAnchor = drawingResizeAnchor(host.current);
     const update = () => {
       const next = host.current?.getBoundingClientRect();
       if (!next || next.width < 1 || next.height < 1) return;
       const before = previous;
-      const windowResized =
-        windowWidth !== window.innerWidth || windowHeight !== window.innerHeight;
-      windowWidth = window.innerWidth;
-      windowHeight = window.innerHeight;
+      const anchor = resizeAnchor();
       setSize({ width: next.width, height: next.height });
       if (!before) {
         setMeasured(true);
@@ -2479,10 +2479,7 @@ function LayoutEditor({
           setView(
             fittedView(latestBoard.current, next.width, next.height, 'all', defaultPCBDisplay()),
           );
-      } else
-        setView((current) =>
-          resizeDrawingView(current, before, next, windowResized ? 'center' : 'screen'),
-        );
+      } else setView((current) => resizeDrawingView(current, before, next, anchor));
       previous = next;
     };
     // Measure the shell first. Only mount the board tree with its actual
@@ -2878,9 +2875,34 @@ function LayoutEditor({
       setOutlinePoints([]);
     }
   }
-  function fit(mode: 'board' | 'all') {
+  function highlightedView(canvas: SVGSVGElement) {
+    if (tagDrawing) {
+      const members = new Set(
+        pcb.footprints.filter((f) => located?.has(f.id) || (f.symbolId && tagColors.has(f.symbolId))).map((f) => f.id),
+      );
+      return highlightedDrawingView(
+        canvas,
+        '[data-tag-drawing], .layout-footprint',
+        (node) => node.dataset.tagDrawing !== undefined || members.has(node.dataset.selectionId!),
+        16,
+      );
+    }
+    if (!highlightNets.size) return null;
+    return highlightedDrawingView(
+      canvas,
+      '[data-net-id], [data-airwire]',
+      (node) => {
+        const net = node.dataset.netId ?? (!route ? node.dataset.airwire : undefined);
+        return !!net && highlightNets.has(net);
+      },
+      16,
+    );
+  }
+  function fit(mode: 'board' | 'all' | 'highlight') {
     try {
-      setView(fittedView(pcb, size.width, size.height, mode, layers));
+      const target = mode === 'highlight' && svg.current ? highlightedView(svg.current) : null;
+      const fallback = mode === 'all' ? 'all' : 'board';
+      setView(target ?? fittedView(pcb, size.width, size.height, fallback, layers));
       flushLayoutCamera(svg.current);
     } catch (e) {
       setError((e as Error).message);
@@ -4881,6 +4903,7 @@ function LayoutEditor({
       return;
     flushLayoutCamera(svg.current);
     const key = e.key.toLowerCase();
+    const fitMode = key === ' ' && !e.shiftKey ? 'highlight' : 'board';
     if (pendingCommit.current) {
       if (key === 'escape') {
         cancelGesture();
@@ -4918,7 +4941,7 @@ function LayoutEditor({
           else if (tagAnalysis && analysisPickCurrent()) tagAnalysis.select('');
           else if (analysisPickMode === 'net') chooseAnalysisNet();
         } else if (layerKey) changePriorityLayer(layerFromKey(layer));
-        else fit(command ? 'all' : 'board');
+        else fit(command ? 'all' : fitMode);
       } else if (command && key === 'a') {
         e.preventDefault();
         e.stopPropagation();
@@ -4973,7 +4996,7 @@ function LayoutEditor({
         e.stopPropagation();
         if (key === 'escape') onAnalysisProbe?.(null);
         else if (key === 'home') fit(isCommandModifier(e) ? 'all' : 'board');
-        else if (!e.ctrlKey && !e.metaKey) fit('board');
+        else if (!e.ctrlKey && !e.metaKey) fit(fitMode);
       }
       return;
     }
@@ -5153,7 +5176,7 @@ function LayoutEditor({
     } else if (key === 'delete' || key === 'backspace') remove();
     if (key === '/' && (route || trackDrag?.mode === 'connected'))
       setRoutePosture((current) => !current);
-    if (key === ' ' || key === 'home') fit('board');
+    if (key === ' ' || key === 'home') fit(fitMode);
     if (key === 'enter' && route) finishRoute();
     if (key === 'enter' && drawing) finishShape();
     if (key === 'enter' && drag?.mode === 'move') finishMove();
@@ -5297,13 +5320,19 @@ function LayoutEditor({
   const bodyFootprints = displayBoard.footprints;
   const visualizationColors = useTagColors();
   const highlight = useTagHighlight();
-  const tagPaths = useLayoutTagPaths(active && visible ? pcb : undefined, highlight);
+  const tagPaths = useLayoutTagPaths(visible ? pcb : undefined, highlight);
   const tagColors = tagAnalysis?.colors ?? visualizationColors;
   const displayedPaths = tagAnalysis ? tagAnalysis.paths : tagPaths;
   const showTagDrawing = !!tagAnalysis || (!analysisPanelMode && !analysisPicking);
+  const located = useMemo(() => {
+    if (!ruleFocus?.component || tool !== 'select' || drag || tagAnalysis || highlightNets.size)
+      return undefined;
+    const ids = ruleFocus.objectIds.filter((id) => selectedIds.has(id) && footprintBounds.get(id));
+    return ids.length ? new Set(ids) : undefined;
+  }, [ruleFocus, tool, drag, tagAnalysis, highlightNets, selectedIds, footprintBounds]);
   const tagDrawing = useMemo(
     () =>
-      tagColors.size && placed === pcb && showTagDrawing && layers.footprints ? (
+      (located || tagColors.size) && placed === pcb && showTagDrawing && layers.footprints ? (
         <LayoutTagDrawing
           board={pcb}
           paths={displayedPaths}
@@ -5312,6 +5341,7 @@ function LayoutEditor({
           hiddenNets={hiddenNets}
           parts={partsById}
           colors={tagColors}
+          located={located}
           bounds={footprintBounds}
         />
       ) : null,
@@ -5323,11 +5353,24 @@ function LayoutEditor({
       hiddenNets,
       partsById,
       tagColors,
+      located,
       footprintBounds,
       tagAnalysis?.focus,
       showTagDrawing,
     ],
   );
+  const netBodies = useMemo(() => {
+    if (!layers.footprints || !highlightNets.size || tagDrawing || analysisPicking) return null;
+    return bodyFootprints.map((f) => {
+      const connected = f.pads.some(
+        (p) =>
+          p.netId &&
+          highlightNets.has(p.netId) &&
+          padCopperLayers(pcb, f, p).some((layer) => layers[layer]),
+      );
+      return connected ? <LayoutHighlightBody key={f.id} footprint={f} layers={layers} /> : null;
+    });
+  }, [bodyFootprints, pcb, layers, highlightNets, tagDrawing, analysisPicking]);
   const stationaryBodies = useMemo(
     () => bodyFootprints.map(footprintBody),
     [bodyFootprints, footprintBounds, bodyTargetsInteractive, frame.width, size.width],
@@ -6636,7 +6679,7 @@ function LayoutEditor({
                 else revealInspector();
               }}
               onWheel={(e) => {
-                if (!active || hasOpenOverlay() || e.deltaY === 0) return;
+                if (!visible || hasOpenOverlay() || e.deltaY === 0) return;
                 setSelectionChoice(null);
                 setAnalysisChoice(null);
                 const factor = e.deltaY > 0 ? layoutWheelScale : 1 / layoutWheelScale;
@@ -6721,6 +6764,7 @@ function LayoutEditor({
                 >
                   {/* Body targets stay behind every footprint's visible artwork and pads. */}
                   {footprintBodyDrawing}
+                  {netBodies && <g data-export-exclude>{netBodies}</g>}
                   <DrawingSurface.Provider value={drawingSurface}>
                     <DrawingPasses.Provider value={drawingPasses}>
                       <g>
@@ -6756,6 +6800,17 @@ function LayoutEditor({
                     </LayoutMotionViewport>
                   )}
                 </g>
+              )}
+              {measured && tagDrawing && boardSurface && (
+                <path
+                  data-export-exclude
+                  data-highlight-dimming=""
+                  d={boardSurface}
+                  fill="var(--pcb-hole)"
+                  opacity={0.12}
+                  fillRule="evenodd"
+                  pointerEvents="none"
+                />
               )}
               {measured && tagDrawing}
               {showPowerIntegrity &&
@@ -7321,13 +7376,15 @@ function LayoutEditor({
               </aside>
             )}
             {notice && <OperationNotice {...notice} composing={analysisComposing} />}
-            <LayoutCameraScaleRender camera={camera}>
-              {(view) => (
-                <div className="layout-scale-frame">
-                  <CanvasPlanarScale unitsPerPixel={view.width / size.width} label="Layout scale" />
-                </div>
-              )}
-            </LayoutCameraScaleRender>
+            {showScaleBar && (
+              <LayoutCameraScaleRender camera={camera}>
+                {(view) => (
+                  <div className="layout-scale-frame">
+                    <CanvasPlanarScale unitsPerPixel={view.width / size.width} label="Layout scale" />
+                  </div>
+                )}
+              </LayoutCameraScaleRender>
+            )}
             {selectionChoice && selectionChoice.basis === pcb && contextIdle && visible && (
               <CanvasContextMenu
                 target={svg}

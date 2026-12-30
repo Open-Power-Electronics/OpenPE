@@ -24,7 +24,9 @@ placement and wire tools use native camera updates throughout.
 
 Fit frames visible schematic content, including rotated text and sheet
 frames. A placement preview at the pointer, a highlight copy or a clipped
-child thumbnail cannot enlarge the parent view. Space during label
+child thumbnail cannot enlarge the parent view. Space first
+[frames highlighted nets or tags](../design/panels.md#fitting-highlights) on
+the current sheet when present. Space during label
 placement recenters the drawing and keeps the placement tool active.
 
 After a drag or arrow-key move, keep the exact submitted pose visible while
@@ -85,6 +87,9 @@ with wire bounds for drawings that contain only connections. Interface
 markers and names stay on the main drawing. The thumbnail stays centred
 in the frame, uses the accepted files for that view and clips to the block.
 On the editing canvas, the thumbnail uses neutral grays at 30% opacity.
+**Settings → Workspace → Schematic → Show subsheet previews** defaults on.
+Turning it off hides only the inset on the editing canvas. Frames, titles,
+pins, navigation, Home thumbnails and version comparison remain available.
 It appears when the inset has at least 24 × 16 CSS
 pixels of space. The sheet frame, title and pins remain visible at smaller
 scales. On the editing canvas, the thumbnail stays outside selection,
@@ -121,8 +126,8 @@ size as one undo edit. Escape or lost pointer capture cancels it.
 
 The block menu shares **Move**, **Drag with connections**,
 **Rotate selection**, both mirror actions and **Delete selection** with component
-menus. **Highlight in Layout** and **Highlight in Assembly** select the linked
-footprints from the whole subsheet branch when links exist.
+menus. **Highlight → Layout** and **Highlight → Assembly** select the linked
+footprints from the whole subsheet branch when links exist. **Highlight → Source** opens the sheet block in its parent drawing file.
 [Core](../CORE.md#registered-capabilities) owns the edit and connection rules.
 
 ### Pins and child ports
@@ -224,7 +229,7 @@ In Schematic, **Nets** searches the project's schematic connections by name.
 Select one row to highlight the entire net on each sheet as you visit it.
 Keep the original wire widths and colors of wires, junctions, labels and
 connected symbols. As in Layout, fade unrelated connections and components
-to 20% opacity. Ordinary selection keeps its own emphasis.
+to 40% opacity. Ordinary selection keeps its own emphasis.
 Select the same row again or use Clear net highlight to remove the highlight.
 Changing the sheet set clears the net choice. Nets works without a PCB.
 The eye beside a schematic net controls its wires, junctions and labels.

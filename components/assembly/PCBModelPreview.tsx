@@ -269,6 +269,7 @@ function PCBModelPreview({
   viewState,
   schematic: latestSchematic,
   active = true,
+  rendering = active,
   visible = true,
   onSceneSettled,
   canvasModes,
@@ -329,6 +330,8 @@ function PCBModelPreview({
   schematic?: Circuit;
   viewState?: RefObject<PCB3DViewState | null>;
   active?: boolean;
+  /** A visible peer can keep its scene current without owning input or export. */
+  rendering?: boolean;
   /** Render navigation and scene feedback without design-edit affordances. */
   readOnly?: boolean;
   grid?: boolean;
@@ -416,6 +419,8 @@ function PCBModelPreview({
   }
   const activeRef = useRef(active);
   activeRef.current = active;
+  const renderingRef = useRef(rendering);
+  renderingRef.current = rendering;
   const updateActivity = useRef(() => {});
   const resumeLoading = useRef(() => {});
   const host = useRef<HTMLDivElement>(null),
@@ -445,7 +450,20 @@ function PCBModelPreview({
   const [renderEnabled, setRenderEnabled] = useState(false);
   const inspectTags = visible && !readOnly && !renderEnabled;
   const routes = useAssemblyRoutes(board, inspectTags, readOnly);
-  const footprintFocus = inspectTags ? routes.footprintFocus : undefined;
+  const footprintFocus = useMemo(() => {
+    if (!inspectTags) return undefined;
+    if (!componentFocus || !('footprintId' in componentFocus) || !componentFocus.component ||
+        componentFocus.board !== board)
+      return routes.footprintFocus;
+    const ids = new Set(componentFocus.footprintIds ?? [componentFocus.footprintId]);
+    const matches = selection.filter((id) => ids.has(id));
+    if (!matches.length || routes.whole) return routes.footprintFocus;
+    const colors = new Map<string, string>(
+      routes.footprintFocus instanceof Map ? routes.footprintFocus : undefined,
+    );
+    for (const id of matches) colors.set(id, '#2785ff');
+    return colors;
+  }, [inspectTags, routes.footprintFocus, routes.whole, selection, componentFocus, board]);
   const transparency = useModelTransparency();
   const componentTransparency = footprintFocus?.size ? transparency : undefined;
   const selectionRef = useRef({ ids: selection, dark: darkCanvas, footprintFocus, transparency });
@@ -601,7 +619,7 @@ function PCBModelPreview({
   modelsVisibleRef.current = modelsVisible;
   const models = useRef(new THREE.Group());
   const orient = useRef((_: ModelView) => {});
-  const focusFeature = useRef(() => {});
+  const focusFeature = useRef<(preferHighlight?: boolean) => void>(() => {});
   const alignSketchView = useRef<(_view: SketchView) => void>(() => {});
   const leaveSketchView = useRef(() => {});
   const onAlignSketchView = useCallback(
@@ -936,12 +954,13 @@ function PCBModelPreview({
       setRetry((current) => current + 1);
       return;
     }
-    if (showing && (ready || failed)) onSceneSettled?.();
+    if (rendering && visible && (ready || failed)) onSceneSettled?.();
     if (revealing && (cadGeometryErrors.document || cadGeometryErrors.preview)) {
       retryCadGeometry.current();
     }
   }, [
     active,
+    rendering,
     visible,
     cadVisible,
     ready,
@@ -1100,8 +1119,8 @@ function PCBModelPreview({
   }, [board]);
   useEffect(() => {
     updateActivity.current();
-    if (active) resumeLoading.current();
-  }, [active]);
+    if (rendering) resumeLoading.current();
+  }, [active, rendering]);
   useEffect(() => {
     clippingBoundsDirty.current = true;
     models.current.visible = modelsVisible;
@@ -1119,7 +1138,7 @@ function PCBModelPreview({
   }, [orthographic]);
   useEffect(() => {
     applyRenderMode.current();
-  }, [renderEnabled, active]);
+  }, [renderEnabled, rendering]);
   useLayoutEffect(() => {
     if (renderSettingsRef.current === renderSettings) return;
     renderSettingsRef.current = renderSettings;
@@ -1342,7 +1361,7 @@ function PCBModelPreview({
       );
     };
     const cadScene = createModelCadScene(cadGroup, () => cadPaint.dispose(), false, {
-      active: () => activeRef.current,
+      active: () => renderingRef.current,
       onChange: () =>
         publishModelImport(() => {
           setShapeVersion(version=>version+1);
@@ -1446,7 +1465,7 @@ function PCBModelPreview({
     setRenderLoading(renderEnabledRef.current);
     setRenderImportStatus(renderEnabledRef.current ? 'components' : '');
     const waitForActive = async () => {
-      if (activeRef.current || control.signal.aborted) return;
+      if (renderingRef.current || control.signal.aborted) return;
       await new Promise<void>((resolve) => {
         const resume = () => {
           control.signal.removeEventListener('abort', resume);
@@ -1868,7 +1887,7 @@ function PCBModelPreview({
           updateAnnotationView.current();
           return;
         }
-        if (!activeRef.current) {
+        if (!renderingRef.current) {
           studio?.pause();
           return;
         }
@@ -1920,13 +1939,13 @@ function PCBModelPreview({
           !shadersReady ||
           rendererDisposed ||
           control.signal.aborted ||
-          !activeRef.current ||
+          !renderingRef.current ||
           frame
         )
           return;
         frame = requestAnimationFrame(() => {
           frame = 0;
-          if (control.signal.aborted || !activeRef.current) return;
+          if (control.signal.aborted || !renderingRef.current) return;
           if (gpuFailure) {
             shadersReady = false;
             void restoreViewport().then(
@@ -2164,8 +2183,7 @@ function PCBModelPreview({
       };
       highlightModels.current = () => {
         const focus = selectionRef.current.footprintFocus;
-        const netActive = focus instanceof Set && focus.size > 0;
-        selectionPaint.setContextOpacity(netContext, netActive ? inactiveNetOpacity : 1);
+        selectionPaint.setContextOpacity(netContext, focus?.size ? inactiveNetOpacity : 1);
         paintModels();
         render();
       };
@@ -2229,7 +2247,7 @@ function PCBModelPreview({
       };
       let fittedSketch: ReturnType<typeof createSketchFit> | null = null;
       const resize = () => {
-        if (!host.current || !renderer || !activeRef.current) return;
+        if (!host.current || !renderer || !renderingRef.current) return;
         const { clientWidth: w, clientHeight: h } = host.current;
         if (!w || !h) return;
         renderer.setSize(w, h);
@@ -2279,7 +2297,7 @@ function PCBModelPreview({
         orbit!.touches.ONE = pointerTool ? null : THREE.TOUCH.ROTATE;
         orbit!.enableRotate = !drawingSketch;
         orbit!.enableDamping = !annotatingRef.current && !pointerTool;
-        if (activeRef.current) resize();
+        if (renderingRef.current) resize();
         else {
           cancelAnimationFrame(frame);
           frame = 0;
@@ -2354,9 +2372,25 @@ function PCBModelPreview({
         const aspect = (host.current?.clientWidth || 1) / (host.current?.clientHeight || 1);
         focusView(center, Math.max(20, Math.max(size.x / aspect, size.y, size.z) * 2.4));
       };
-      focusFeature.current = () => {
+      focusFeature.current = (preferHighlight) => {
         const draft = cadRef.current.sketch;
         if (!activeRef.current) return;
+        if (preferHighlight && !draft && host.current?.clientWidth && host.current.clientHeight) {
+          const bounds = tagProjection.current.highlightBounds?.();
+          if (bounds && !bounds.isEmpty()) {
+            const aspect = host.current.clientWidth / host.current.clientHeight;
+            const center = bounds.getCenter(new THREE.Vector3());
+            const rotation = new THREE.Matrix4().makeRotationFromQuaternion(
+              camera.quaternion.clone().invert(),
+            );
+            const size = bounds.applyMatrix4(rotation).getSize(new THREE.Vector3());
+            // In perspective the nearer face needs more room than the target plane.
+            const depth = camera === perspectiveCamera ? size.z * tanHalfFov / camera.zoom : 0;
+            const height = 1.3 * Math.max(size.x / aspect, size.y) + depth;
+            focusView(center, Math.max(16, 16 / aspect, height));
+            return;
+          }
+        }
         if (draft?.phase !== 'extrude' && draft?.phase !== 'profile') {
           fit.current();
           return;
@@ -4065,7 +4099,7 @@ function PCBModelPreview({
                   !e.shiftKey
                 ) {
                   e.preventDefault();
-                  if (!e.repeat) focusFeature.current();
+                  if (!e.repeat) focusFeature.current(true);
                   return;
                 }
                 if (active && !hasOpenOverlay() && cad.keyDown(e)) {

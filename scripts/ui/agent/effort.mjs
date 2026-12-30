@@ -15,11 +15,11 @@ const catalogs = {
     models: [
       {
         id: 'fixture/full',
-        label: 'Full reasoning',
+        label: 'GPT-6.3 Astra',
         efforts: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
       },
-      { id: 'fixture/three', label: 'Three levels', efforts: ['low', 'medium', 'high'] },
-      { id: 'fixture/plain', label: 'No effort', efforts: [] },
+      { id: 'fixture/three', label: 'GPT-6.2 Terra', efforts: ['low', 'medium', 'high'] },
+      { id: 'fixture/plain', label: 'GPT-6 Sol', efforts: [] },
       { id: 'fixture/gpt-6-astra', label: 'GPT-6-Astra', efforts: ['medium', 'high'] },
       { id: 'gpt-reserve', label: 'GPT-Reserve' },
       { id: 'codex-auto-review', label: 'Codex Auto Review' },
@@ -185,7 +185,7 @@ try {
               ...catalogs.codex.models,
               { id: 'gpt-6.2-astra', label: 'GPT-6.2 Astra' },
               { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', efforts: [] },
-              { id: 'fixture/image', label: 'Image input model', textInput: false },
+              { id: 'fixture/image', label: 'Orion Vision', textInput: false },
             ],
           },
         });
@@ -221,8 +221,9 @@ try {
     exact: true,
   });
   const modelBranch = settingsPanel.getByRole('combobox', { name: 'Choose model', exact: true });
-  const modelSubmenu = page.getByRole('listbox', { name: 'Choose model', exact: true });
-  const modelList = modelSubmenu.or(settingsList);
+  const panelList = page.getByRole('listbox', { name: 'Choose model', exact: true });
+  const back = settingsPanel.getByRole('button', { name: 'Back', exact: true });
+  const modelList = panelList.or(settingsList);
   const effortSlider = settingsPanel.getByRole('slider', { name: 'Reasoning effort', exact: true });
   const effortTicks = settingsPanel.locator('.agent-effort-tick');
   const loadingOption = modelList.getByRole('option', { name: 'Loading models…', exact: true });
@@ -262,17 +263,19 @@ try {
   const chooseModel = async (label) => {
     await openModelList();
     await modelList.getByRole('option', { name: label, exact: true }).click();
-    if (await settingsPanel.count()) await closeSettings();
+    assert.equal(await panelList.count(), 0);
+    assert.equal(await settingsPanel.isVisible(), true);
+    assert.equal(await modelBranch.locator('.select-value').textContent(), label);
+    await closeSettings();
   };
   const closeSettings = async () => {
-    if (await modelSubmenu.count()) {
+    if (await panelList.count()) {
       await modelBranch.press('Escape');
-      assert.equal(await modelSubmenu.count(), 0);
+      assert.equal(await panelList.count(), 0);
       assert.equal(await settingsPanel.count(), 1);
     }
     if (await settingsPanel.count()) {
-      const control = (await effortSlider.isEnabled()) ? effortSlider : modelBranch;
-      await control.press('Escape');
+      await page.keyboard.press('Escape');
     } else await settings.press('Escape');
     assert.equal(await settingsList.count(), 0);
     assert.equal(await settingsPanel.count(), 0);
@@ -289,7 +292,7 @@ try {
     await closeSettings();
   };
   const assertEffortChoices = async (labels, selectedModel, selectedEffort) => {
-    assert.equal((await modelBranch.textContent()).trim(), selectedModel);
+    assert.equal(await modelBranch.locator('.select-value').textContent(), selectedModel);
     assert.deepEqual(
       await effortTicks.evaluateAll((ticks) => ticks.map((tick) => tick.title)),
       labels,
@@ -316,6 +319,7 @@ try {
     return size.field;
   };
   const checkModelPopup = async () => {
+    if (await settingsPanel.count()) await settlePanel();
     const geometry = await modelList.evaluate((menu) => {
       const box = menu.getBoundingClientRect();
       return {
@@ -328,9 +332,10 @@ try {
         horizontalOverflow: menu.scrollWidth > menu.clientWidth + 1,
         clipped: [...menu.querySelectorAll('.select-option strong')]
           .filter((label) => {
-            const text = document.createRange();
-            text.selectNodeContents(label);
-            return label.scrollWidth > label.clientWidth + 1 || text.getClientRects().length !== 1;
+            return (
+              label.scrollWidth > label.clientWidth + 1 ||
+              label.scrollHeight > label.clientHeight + 1
+            );
           })
           .map((label) => label.textContent),
       };
@@ -340,7 +345,7 @@ try {
     assert.deepEqual(
       geometry.clipped,
       [],
-      'Every model name fits on one line, including beside a scrollbar.',
+      'Model names remain fully visible, including beside a scrollbar.',
     );
     return geometry.width;
   };
@@ -412,7 +417,7 @@ try {
   await settings.click();
   await assertEffortChoices(
     ['None', 'Minimal', 'Low', 'Medium', 'High', 'Extra high', 'Max', 'Ultra'],
-    'Full reasoning',
+    'GPT-6.3 Astra',
     'Medium',
   );
   const checkEffortPlacement = async () => {
@@ -436,10 +441,81 @@ try {
     );
   };
   await checkEffortPlacement();
+  const effortBox = await settingsPanel.boundingBox();
+  assert.equal(effortBox.width, 208);
   const strengthLabel = await settingsPanel.locator('.agent-effort-label').boundingBox();
   const modelRow = await modelBranch.boundingBox();
   const scaleTrack = await effortSlider.boundingBox();
-  assert.ok(strengthLabel.y + strengthLabel.height <= modelRow.y);
+  assert.ok(strengthLabel.y >= modelRow.y);
+  assert.ok(modelRow.width <= scaleTrack.width - 24);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await settingsPanel.evaluate((panel) => {
+    panel.dataset.resizes = '0';
+    panel.addEventListener('transitionrun', (event) => {
+      if (event.target === panel && event.propertyName === 'height')
+        panel.dataset.resizes = String(Number(panel.dataset.resizes) + 1);
+    });
+  });
+  await settingsPanel.locator('.agent-effort-label').click();
+  await panelList.waitFor();
+  const settlePanel = async () => {
+    await settingsPanel.evaluate(async (panel) => {
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      // The pointer can cross the Back row while the panel resizes, cancelling its hover transition.
+      const animations = panel
+        .getAnimations({ subtree: true })
+        .filter(
+          (animation) =>
+            animation.effect.target === panel || animation.animationName === 'agent-picker-enter',
+        );
+      await Promise.all(animations.map((animation) => animation.finished));
+    });
+  };
+  await settlePanel();
+  assert.equal(await effortSlider.isVisible(), false);
+  const panelBox = await settingsPanel.boundingBox();
+  assert.equal(panelBox.width, effortBox.width);
+  assert.equal(panelBox.x, effortBox.x);
+  assert.equal(panelBox.y + panelBox.height, effortBox.y + effortBox.height);
+  const listBox = await panelList.boundingBox();
+  assert.ok(Math.abs(listBox.x - panelBox.x - 1) < 1);
+  const backBox = await back.boundingBox();
+  const arrow = await back.locator('svg').boundingBox();
+  const check = await panelList
+    .locator('[aria-selected="true"] .select-option-check')
+    .boundingBox();
+  assert.ok(Math.abs(arrow.x + arrow.width / 2 - check.x - check.width / 2) < 1);
+  const backLabel = back.getByText('Choose model', { exact: true });
+  const firstModel = panelList.locator('.select-option strong').first();
+  assert.ok(Math.abs((await backLabel.boundingBox()).x - (await firstModel.boundingBox()).x) < 1);
+  assert.ok(backBox.width >= listBox.width - 8);
+  assert.ok(backBox.x >= panelBox.x && backBox.x < panelBox.x + 8);
+  assert.ok(backBox.y >= panelBox.y && backBox.y + backBox.height <= listBox.y);
+  assert.ok(Math.abs(listBox.y + listBox.height - panelBox.y - panelBox.height + 1) < 1);
+  assert.ok(Math.abs(listBox.width - panelBox.width + 2) < 1);
+  const beforeBack = await snapshot();
+  await modelBranch.press('ArrowDown');
+  await backLabel.click({ position: { x: 12, y: 8 } });
+  assert.deepEqual(await snapshot(), beforeBack);
+  assert.ok(await effortSlider.isVisible());
+  await panelList.waitFor({ state: 'hidden' });
+  await settlePanel();
+  assert.equal(await settingsPanel.getAttribute('data-resizes'), '2');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await modelBranch.press('Enter');
+  await panelList.waitFor();
+  await settlePanel();
+  assert.equal(await settingsPanel.getAttribute('data-resizes'), '2');
+  await modelBranch.press('Tab');
+  assert.ok(await back.evaluate((button) => document.activeElement === button));
+  await back.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
+  assert.ok(await panelList.isVisible());
+  await page.keyboard.press('Enter');
+  await panelList.waitFor({ state: 'hidden' });
+  assert.deepEqual(await snapshot(), beforeBack);
+  await settlePanel();
+  await page.emulateMedia({ reducedMotion: null });
+  await checkEffortPlacement();
   assert.ok(modelRow.y + modelRow.height <= scaleTrack.y);
   assert.ok(
     Math.abs(modelRow.x + modelRow.width / 2 - scaleTrack.x - scaleTrack.width / 2) < 1,
@@ -500,7 +576,7 @@ try {
     await effortSlider.dispatchEvent('keydown', { key, code: key, keyCode: 229 });
     await effortSlider.dispatchEvent('keydown', { key, code: key, isComposing: true });
     assert.equal(await settings.getAttribute('aria-expanded'), 'true');
-    assert.equal(await modelSubmenu.count(), 0);
+    assert.equal(await panelList.count(), 0);
     assert.equal((await snapshot()).effort, 'ultra');
   }
   await effortSlider.press('Home');
@@ -533,7 +609,7 @@ try {
   await openModelList();
   await input.click();
   assert.equal(await settingsPanel.count(), 0);
-  assert.equal(await modelSubmenu.count(), 0);
+  assert.equal(await panelList.count(), 0);
   await input.focus();
   const beforeIme = (await submissions()).length;
   await input.dispatchEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 229 });
@@ -546,35 +622,42 @@ try {
 
   await chooseEffort('Ultra');
   await openModelList();
-  const currentModel = modelSubmenu.getByRole('option', { name: 'Full reasoning', exact: true });
+  const currentModel = panelList.getByRole('option', { name: 'GPT-6.3 Astra', exact: true });
   assert.equal(await currentModel.getAttribute('aria-selected'), 'true');
+  await settlePanel();
+  const originalPanel = await settingsPanel.elementHandle();
   await modelBranch.press('Home');
   await modelBranch.press('ArrowDown');
   await modelBranch.press('Enter');
   assert.equal((await snapshot()).model, 'fixture/three');
   await waitEffort('Medium');
+  await settlePanel();
+  assert.ok(await originalPanel.evaluate((panel) => panel.isConnected));
+  assert.equal(await panelList.count(), 0);
+  await assertEffortChoices(['Low', 'Medium', 'High'], 'GPT-6.2 Terra', 'Medium');
+  assert.ok(await effortSlider.evaluate((slider) => document.activeElement === slider));
   assert.equal(
     (await snapshot()).effort,
     'ultra',
     'An incompatible model does not overwrite the saved choice.',
   );
   await submitEffort('medium');
-  await chooseModel('Full reasoning');
+  await chooseModel('GPT-6.3 Astra');
   await waitEffort('Ultra');
-  await chooseModel('No effort');
+  await chooseModel('GPT-6 Sol');
   await assertNoEffortChoices();
   await openModelList();
-  assert.equal(await modelSubmenu.count(), 0);
+  assert.equal(await panelList.count(), 0);
   assert.equal(
     await settingsList
-      .getByRole('option', { name: 'No effort', exact: true })
+      .getByRole('option', { name: 'GPT-6 Sol', exact: true })
       .getAttribute('aria-selected'),
     'true',
   );
   await closeSettings();
   await submitEffort(null);
 
-  await chooseModel('Full reasoning');
+  await chooseModel('GPT-6.3 Astra');
   await waitEffort('Ultra');
   await patch({ available: false, agentAvailabilityKnown: false });
   assert.equal(await availability.count(), 0);
@@ -642,7 +725,6 @@ try {
   await checkModelPopup();
   await claudeSonnet.click();
   await checkCompactModelTrigger();
-  await settings.click();
   await assertEffortChoices(['Low', 'Medium', 'High'], 'claude-sonnet-4-6', 'Medium');
   await closeSettings();
   await waitEffort('Medium');
@@ -726,9 +808,7 @@ try {
   await main.evaluate((element) => {
     element.style.width = '328px';
   });
-  await main
-    .locator('.composer')
-    .screenshot({ path: `${uiOutput}/model-retry-328.png` });
+  await main.locator('.composer').screenshot({ path: `${uiOutput}/model-retry-328.png` });
   await main.evaluate((element) => {
     element.style.width = '';
   });
@@ -887,7 +967,16 @@ try {
   await page.setViewportSize({ width: 360, height: 740 });
   await openModelList();
   await checkModelPopup();
+  assert.equal((await settingsPanel.boundingBox()).width, effortBox.width);
   await page.screenshot({ path: `${uiOutput}/model-content-width-360.png` });
+  const narrowList = await settingsPanel.boundingBox();
+  await back.click();
+  await settlePanel();
+  const narrowEffort = await settingsPanel.boundingBox();
+  assert.equal(narrowEffort.width, narrowList.width);
+  assert.equal(narrowEffort.x, narrowList.x);
+  assert.equal(narrowEffort.y + narrowEffort.height, narrowList.y + narrowList.height);
+  await page.screenshot({ path: `${uiOutput}/model-effort-width-360.png` });
   await closeSettings();
   await page.setViewportSize({ width: 1100, height: 800 });
   await main.evaluate((element) => (element.style.width = ''));
@@ -899,9 +988,7 @@ try {
     return menu && menu.scrollTop > 0;
   });
   assert.equal(
-    await modelList
-      .getByRole('option', { name: /^Image input model/ })
-      .getAttribute('aria-disabled'),
+    await modelList.getByRole('option', { name: /^Orion Vision/ }).getAttribute('aria-disabled'),
     'true',
   );
   await modelList.getByRole('option', { name: 'GPT-6.2 Astra', exact: true }).click();

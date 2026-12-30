@@ -1,9 +1,39 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
-export type DockNameTarget = { title: string; x: number; y: number };
+type DockNameTarget = { title: string; x: number; y: number };
+
+export function useDockName(enabled: boolean) {
+  const [target, setTarget] = useState<DockNameTarget | null>(null);
+  function showName(title: string, element: HTMLElement) {
+    if (!enabled) return;
+    const bounds = element.getBoundingClientRect();
+    setTarget({
+      title,
+      x: bounds.right + 10,
+      y: Math.max(32, Math.min(window.innerHeight - 32, bounds.top + bounds.height / 2)),
+    });
+  }
+  useEffect(() => {
+    if (!target) return;
+    const hide = () => setTarget(null);
+    if (!enabled) return hide();
+    const key = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') hide();
+    };
+    window.addEventListener('resize', hide);
+    window.addEventListener('scroll', hide, true);
+    document.addEventListener('keydown', key);
+    return () => {
+      window.removeEventListener('resize', hide);
+      window.removeEventListener('scroll', hide, true);
+      document.removeEventListener('keydown', key);
+    };
+  }, [target, enabled]);
+  return { target, showName, hideName: () => setTarget(null) };
+}
 
 export default function DockNamePopup({
   target,

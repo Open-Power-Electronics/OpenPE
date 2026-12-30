@@ -628,7 +628,7 @@ try {
           return { projectFiles: true };
         if (role === 'button' && context.projectFiles && typeof options?.name === 'string')
           return { projectFiles: true, selectFile: options.name };
-        if (role === 'button' && options?.name === 'Copy') return { copy: true };
+        if (role === 'option' && options?.name === 'Copy file contents') return { copy: true };
         return context;
       };
       // Preserve the public Source/Copy reader while pacing its real clicks

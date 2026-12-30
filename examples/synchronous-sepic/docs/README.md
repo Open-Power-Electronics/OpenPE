@@ -93,7 +93,7 @@ See [mounting hardware](#mounting-hardware) for the editable enclosure and board
 Open [synchronous-sepic.kicad_pro](../synchronous-sepic.kicad_pro) and select **Assembly** to inspect the supports, tray and cover in [synchronous-sepic.FCStd](../synchronous-sepic.FCStd).
 The PCB outline spans 100 × 50 mm. Board thickness is 1.6 mm.
 
-The recessed tray spans 118 × 68 × 27 mm and the clear service cover spans 118 × 68 × 3 mm (X × Y × Z).
+The recessed tray spans 118 × 68 × 27 mm and the adjustment cover spans 118 × 68 × 3 mm (X × Y × Z).
 
 Each row locates a mounting hole and lists the Assembly solids linked to that footprint.
 Coordinates are in millimetres from the upper left of the PCB bounding box, with X increasing right and Y increasing down.

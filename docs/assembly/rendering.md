@@ -84,13 +84,13 @@ triangles, one million scanlines and 96 million filled pixels. Unsupported UVs o
 layer tags and excessive work omit that normal-map refinement while preserving
 the full physical geometry for path tracing.
 
-Settings → Render controls the studio across Assembly views. When Render
-is on, Views also exposes samples per pixel, resolution scale and light
-rotation on ticked rulers. Dragging previews the selected value. Releasing
+Settings → Workspace → Render controls studio colours and light intensity across
+Assembly views. Views → Render in the Assembly editor provides ticked rulers for
+samples per pixel, resolution scale and light rotation. Dragging previews the selected value. Releasing
 the pointer or adjusting by keyboard saves the setting without moving the
 camera. Escape or an interrupted drag discards the preview. Hiding the
 controls retains confirmed values.
-The Settings dialog applies its own edits on Apply or Done.
+Apply or Done saves studio edits, including Reset, and preserves the confirmed ruler values.
 
 Changing only the sample count continues from the current image if the new
 target is ahead of the accumulated samples, even after convergence. Lowering

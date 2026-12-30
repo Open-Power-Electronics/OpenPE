@@ -36,7 +36,7 @@ const HitPadding = createContext(0.5);
 const wireHighlight = schematicSelectionTone('var(--wire)');
 const wireEndpointMarker = 0.44;
 function contextAlpha(focus: ReturnType<typeof useSchematicHighlight>, hasTags = false) {
-  return focus?.net !== undefined ? inactiveNetOpacity : focus || hasTags ? 0.25 : 1;
+  return focus || hasTags ? inactiveNetOpacity : 1;
 }
 const pointKey = (x: number, y: number) => `${fmt(x)},${fmt(y)}`;
 

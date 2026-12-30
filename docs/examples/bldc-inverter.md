@@ -24,10 +24,11 @@ controller connects to J2 for debug and to the CAN transceiver.
 
 ## Enclosure
 
-The 24-solid assembly uses a beveled case with two chamfered aluminium fin rails and a recessed motor-side wall. The cover has three pairs of slots at ±26°, increasing in length from 16 to 28 mm.
+The 24-solid assembly has a beveled black case and two silver aluminium fin rails. The graphite-colored aluminium cover has three pairs of slots at ±26°, increasing in length from 16 to 26 mm.
 
-J4 and J5
-share a side opening. A second opening exposes SW1 for CAN termination.
+The fins step down at the J1 supply and J2 debug connector. The front and
+right cutouts extend past the inward-facing wire entries on J1 and J3.
+Both CAN receptacles (J4 and J5) and termination switch SW1 share the open left edge.
 The [modification notice](../../examples/bldc-inverter/LICENSES/NOTICE.txt) identifies
 the original terminal block models.
 

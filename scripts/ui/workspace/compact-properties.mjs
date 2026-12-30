@@ -128,7 +128,7 @@ try {
   assert.deepEqual(await page.evaluate(() => window.solidSaves), []);
   assert.equal(await page.evaluate(() => window.solidApplies), 1);
   await page.evaluate(() => (window.rejectSolid = false));
-  await y.press('ControlOrMeta+Shift+s');
+  await y.press('F12');
   assert.deepEqual(await page.evaluate(() => window.solidSaves), [[true, 2]]);
   await y.blur();
   assert.equal(await page.evaluate(() => window.solidApplies), 2);

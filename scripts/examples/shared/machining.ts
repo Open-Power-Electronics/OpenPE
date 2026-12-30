@@ -4,10 +4,10 @@ import type { PanelLabel } from '../../../lib/assembly/panel-labels';
 
 // Presentation colors never change the stock material or its geometry.
 export const caseFinish = {
-  trim: '#353B40',
-  silver: '#B9BFC4',
+  trim: '#555555',
+  silver: '#C2C2C2',
   coverOpacity: 0.28,
-  rubber: '#202326',
+  rubber: '#1C1C1C',
 };
 
 export function legend(
@@ -24,6 +24,18 @@ export const vec = (x = 0, y = 0, z = 0) => ({ x, y, z });
 
 export function roundedStock(x: number, y: number, z: number, r: number): MachiningShape {
   return cornerStock(x, y, z, 'fillet', r);
+}
+
+// Extend one end past the case perimeter. Use the same plan on each tier
+// so the lid cannot bridge the wire or plug path through the wall.
+export function edgeBay(left: number, rear: number, right: number, front: number, radius: number) {
+  return (bottom: number, top: number) =>
+    place(
+      roundedStock(right - left, front - rear, top - bottom, radius),
+      (left + right) / 2,
+      (rear + front) / 2,
+      (bottom + top) / 2,
+    );
 }
 
 export function bevelStock(x: number, y: number, z: number, chamfer: number): MachiningShape {

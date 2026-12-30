@@ -29,6 +29,10 @@ const { createProject, serializeProject } = await tsImport(
   '../../../lib/project/model.ts',
   import.meta.url,
 );
+const { componentModelEstimateColor } = await tsImport(
+  '../../../components/assembly/model-board-display.ts',
+  import.meta.url,
+);
 const { createEmptyPCB } = await tsImport('../../../lib/pcb/layout.ts', import.meta.url);
 const { projectFromNativeFiles, projectNativeFiles } = await tsImport(
   '../../../lib/kicad/project.ts',
@@ -632,6 +636,7 @@ try {
       'List',
       'Git',
       'Rules',
+      'Split editor',
       ...(sourceView ? [] : ['Toggle right sidebar']),
     ]);
     const settingsAction = projectActions.getByRole('button', {
@@ -644,8 +649,8 @@ try {
     const trailingSpace =
       actionsBounds.x + actionsBounds.width - (settingsBounds.x + settingsBounds.width);
     assert.ok(
-      Math.abs(trailingSpace - (sourceView ? 0 : 34)) <= 1,
-      'Rules keeps the former Git slot relative to the right edge.',
+      Math.abs(trailingSpace - (sourceView ? 43 : 77)) <= 1,
+      'Rules precedes Split editor and the optional right sidebar control.',
     );
     assert.equal(await page.getByRole('combobox', { name: 'Editor mode', exact: true }).count(), 0);
     assert.equal(await page.locator('.editor-toolbar [aria-label="Rule"]').count(), 0);
@@ -1826,7 +1831,6 @@ try {
   assert.deepEqual(await categories.getByRole('tab').allTextContents(), [
     'Appearance',
     'Workspace',
-    'Render',
     'Agents',
   ]);
   const settingsBounds = await settings.boundingBox();
@@ -2175,7 +2179,7 @@ try {
   await highlightTag.click();
   await marked.waitFor();
   assert.equal(await marked.getAttribute('data-tag-color'), '#fe1234');
-  assert.equal(await page.getByTestId('part-Q2').getAttribute('opacity'),'0.25');
+  assert.equal(await page.getByTestId('part-Q2').getAttribute('opacity'),'0.4');
   assert.equal(await page.getByText('Highlight tags',{exact:true}).count(),0);
   assert.equal(await page.getByText(/To create a tag/).count(),0);
   await page.locator('.editor:visible').screenshot({ path: `${uiOutput}/component-setup-tags-schematic.png` });
@@ -2245,7 +2249,9 @@ try {
   await page.locator('.editor:visible').screenshot({ path: `${uiOutput}/component-setup-tags-assembly.png` });
   await highlightTag.click();
   await page.waitForFunction(([id, color]) => window.ruleTestModelTag(id) !== color, [taggedModel, updatedTint]);
-  assert.equal(await page.evaluate((id) => window.ruleTestModelTag(id), untaggedModel), untaggedColor);
+  const restoredColor = await page.evaluate((id) => window.ruleTestModelTag(id), untaggedModel);
+  assert.notEqual(restoredColor, untaggedColor, 'Clearing the highlight removes background dimming.');
+  assert.equal(restoredColor, componentModelEstimateColor.toString(16).padStart(6, '0'));
   await button('Schematic').click();
   await page.getByRole('complementary', { name: 'Schematic sidebar', exact: true }).waitFor();
   await showTags();

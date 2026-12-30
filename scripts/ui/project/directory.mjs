@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { readFile, writeFile } from 'node:fs/promises';
-import { fillSource, readSource, selectSourceFile } from '../../source-editor-test-helpers.mjs';
+import { fillSource, selectSourceFile } from '../../source-editor-test-helpers.mjs';
 import { createCheckOutput } from '../../test-support/output.mjs';
 
 const uiOutput = await createCheckOutput(import.meta.url);
@@ -23,8 +23,7 @@ const bundle = await build({
       window.directoryState={native,selected};
       return <SourceEditor value={current.source} files={files} directories={disk.directories} activeFile={current.name}
         onSelectFile={setSelected} pending={native!=='{"design":true}'} error="" fileError={disk.error}
-        onChange={value=>{window.nativeChanges=(window.nativeChanges||0)+1;setNative(value)}}
-        onApply={()=>{window.applies=(window.applies||0)+1}} onCopy={()=>{window.copied=current.source;void navigator.clipboard.writeText(current.source)}}/>}
+        onChange={value=>{window.nativeChanges=(window.nativeChanges||0)+1;setNative(value)}}/>}
     createRoot(document.getElementById('root')).render(<Fixture/>);`,
     resolveDir: process.cwd(),
     loader: 'tsx',
@@ -50,7 +49,6 @@ try {
   for (const file of ['app/globals.css', 'app/workspace.css'])
     await page.addStyleTag({ content: await readFile(file, 'utf8') });
   await page.evaluate(() => {
-    navigator.clipboard.writeText = async () => {};
     let round = 0;
     window.openpe = {
       projectDirectory: async () => ({
@@ -113,9 +111,8 @@ try {
     document.querySelector('.cm-content')?.textContent.includes('generated deck'),
   );
   assert.equal(await page.locator('.cm-content').getAttribute('contenteditable'), 'false');
-  assert.ok(await page.getByRole('button', { name: 'Apply', exact: true }).isDisabled());
-  await page.getByRole('button', { name: 'Copy', exact: true }).click();
-  assert.equal(await page.evaluate(() => window.copied), '* generated deck\n.tran 1u 10m');
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  assert.ok(await undo.isDisabled());
   assert.equal(await page.evaluate(() => window.nativeChanges), changes);
   const presentation = await page.evaluate(() => window.capturePresentation());
   assert.ok(!JSON.stringify(presentation).includes('generated deck'));
@@ -129,8 +126,8 @@ try {
     document.querySelector('.source-editor')?.textContent.includes('Binary file metadata'),
   );
   await selectSourceFile(page, 'project.kicad_pro');
-  assert.equal(await readSource(page), '{invalid native draft');
-  assert.ok(!(await page.getByRole('button', { name: 'Apply', exact: true }).isDisabled()));
+  assert.equal(await page.locator('.cm-content').textContent(), '{invalid native draft');
+  assert.ok(await undo.isEnabled());
   assert.equal(
     await page.getByRole('button', { name: 'Refresh project files', exact: true }).count(),
     0,
@@ -159,7 +156,7 @@ try {
       truncated: false,
     }),
   );
-  assert.equal(await readSource(page), '{invalid native draft');
+  assert.equal(await page.locator('.cm-content').textContent(), '{invalid native draft');
   assert.deepEqual(errors, []);
   await writeFile(
     `${uiOutput}/result.json`,
@@ -167,7 +164,7 @@ try {
       {
         passed: true,
         scope:
-          'Mocked Source tree, empty folders, read-only previews, Copy, refresh, draft retention, destination guards and private Agent presentation.',
+          'Mocked Source tree, empty folders, read-only previews, undo availability, refresh, draft retention, destination guards and private Agent presentation.',
       },
       null,
       2,

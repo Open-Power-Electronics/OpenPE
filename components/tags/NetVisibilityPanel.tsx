@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { Eraser, Eye, EyeOff } from 'lucide-react';
 import { guardButtonActivation } from '../button-activation';
+import { focusHighlightedCanvas } from '../drawing/highlight-view';
 import NetDeletion from './NetDeletion';
 import SearchField from '../SearchField';
 
@@ -84,7 +85,12 @@ export default function NetVisibilityPanel({
               title={rendering ? net.name + ' · Turn off Render to see net highlights.' : net.name}
               onKeyDown={guardButtonActivation}
               aria-pressed={highlightNets.has(net.id)}
-              onClick={() => onSelectNet(highlightNets.has(net.id) ? undefined : net.id)}
+              onClick={(event) => {
+                const pressed = highlightNets.has(net.id);
+                onSelectNet(pressed ? undefined : net.id);
+                if (!pressed && !rendering && event.detail)
+                  focusHighlightedCanvas(event.currentTarget);
+              }}
             >
               <span>{net.name}</span>
               {!!netCounts.get(net.id) && (

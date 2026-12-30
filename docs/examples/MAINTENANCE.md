@@ -180,7 +180,7 @@ groups, local library links and enclosure drawings, then checks the design
 before publishing each folder and the browser native bundles. Scratch files
 and native check reports stay under `test-results/<stem>/build/`.
 
-The [enclosure drawings](../../scripts/examples/power/enclosures.ts) check board dimensions and connector poses during generation. Each mounting footprint links its spacer, post, through bolt, head and foot. LLC Converter has five stacks. The other three designs produced by this converter have four each.
+The [enclosure drawings](../../scripts/examples/power/enclosures.ts) check board dimensions and connector poses during generation. Each mounting footprint links its spacer, post or retainer, through bolt, head and foot. LLC Converter has five stacks. The other three designs produced by this converter have four each.
 
 [Fit models](../../scripts/examples/power/fit-models.ts) reconstruct the four upstream
 VRML envelopes from their actual geometry and colors at the original 2.54 mm
@@ -356,6 +356,14 @@ contents, model paths and provenance. FreeCAD contents use the validated
 archive. XML netlist, SPICE deck and default-setting digests cover all eighteen
 projects. Earlier projects retain their packaged compiler baselines. The three standalone converter entries capture the reviewed native imports. No project generator updates the
 baseline. The fidelity suite also compares against pinned upstream geometry.
+
+The [connector access test](../../tests/examples/power.test.ts) checks the eight
+open-edge designs against board-relative rectangles extending from the fitted
+connectors out through the case. Each overlapping solid must have a cut
+clearing the full approach above its specified sill height. Recheck these
+dimensions against placed STEP models after package or placement changes.
+The test covers case geometry only. It does not check mating plugs, cable
+bend radii, tool clearance or electrical protection.
 
 The [regression fixture index](../../tests/fixtures/README.md) records which test
 inputs are derived from Home projects and which are synthetic.

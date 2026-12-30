@@ -6,6 +6,7 @@ import { ProjectCore } from '../../core/project-core';
 import { projectNativeFiles } from '../../lib/project/model';
 import type { PCB } from '../../lib/pcb/board';
 import { resolveComponentHighlight } from '../../components/parts/component-highlight';
+import { locateSourceRecord, sourceMembers, sourceRecords } from '../../components/project/source-highlight';
 
 function fixture() {
   const project = createBlankProject();
@@ -119,7 +120,9 @@ test('navigation re-resolves current identities and rejects stale selections', (
   const { project, part, footprint } = fixture();
   const origin = { view: 'canvas' as const, sheetId: project.schematic.id, id: part.id };
   footprint.x = 99;
-  assert.equal(resolveComponentHighlight(project, origin, 'layout').location.x, 99);
+  const located = resolveComponentHighlight(project, origin, 'layout');
+  assert.equal(located.view, 'layout');
+  assert.equal(located.location.x, 99);
   assert.throws(() => resolveComponentHighlight(project, origin, 'canvas'), /already in this mode/);
   project.schematic.parts = [];
   assert.throws(() => resolveComponentHighlight(project, origin, 'layout'), /no longer available/);
@@ -127,6 +130,65 @@ test('navigation re-resolves current identities and rejects stale selections', (
     () => resolveComponentHighlight(project, { view: '3d', id: footprint.id }, 'canvas'),
     /no linked schematic component/,
   );
+});
+
+test('Source addresses the native record in both directions, including parts without links', () => {
+  const { project, part, footprint } = fixture();
+  const pages = [{ name: 'Root', circuit: project.schematic }];
+  const origins = [
+    { view: 'canvas', id: part.id, sheetId: project.schematic.id },
+    { view: 'layout', id: footprint.id },
+    { view: '3d', id: footprint.id },
+  ] as const;
+  for (const origin of origins) {
+    const source = resolveComponentHighlight(project, origin, 'source');
+    assert.equal(source.view, 'source');
+    assert.equal(source.id, origin.id);
+    const file = origin.view === 'canvas' ? 'test.kicad_sch' : 'test.kicad_pcb';
+    const record = sourceMembers(file, pages, project.pcb).get(source.id)!.origin!;
+    for (const view of ['canvas', 'layout', '3d'] as const) {
+      const target = resolveComponentHighlight(project, { view: 'source', record }, view);
+      assert.equal(target.view, view);
+      assert.equal(target.view === 'canvas' ? target.partId : target.footprintId,
+        view === 'canvas' ? part.id : footprint.id);
+    }
+  }
+  footprint.symbolId = null;
+  for (const origin of origins)
+    assert.equal(resolveComponentHighlight(project, origin, 'source').view, 'source');
+});
+
+test('Source ignores library symbols, nested IDs and quoted lookalikes, and uses editor offsets', () => {
+  const name = 'nested/power.kicad_sch';
+  const source = [
+    '(kicad_sch (lib_symbols (symbol "R" (uuid "wanted")))',
+    '  (symbol (property "Reference" "R7") (uuid "other") (pin "1" (uuid "wanted")))',
+    '  (symbol (property "Note" "🌍 ) \\"(uuid hidden)\\"") (uuid wanted)',
+    '    (property "Reference" "R7")))',
+  ].join('\r\n');
+  const target = { view: 'source', kind: 'symbol', id: 'wanted', fileName: name } as const;
+  const files = [{ name, source }, { name: 'main.kicad_sch', source }];
+  const { record, file } = locateSourceRecord(files, target);
+  const normalized = source.replaceAll('\r\n', '\n');
+  assert.equal(file, name);
+  assert.equal(record.label.from, normalized.lastIndexOf('"R7"'));
+  assert.equal(normalized.slice(record.from, record.to), normalized.slice(normalized.lastIndexOf('(symbol'), -1));
+  assert.throws(() => locateSourceRecord(files, { ...target, id: 'missing' }), /missing/);
+  assert.throws(() => locateSourceRecord(files, { ...target, fileName: undefined }), /ambiguous/);
+  assert.equal(sourceRecords('(kicad_pcb (footprint "R" (pad "1" (uuid "pad"))))').length, 0);
+  assert.equal(sourceRecords('(kicad_pcb (footprint "R" (uuid "a") (pad "1" (uuid "b"))))')[0].id, 'a');
+});
+
+test('Repeated drawings associate tags with the native record without guessing the return instance', () => {
+  const a = fixture(), b = fixture();
+  const pages = [a, b].map(({ project, part }) => ({
+    name: 'Repeated', fileName: 'sub.kicad_sch', circuit: project.schematic,
+    nativeIds: new Map([[part.id, 'drawn']]),
+  }));
+  const members = sourceMembers('sub.kicad_sch', pages);
+  assert.deepEqual(members.get('drawn')?.symbols, [a.part.id, b.part.id]);
+  assert.equal(members.get('drawn')?.origin, undefined);
+  assert.equal(sourceMembers('other.kicad_sch', pages).size, 0);
 });
 
 test('a subsheet highlights its linked packages and deletion removes those packages in one undo edit', () => {
@@ -152,6 +214,9 @@ test('a subsheet highlights its linked packages and deletion removes those packa
   const current = () => core.getSnapshot().project!;
   const before = projectNativeFiles(current());
   const origin = { view: 'canvas' as const, sheetId: schematicId, id: blockId };
+  const source = resolveComponentHighlight(current(), origin, 'source');
+  assert.equal(source.view, 'source');
+  assert.equal(locateSourceRecord(before.files, source).record.kind, 'sheet');
   for (const view of ['layout', '3d'] as const) {
     const target = resolveComponentHighlight(current(), origin, view);
     assert.equal(target.view, view);

@@ -109,6 +109,7 @@ export async function publishNotices(
     'On 2026-12-24 OpenPE contributors removed all print from the transparent cover.',
     ...changes[id],
     'On 2026-12-28 OpenPE contributors organized the schematic sheets, aligned the copper routes to 45-degree increments, refilled zones and revised the enclosure and mask finish.',
+    'On 2026-12-30 OpenPE contributors reshaped the enclosure around the fitted connectors and changed its colors.',
     '',
     'The modified hardware and enclosure are distributed under ' + spdx + '.',
     'See ' + hardwareLicense(id) + '. The project includes the editable KiCad design and the',

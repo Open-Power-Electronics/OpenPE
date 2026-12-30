@@ -24,6 +24,7 @@ and ESP32 geometry, including the antenna keepout. The case provides access to U
 the output screws, OLED, boot and reset switches and encoder. No firmware is supplied.
 Upstream reports no fabrication, assembly or power-on tests.
 On 2026-12-28 OpenPE contributors organized the schematic sheets, aligned the copper routes to 45-degree increments, refilled zones and revised the enclosure and mask finish.
+On 2026-12-30 OpenPE contributors reshaped the enclosure around the fitted connectors and changed its colors.
 
 The modified hardware and enclosure are distributed under CERN-OHL-S-2.0.
 See LICENSE.txt. The project includes the editable KiCad design and the

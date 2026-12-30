@@ -116,12 +116,12 @@ test('net names replace highlights, toggle off, and leave airwire visibility unc
   const name = panel.control('Highlight OUT');
   assert.equal(name.type, 'button');
   assert.equal(name['aria-pressed'], false);
-  name.onClick();
+  name.onClick({ detail: 0 });
   assert.deepEqual([...panel.highlighted()], ['out']);
   assert.equal(panel.control('Highlight OUT')['aria-pressed'], true);
-  panel.control('Highlight GND').onClick();
+  panel.control('Highlight GND').onClick({ detail: 0 });
   assert.deepEqual([...panel.highlighted()], ['gnd']);
-  panel.control('Highlight GND').onClick();
+  panel.control('Highlight GND').onClick({ detail: 0 });
   assert.equal(panel.highlighted().size, 0);
   assert.equal(panel.hidden(), panel.originalHidden);
   assert.deepEqual([...panel.hidden()], ['gnd']);
@@ -129,7 +129,7 @@ test('net names replace highlights, toggle off, and leave airwire visibility unc
 
 test('filtering nets preserves the active highlight and clearing it preserves the filter', () => {
   const panel = fixture();
-  panel.control('Highlight OUT').onClick();
+  panel.control('Highlight OUT').onClick({ detail: 0 });
   panel.props.netSearch = ' gNd ';
   assert.equal(panel.control('Highlight GND')['aria-pressed'], false);
   assert.equal(
@@ -145,7 +145,7 @@ test('filtering nets preserves the active highlight and clearing it preserves th
 
 test('net eyes change only visibility; rows contain one name button and no bulk control', () => {
   const panel = fixture();
-  panel.control('Highlight OUT').onClick();
+  panel.control('Highlight OUT').onClick({ detail: 0 });
   panel.control('Show airwires for GND').onChange({ target: { checked: true } });
   assert.deepEqual([...panel.hidden()], []);
   panel.control('Show airwires for OUT').onChange({ target: { checked: false } });

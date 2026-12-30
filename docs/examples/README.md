@@ -89,16 +89,16 @@ Each featured project pairs a case finish with a [solder mask preview](../assemb
 | Project | Enclosure and accents | PCB tint |
 | --- | --- | --- |
 | EMC Flyback | Graphite U-channel, silver hardware and staggered cover vents | Pine gray |
-| Boost PFC | Stone-white housing, black intake skirt and scalloped mounting flange | Blue graphite |
-| USB-C Buck-Boost | Porcelain shell with finger grooves, charcoal dial and waist | Dark teal |
-| BLDC Inverter | Black beveled housing and silver fin rails | Smoked burgundy |
-| Battery Balancer | Satin gray carrier with black harness bridges | Spruce gray |
-| LLC Converter | Graphite tower with light gray pan and inset collar | Violet gray |
-| Synchronous Buck | Black slotted walls, silver-gray supports and stepped lid vents | Steel blue |
-| Active-Clamp Forward | Light gray stepped tray, black supports and diagonal vents | Carbon |
-| Synchronous SEPIC | Basalt gray tray with off-white spacers and rear vents | Olive gray |
+| Boost PFC | Black radial grille, silver controller hatch and three open wiring bays | Blue graphite |
+| USB-C Buck-Boost | White chamfered shell, twin vent banks, black dial and open USB edge | Dark teal |
+| BLDC Inverter | Graphite guard with silver fin rails stepped down at the plugs | Smoked burgundy |
+| Battery Balancer | Charcoal strap plate, light gray bridges and a honeycomb cover cut back on three sides | Spruce gray |
+| LLC Converter | Dark transformer tower, light gray pan and exposed output deck | Violet gray |
+| Synchronous Buck | Charcoal fins, smoked lid and divided front terminal opening | Steel blue |
+| Active-Clamp Forward | Black mounting flanges and stepped white cover with opposite header cutouts | Carbon |
+| Synchronous SEPIC | Gray tray and raised adjustment bezel on a graphite cover | Olive gray |
 
-Select a solid in **Assembly** to inspect its dimensions. The nine featured projects have clear, unprinted 3 mm PMMA covers. In **Top view**, choose the cover and use **Sketch** to edit the [cut profiles](../assembly/cad.md).
+Select a solid in **Assembly** to inspect its dimensions. EMC Flyback, Battery Balancer, LLC Converter and Synchronous Buck use clear or smoked PMMA covers. BLDC Inverter uses aluminium. The other four use opaque plastic. All main covers use 3 mm stock without printed markings. In **Top view**, choose the cover and use **Sketch** to edit the [cut profiles](../assembly/cad.md).
 
 The project guides describe enclosure geometry and mounting details. These are editable fit studies. Check cable clearance, fastener tolerances,
 insulation, thermal performance and protection against contact separately.

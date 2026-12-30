@@ -75,7 +75,7 @@ import {
 
 import { prepareSourceConversion } from '@/lib/simulation/source-conversion';
 import type { SimulationSourceType } from '@/lib/simulation/source-parameters';
-import { isCommandModifier } from '@/lib/command-modifier';
+import { projectSaveShortcut } from '@/lib/command-modifier';
 
 const LibraryChooser = lazy(() => import('../library/LibraryChooser'));
 const SpiceModelChooser = lazy(
@@ -1081,21 +1081,17 @@ function PartProperties({
               !active ||
               event.key === 'Enter' ||
               event.key === 'Escape' ||
-              (isCommandModifier(event) && event.key.toLowerCase() === 's')
+              projectSaveShortcut(event)
             )
               event.preventDefault();
             event.stopPropagation();
             return;
           }
-          if (
-            onRequestSave &&
-            event.target instanceof HTMLInputElement &&
-            isCommandModifier(event) &&
-            event.key.toLowerCase() === 's'
-          ) {
+          const shortcut = projectSaveShortcut(event);
+          if (onRequestSave && event.target instanceof HTMLInputElement && shortcut) {
             event.preventDefault();
             event.stopPropagation();
-            if (save()) onRequestSave(event.shiftKey);
+            if (!event.repeat && save()) onRequestSave(shortcut === 'saveAs');
             return;
           }
           if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {

@@ -4,8 +4,8 @@ import { guardButtonActivation } from './button-activation';
 import { moveMenuFocus } from './ContextMenuGroups';
 import type { CanvasMenuAction } from './CanvasContextMenu';
 
-/** The action and its optional instructions stay in the same submenu. */
-export default function CanvasPromptMenu({
+/** Navigation runs immediately. Agent actions keep their optional prompt in this panel. */
+export default function CanvasSubmenu({
   anchor,
   label,
   maxLength,
@@ -16,9 +16,9 @@ export default function CanvasPromptMenu({
 }: {
   anchor: RefObject<HTMLButtonElement | null>;
   label: string;
-  maxLength: number;
+  maxLength?: number;
   items: CanvasMenuAction[];
-  onRun: (id: string, prompt: string) => void;
+  onRun: (id: string, prompt?: string) => void;
   onBack: () => void;
   onDismiss: () => void;
 }) {
@@ -43,7 +43,8 @@ export default function CanvasPromptMenu({
       const x =
         right + width <= innerWidth - 8 || bounds.left < innerWidth - bounds.right ? right : left;
       panel.style.left = Math.max(8, Math.min(x, innerWidth - width - 8)) + 'px';
-      panel.style.top = Math.max(8, Math.min(bounds.top, innerHeight - height - 8)) + 'px';
+      const top = trigger.getBoundingClientRect().top - 7;
+      panel.style.top = Math.max(8, Math.min(top, innerHeight - height - 8)) + 'px';
     };
     place();
     const observer = new ResizeObserver(place);
@@ -64,7 +65,7 @@ export default function CanvasPromptMenu({
       ref={menu}
       role="menu"
       aria-label={label}
-      className="select-popup canvas-context-menu canvas-prompt-menu"
+      className={`select-popup canvas-context-menu ${maxLength === undefined ? 'canvas-highlight-menu' : 'canvas-prompt-menu'}`}
       onCompositionStart={() => {
         composing.current = true;
       }}
@@ -111,17 +112,19 @@ export default function CanvasPromptMenu({
         moveMenuFocus(event);
       }}
     >
-      {items.map(({ id, icon: Icon, label: name, disabled }) => (
+      {items.map(({ id, icon: Icon, label: name, disabled, description }) => (
         <button
           key={id}
           type="button"
-          role="menuitemradio"
-          aria-checked={id === selected?.id}
+          role={maxLength === undefined ? 'menuitem' : 'menuitemradio'}
+          aria-checked={maxLength === undefined ? undefined : id === selected?.id}
           className="select-option"
-          title={name}
+          title={description || name}
+          aria-description={description}
           disabled={disabled}
           onClick={() => {
             if (composing.current) return;
+            if (maxLength === undefined) return onRun(id);
             if (id === selectedId) input.current?.focus();
             else setSelectedId(id);
           }}

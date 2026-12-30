@@ -44,10 +44,10 @@ const {
 const marker = (name: string) => path.join(path.dirname(name), `~${path.basename(name)}.lck`);
 const win = process.platform === 'win32';
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, options?: { lockDesignFiles: boolean }) {
   const parent = await realpath(tmpdir());
   const dir = await mkdtemp(path.join(parent, 'openpe-project-locks-'));
-  const grants = new FileGrants();
+  const grants = new FileGrants(options);
   t.after(async () => {
     grants.clear();
     assert.equal(path.dirname(await realpath(dir)), await realpath(parent));
@@ -103,6 +103,45 @@ async function checkLocked(file: string) {
   }
   await assertWindowsWriteBlocked(file);
 }
+
+test('development leaves designs writable and foreign markers intact across Open, Save and Save as', async (t) => {
+  const { dir, grants, blank } = await fixture(t, { lockDesignFiles: false });
+  const file = await blank('Active');
+  const sheet = file.replace('.kicad_pro', '.kicad_sch');
+  await writeFile(marker(file), 'another editor');
+  const bundle = await readNativeProject(file);
+  const fileId = grants.create(file);
+  acceptNativeProject(grants, fileId, bundle);
+  await (await open(file, 'r+')).close();
+  await (await open(sheet, 'r+')).close();
+  await assert.rejects(lstat(marker(sheet)), { code: 'ENOENT' });
+  const copy = path.join(dir, 'Copy.kicad_pro');
+  const save = createNativeSave({
+    parseProject,
+    projectNativeFiles,
+    fileGrants: grants,
+    showSaveDialog: async () => ({ canceled: false, filePath: copy }),
+    prepareProjectFiles: async () => {},
+    atomicWrite,
+  });
+  const edited = (await readFile(sheet, 'utf8')) + '\n';
+  const source = serializeProject(
+    replaceNativeProjectFile(projectFromNativeFiles(bundle), path.basename(sheet), edited),
+  );
+  await save({ source, fileId });
+  assert.equal(await readFile(sheet, 'utf8'), edited);
+  await assert.rejects(lstat(marker(sheet)), { code: 'ENOENT' });
+  const external = edited + '\n';
+  await writeFile(sheet, external);
+  await assert.rejects(save({ source, fileId }), /changed on disk/);
+  assert.equal(await readFile(sheet, 'utf8'), external);
+  await save({ source, fileId, saveAs: true });
+  assert.equal(grants.get(fileId), copy);
+  await (await open(copy, 'r+')).close();
+  assert.ok(!(await readdir(dir)).some((name) => name.endsWith('.lck')));
+  grants.release(fileId);
+  assert.equal(await readFile(marker(file), 'utf8'), 'another editor');
+});
 
 test('accepted EMC designs keep their write protection until project release, including .FCStd', async (t) => {
   const { dir, grants, blank } = await fixture(t);

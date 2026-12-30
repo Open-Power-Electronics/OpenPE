@@ -30,7 +30,7 @@ EMC uses its [pinned offline models](../components/models.md). Clicking an expos
 
 Board/copper/mask/silk reflect thickness, cutouts and drills; copper fills use 80% opacity. [Assembly](README.md) owns supported models and CAD geometry.
 
-Fit uses visible world bounds, including transparent covers and excluding hidden/suppressed objects, with a finite empty fallback. Fit and Isometric view use the equal-axis isometric direction, native Z up, and clear inertia. Space on the active canvas invokes Fit once per press; inputs, overlays, composition and held pointer gestures retain keyboard ownership. Projection changes preserve pose, orbit target and target-plane scale. Zoom/PNG preserve the camera.
+Fit uses visible world bounds, including transparent covers and excluding hidden/suppressed objects, with a finite empty fallback. Fit and Isometric view use the equal-axis isometric direction, native Z up, and clear inertia. Space on the active canvas [frames highlights](../design/panels.md#fitting-highlights) or invokes Fit once per press. Inputs, overlays, composition and held pointer gestures retain keyboard ownership. Projection changes preserve pose, orbit target and target-plane scale. Zoom/PNG preserve the camera.
 
 A lower-left three-dimensional ruler shows native X/Y/Z axes with thin rounded axis strokes and one small circular labelled endpoint per axis in muted red/green/blue. Its origin stays fixed in the lower-left overlay while its axes scale around that intersection. The overlay sits 4 px above the drawing bottom and occupies 112 × 116 px with a fixed centered millimetre value below the axes, 18 px above the drawing bottom and sharing Layout scale typography. It rotates with the camera and selects preferred engineering lengths that keep its arms between 28 and 42 px before projection at the camera target plane, including extreme zoom levels; zoom, projection and resize update its scale without moving the number.
 
@@ -50,7 +50,7 @@ While Render is on, show Samples, Scale and Rotation in three compact rows below
 
 When both groups are open, scroll Views just enough to expose the distance control without moving the canvas. Drag to preview a Render value and release to apply it. Escape cancels the drag. Keyboard adjustments apply immediately.
 
-Full lighting and colour controls remain in Settings → Render.
+Full lighting and colour controls remain in Settings → Workspace → Render.
 
 ### Viewport preparation and progress
 

@@ -56,11 +56,13 @@ export default function SchematicVisualization({
   pages,
   boardNets,
   visibility,
+  located,
   children,
 }: {
   pages: readonly SheetPage[];
   boardNets?: readonly { name: string }[];
   visibility: ReturnType<typeof useSchematicNetVisibility>;
+  located?: string;
   children: ReactNode;
 }) {
   const [tab, setTab] = useState<Tab>('objects');
@@ -87,6 +89,16 @@ export default function SchematicVisualization({
   }, [index, boardNets]);
   const { highlight, warning } = useMemo(() => {
     if (index && selected) return { highlight: index.whole(selected) };
+    if (!tag && located) {
+      const color = 'var(--schematic-selection-ink)';
+      const highlight: SchematicHighlight = {
+        color,
+        symbols: new Map([[located, color]]),
+        markers: new Set(),
+        wires: new Map(),
+      };
+      return { highlight };
+    }
     if (!tag || !groups) return {};
     try {
       if (index) return { highlight: index.tagged(colors, groups.owners, tag.color) };
@@ -94,7 +106,7 @@ export default function SchematicVisualization({
       return { warning: (reason as Error).message };
     }
     return {};
-  }, [index, selected, groups, colors, tag]);
+  }, [index, selected, groups, colors, tag, located]);
 
   return (
     <PanelContext.Provider

@@ -84,7 +84,7 @@ include `tests/assembly/resource-capabilities.test.ts`,
 | Component STEP | `tests/parts/component-cad.test.ts`, `tests/assembly/component-step-scene.test.ts`, `scripts/ui/schematic/component-drawing.mjs --model-cad`, `tests/assembly/resource-capabilities.test.ts`, `tests/assembly/component-model-service.test.ts`, opt-in `tests/cad/kernel-native.test.ts` |
 | [Panel Find](../design/panels.md#panel-find) | `tests/workspace/panel-find.test.ts`, `scripts/ui/workspace/panel-find.mjs`, `scripts/ui/assembly/checks.mjs` |
 | Tags and net highlighting | `tests/parts/component-tags.test.ts`, `tests/schematic/net-highlight.test.ts`, `tests/pcb/tag-paths.test.ts`, `scripts/ui/layout/tag-paths.mjs`, `scripts/ui/assembly/tags.mjs` |
-| [Cross-mode component highlighting](../design/panels.md#cross-mode-component-highlighting) | `tests/parts/component-highlight.test.ts` |
+| [Cross-mode component highlighting](../design/panels.md#cross-mode-component-highlighting) | `tests/parts/component-highlight.test.ts` and `scripts/ui/workspace/highlight-fit.mjs` cover drawing links, the Highlight submenu and Source navigation. |
 
 ## Project, runtime and desktop checks
 
@@ -99,6 +99,8 @@ include `tests/assembly/resource-capabilities.test.ts`,
 | Full editing workflows | `scripts/ui/examples/home-editing.mjs`; `scripts/ui/examples/emc-editing-workflow.mjs` |
 | Board inclusion and canvas modes | `tests/schematic/section.test.ts`, `tests/parts/part-properties-presentation.test.ts`, `scripts/ui/drawing/annotations.mjs` and `scripts/ui/layout/priority.mjs` |
 | Deferred loading/retention | `scripts/ui/workspace/startup.mjs`; `scripts/ui/drawing/render-isolation.mjs`; `scripts/ui/project/source-retention.mjs` |
+| [Split editor](../design/shell.md#split-editor) | `tests/workspace/editor-panes.test.ts` and `scripts/ui/workspace/editor-panes.mjs` cover tab assignment, focus, resizing, dock visibility, collapsing the Source file list, Source validation and shared undo. |
+| [Fitting highlights](../design/panels.md#fitting-highlights) | `scripts/ui/workspace/highlight-fit.mjs` checks Space on net and tag highlights, pane isolation, input composition and board Fit fallback across the three drawing editors. |
 | Presentation work | `scripts/ui/drawing/canvas-render-performance.mjs`; `scripts/ui/layout/render-performance.mjs`; `scripts/ui/assembly/render-performance.mjs`; `scripts/ui/workspace/analysis-sidebar-resize.mjs` (SPICE and Layout Thermal grips, shared widths and camera/native retention) |
 | 2D graphics | `tests/drawing/gpu.test.ts`, `tests/drawing/grid.test.ts`, `scripts/ui/drawing/gpu.mjs` (backend, SVG, reversal, loss and export pixels), `scripts/e2e/drawing.mjs` (isolated production Electron, WebGPU recovery, SVG, EMC Flyback preview, commit, undo and native files) |
 | Annotation presentation | `scripts/ui/drawing/annotation-outlines.mjs` (curved/transformed SVG geometry, zoom, capture/export); `scripts/ui/drawing/annotations.mjs` (Schematic/Layout/Assembly workflows) |

@@ -11,6 +11,7 @@ import {
   box,
   bevelStock,
   caseFinish,
+  edgeBay,
   round,
   roundedStock,
   place,
@@ -54,9 +55,10 @@ export function converterCase(
     color: string,
     material: MachiningPart['material'] = 'plastic',
     footprintId?: string,
+    key = name,
   ) {
     parts.push({
-      id: stable('case:' + name),
+      id: stable('case:' + key),
       name,
       material,
       color,
@@ -92,50 +94,66 @@ export function converterCase(
   const lid: MachiningCut[] = [];
   const vent = (x: number, y: number, length: number, angle: number) =>
     lid.push(...roundSlotCuts(vec(x, y, z), length, 2.4, 6, angle));
-  const window = (x: number, y: number, a: number, b: number) =>
-    lid.push(place(roundedStock(a, b, 6, 1.3), x, y, z));
-  const front = (x: number, length: number) =>
-    pan.push(place(wallWindow('XZ', length, 12, 8, 1.5), x, d + 7.5, 6.1));
+  const open = (bay: ReturnType<typeof edgeBay>) => {
+    pan.push(bay(-1, top + 1));
+    lid.push(bay(z - 3, z + 3));
+  };
   const j1 = anchor('J1'),
     j2 = anchor('J2');
   if (code === 'BUCK') {
-    for (const j of [j1, j2]) {
-      assert.equal(j.angle, 0);
-      front(j.x + 2.5, 13);
-      window(j.x + 2.5, j.y, 12, 9);
-    }
-    // Narrow upright shell. Centre the stepped exhaust over the choke.
+    assert.deepEqual(
+      [j1.x, j1.y, j1.angle, j2.x, j2.y, j2.angle],
+      [7.875, 65.5, 0, 26.75, 65.5175, 0],
+    );
+    // Two individual mouths retain a divider between input and output.
+    for (const j of [j1, j2]) open(edgeBay(j.x - 5, j.y - 7, j.x + 10, d + 12, 2.5));
     for (const [i, length] of [16, 23, 30, 30, 23, 16].entries())
       vent(cx + 4, 11 + 6.5 * i, length, 0);
-    for (const x of [-7.5, w + 7.5])
-      for (const mid of [-2, 3, 8]) pan.push(place(wallWindow('YZ', 38, 2.4, 6, 1), x, cy, mid));
+    // Comb the overhanging sides down to a 2 mm web. A horizontal slot
+    // through each bank leaves a line of fins above and below it.
+    for (const x of [-11, w + 11]) {
+      for (let i = 0; i < 10; i++) pan.push(place(box(6, 3.5, 30), x, 6 + 6.5 * i, 3));
+      pan.push(place(wallWindow('YZ', 54, 4, 13, 1.8), x, cy, 5));
+    }
   } else if (code === 'ACF') {
-    assert.deepEqual([j1.x, j1.y, j2.x, j2.y], [8.255, 40.5129, 51.435, 3.6829]);
+    assert.deepEqual(
+      [j1.x, j1.y, j1.angle, j2.x, j2.y, j2.angle],
+      [8.255, 40.5129, 0, 51.435, 3.6829, 0],
+    );
     // The J1 tongue projects 8.128 mm past the front edge. Extend the
     // cavity under J1 only. Cut the same shoulder into pan and cover.
     const neck = 18;
     pan.push(inner(neck + 3, shoulder + 2, (neck - 9) / 2, d + 5 - shoulder / 2));
     const relief = (height: number, mid: number) =>
       place(
-        roundedStock(w + 12 - neck, shoulder + 3, height, 2.5),
-        (w + 12 + neck) / 2,
+        roundedStock(w + 23 - neck, shoulder + 3, height, 2.5),
+        (w + 23 + neck) / 2,
         d + 10.5 - shoulder / 2,
         mid,
       );
     pan.push(relief(top - floor + 6, (top + floor - 3) / 2));
     lid.push(relief(6, z));
-    for (const j of [j1, j2]) window(j.x, j.y, 8.5, 7);
+    // Leave the bottom 3 mm of each side as a mounting flange. Both
+    // pairs of slotted holes sit outside the wall and the edge saddles.
+    for (const x of [-14.5, w + 14.5]) {
+      pan.push(place(box(11, d + 22, top - floor + 2), x, cy, (top + floor) / 2 + 1));
+      for (const y of [2, 34]) pan.push(place(roundedStock(4.5, 11, 6, 2.2), x, y, floor - 1.5));
+    }
+    // Short vertical headers on opposite edges. Expose both rows of
+    // contacts and leave space to grasp the plug from either side.
+    open(edgeBay(1.5, j1.y - 6, 15, d + 13, 3));
+    open(edgeBay(44.5, -13, 58, j2.y + 6, 3));
     for (const [i, length] of [14, 18, 22, 22, 18, 14].entries())
       vent(12 + i * 6.4, 17, length, 64);
     for (const x of [-7.5, w + 7.5])
       for (let i = 0; i < 5; i++)
         pan.push(place(wallWindow('YZ', 2.8, 11, 6, 1.3), x, 7.5 + 5 * i, 3.5));
   } else if (code === 'SEPIC') {
-    for (const j of [j1, j2]) {
-      assert.equal(Math.abs(j.angle), 180);
-      front(j.x - 2.5, 13);
-      window(j.x - 2.5, j.y, 12, 9);
-    }
+    assert.deepEqual([j1.x, j1.y, j2.x, j2.y], [20, 42, 40, 42]);
+    for (const j of [j1, j2]) assert.equal(Math.abs(j.angle), 180);
+    // Both wire faces point toward -Y. Expose the inboard approach as
+    // well as the screws and make a single cable shelf along the front.
+    open(edgeBay(8, 28, 47, d + 13, 4));
     for (const key of ['RV1', 'RV2', 'RV3']) {
       const p = anchor(key);
       lid.push(place(round(4.6, 6), p.x, p.y, z));
@@ -145,7 +163,7 @@ export function converterCase(
       for (const mid of [0, 6, 12])
         pan.push(place(wallWindow('XZ', 25, 2.8, 6, 1.3), x, -7.5, mid));
     for (const [i, length] of [14, 18, 22, 26, 26, 22, 18].entries())
-      vent(35 + i * 9, 17, length, 90);
+      vent(35 + i * 9, 16, length, 90);
   }
   const corners = [-3.1, w + 3.1].flatMap((x) =>
     [-3.1, d + 3.1 - (x > 0 ? shoulder : 0)].map((y) => ({ x, y })),
@@ -161,17 +179,37 @@ export function converterCase(
     }
   part(
     'Recessed tray',
-    place(stock(w + 18, d + 18, top - floor + 3, corner), cx, cy, (top + floor - 3) / 2),
+    place(
+      stock(w + (code === 'BUCK' ? 26 : forward ? 40 : 18), d + 18, top - floor + 3, corner),
+      cx,
+      cy,
+      (top + floor - 3) / 2,
+    ),
     pan,
     finish.body,
   );
   part(
-    'Clear service cover',
+    code === 'BUCK' ? 'Clear service cover' : forward ? 'Stepped cover' : 'Adjustment cover',
     place(stock(w + 18, d + 18, 3, corner), cx, cy, z),
     lid,
     finish.cover,
-    'pmma',
+    code === 'BUCK' ? 'pmma' : 'plastic',
+    undefined,
+    'Clear service cover',
   );
+  if (code === 'SEPIC') {
+    // A contrasting raised instrument panel groups the three adjustments.
+    const bezel = ['RV1', 'RV2', 'RV3'].map((ref) => {
+      const { x, y } = anchor(ref);
+      return place(round(7, 4), x, y, top + 4);
+    });
+    part(
+      'Adjustment bezel',
+      place(bevelStock(45, 18, 2, 3), 74, 40.5, top + 4),
+      bezel,
+      finish.body,
+    );
+  }
   for (const [i, { x, y }] of corners.entries()) {
     const tag = 'Corner ' + (i + 1) + ' ';
     part(

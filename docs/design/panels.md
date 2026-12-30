@@ -34,9 +34,9 @@ Visualization → Tags opens directly on the tag list with color, name and press
 
 Custom adjustments commit together when the palette closes. A valid HEX entry commits on Enter or blur. Each color change updates all members in one undo step. Choosing the current color leaves history unchanged. Escape in the HEX field or a second click on the tag swatch dismisses the draft. Keep invalid text across tabs and views and block stale edits. Tags without a current member have a read-only swatch.
 
-Select one tag to highlight it across all three editors and clear their net highlights. Highlighting a net in any editor clears the shared tag. Switching tabs leaves the current highlight unchanged. Clearing a highlight leaves the previous choice off. Selecting another replaces it. Activating the pressed row clears the highlight and keeps keyboard focus there.
+Select a tag to highlight it across the three drawing editors and clear their net highlights. [Source](../projects/source.md#component-highlights) marks matching native records in the open file. Highlighting a net in any editor clears the shared tag. Switching tabs leaves the current highlight unchanged. Clearing a highlight leaves the previous choice off. Selecting another replaces it. Activating the pressed row clears the highlight and keeps keyboard focus there.
 
-Hover over the name for up to 24 component references. Keep geometry warnings and edit errors inline. Schematic uses the tag color for members, connecting wires at their original widths, junctions and participating labels and power symbols. Other branches stay at 25% opacity. Layout draws tagged footprints and pads over the board at the 20% background opacity used for net highlighting. [Routed connections](../layout/display.md#tag-connections) follow the board’s actual bends, widths and via sizes.
+Hover over the name for up to 24 component references. Keep geometry warnings and edit errors inline. Schematic uses the tag color for members, connecting wires at their original widths, junctions and participating labels and power symbols. Schematic and Layout keep unrelated geometry at 40% opacity. Layout highlights [component bodies](../layout/display.md#tag-connections), participating pads, drills and references without adding a frame. [Routed connections](../layout/display.md#tag-connections) follow the board’s actual bends, widths and via sizes.
 
 Only airwires use dashed pad-to-pad lines. Interactive Assembly tints matching component models and projects the [tag connections](../assembly/README.md#assembly-tag-inspection) onto the 3D board. By default, matching components remain more visible than other parts. Render and image exports omit the highlights. The highlight belongs to the mounted project across editors and leaves selection, camera, design data and undo unchanged.
 
@@ -51,10 +51,24 @@ color across the middle 74% of each trace and the inset pad faces together so
 their joins stay continuous. Vias and dashed airwires retain the tag color.
 Each sheet has a tag tint
 with a layer-colored outline and hatching. Front and back hatching slopes in
-opposite directions. Inner layers use distinct angles. Layout uses 60% overlay
-opacity for traces and contacts and 50% for the sheet group, with a 36% pattern
-background for an effective 18% tint. Assembly starts at 60% and follows the
+opposite directions. Inner layers use distinct angles. Layout uses 92% overlay
+opacity for traces and contacts and 80% for the sheet group, with a 48% pattern
+background for an effective 38.4% tint. Assembly starts at 90% and follows the
 Workspace transparency preference. The overlay has uniform opacity through bends. The highlights are static. In Assembly, shade the open rim and both sides of each [plated barrel](../assembly/README.md#assembly-tag-inspection) in the highlight color. Exploded views show static guides to displaced pins.
+
+### Fitting highlights
+
+Clicking a net or tag name to highlight it returns focus to that pane's canvas.
+Keyboard activation and clearing the pressed row keep focus on the list.
+Press Space on the active canvas to center and scale the visible highlighted
+geometry, including offscreen members and connections on the current sheet or
+board. Leave room around small targets such as a single pad. Assembly keeps
+the current viewing direction and projection. The other pane, selection and
+undo history stay unchanged.
+
+With no visible net or tag highlight, Space uses the editor's usual Fit action.
+Ordinary selection alone does not change the target. Input fields, dialogs,
+composition and Assembly sketch tools retain their keyboard behavior.
 
 ### Selection and drag preferences
 
@@ -90,7 +104,7 @@ Composition, key code 229 and repeated navigation keys cannot open, navigate or 
 
 ## Cross-mode component highlighting
 
-With one component selected, the Schematic, Layout and Assembly canvas menus offer Highlight in the other two modes. These actions share the original ComponentHighlight icon, a component lead pointing into a destination view with a solid highlighted node and the shared monochrome stroke. Schematic field selections resolve to their component. Selecting an action switches mode, centers the corresponding symbol or footprint and uses the destination's existing visible-selection highlight. The explicit component jump takes precedence over a delayed initial whole-schematic Fit. Red locator markers belong to rule-check locating. Assembly retains its camera orientation while centering the component. Highlighting uses native `symbolId` associations. Board-only footprints can highlight between Layout and Assembly. Missing, ambiguous or removed associations disable the relevant action with a full hover/accessibility explanation.
+With one component selected, open **Highlight** in the context menu and choose another editor. Hover, click or press Right to open the submenu. Left or Escape returns to Highlight. Each destination uses its view icon. Schematic fields resolve to their component. [Source](../projects/source.md#component-highlights) locates the native record. Drawing views center the linked symbol or footprint and dim unrelated components without adding a frame. The explicit component jump takes precedence over a delayed initial whole-schematic Fit. Red locator markers belong to rule-check locating. Assembly retains its camera orientation while centering the component. Highlighting uses native `symbolId` associations. Board-only footprints can highlight between Layout, Assembly and their PCB record in Source. Missing, ambiguous or removed associations disable the relevant action with a full hover/accessibility explanation.
 
 Pending Source, project close, PCB synchronization and unapplied Assembly drafts block cross-mode highlighting. Re-resolve the current target before navigating and guard the resulting focus request by project revision, active editor and board identity. Navigation, deactivation and another dialog revoke pending requests. Respect destination layer visibility and selection filters; Assembly reports when its component display or selection is disabled rather than changing those settings. The operation changes presentation only: preserve native bytes, undo, dirty state, placement, copper, models, fills and resource caches. Reuse the existing 2D focus and Assembly footprint-centering adapters without adding document mutations or resource fetches.
 

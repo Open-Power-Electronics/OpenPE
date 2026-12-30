@@ -1,32 +1,30 @@
 'use client';
 
-import {
-  Check,
-  ChevronRight,
-  Code2,
-  Copy,
-  FileCode2,
-  Folder,
-  FolderOpen,
-  LockKeyhole,
-  Save,
-} from 'lucide-react';
+import { ChevronRight, FileCode2, Folder, FolderOpen, LockKeyhole } from 'lucide-react';
 import {
   memo,
+  useCallback,
   useEffect,
   useId,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type KeyboardEvent,
   type ReactNode,
+  type Ref,
   type CSSProperties,
 } from 'react';
 import { Compartment, EditorSelection, EditorState, type Extension } from '@codemirror/state';
+import { redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
 import { EditorView } from '@codemirror/view';
 import { sourceExtensions, sourceLanguageForFile } from './source-extensions';
+import { sourceHighlights, useSourceHighlights, type SourceLinks } from './SourceHighlights';
+import type { SourceFocus } from './source-highlight';
 import EditorStatusBar from '../EditorStatusBar';
+import EditorHistoryButtons from '../EditorHistoryButtons';
+import SidebarToggle from '../SidebarToggle';
 import InspectorResize, { type InspectorSize } from '../InspectorResize';
 import ProjectPdfPreview from './ProjectPdfPreview';
 import SearchField from '../SearchField';
@@ -257,16 +255,17 @@ function SourceFileList({
 }
 
 function SourceEditor({
+  componentFocus,
+  links,
+  toggleFilesRef,
   value,
   pending,
   error,
   onChange,
-  onApply,
-  applyLabel = 'Apply',
-  draftActionsBlocked = false,
-  onCopy,
+  editingBlocked = false,
   status,
-  trailingAction,
+  revertAction,
+  projectHistory,
   ruleStatus,
   rulePanel,
   active = true,
@@ -277,16 +276,17 @@ function SourceEditor({
   directories = [],
   fileError = '',
 }: {
+  toggleFilesRef?: Ref<() => void>;
+  componentFocus?: SourceFocus | null;
+  links?: SourceLinks;
   value: string;
   pending: boolean;
   error: string;
   onChange: (value: string) => void;
-  onApply: () => void;
-  applyLabel?: string;
-  draftActionsBlocked?: boolean;
-  onCopy: () => void;
+  editingBlocked?: boolean;
   status?: string;
-  trailingAction?: ReactNode;
+  revertAction?: ReactNode;
+  projectHistory?: ReactNode;
   ruleStatus?: ReactNode;
   rulePanel?: ReactNode;
   active?: boolean;
@@ -309,7 +309,6 @@ function SourceEditor({
   const selectedFile = files?.find((file) => file.name === fileName);
   const isObservation = selectedFile?.observation;
   const readOnly = !!selectedFile?.readOnly;
-  const fileLabel = fileName;
   const pdf = selectedFile?.pdf;
   const language = sourceLanguageForFile(fileName);
   const format = pdf
@@ -329,6 +328,9 @@ function SourceEditor({
   const host = useRef<HTMLDivElement>(null);
   const sourceContent = useRef<HTMLDivElement>(null);
   const fileList = useRef<HTMLDivElement>(null);
+  const [fileListVisible, setFileListVisible] = useState(true);
+  const toggleFiles = useCallback(() => setFileListVisible((shown) => !shown), []);
+  useImperativeHandle(toggleFilesRef, () => toggleFiles, [toggleFiles]);
   const [fileListSize, setFileListSize] = useState<InspectorSize>({});
   const editor = useRef<EditorView | null>(null);
   const props = useRef({ value, onChange, fileName, readOnly });
@@ -339,20 +341,27 @@ function SourceEditor({
   );
   const accessibility = useRef(new Compartment());
   const extensions = useRef<(name: string) => Extension[]>(() => []);
-  const [cursor, setCursor] = useState({ line: 1, column: 1 });
+  const [cursor, setCursor] = useState({ line: 1, column: 1, canUndo: false, canRedo: false });
+  function updateCursor(state: EditorState) {
+    const head = state.selection.main.head;
+    const line = state.doc.lineAt(head);
+    setCursor({
+      line: line.number,
+      column: head - line.from + 1,
+      canUndo: undoDepth(state) > 0,
+      canRedo: redoDepth(state) > 0,
+    });
+  }
 
   useEffect(() => {
     extensions.current = (name) => [
       sourceExtensions(undefined, name),
+      sourceHighlights,
       accessibility.current.of([]),
       EditorView.updateListener.of((update) => {
         if (update.docChanged && !props.current.readOnly)
           props.current.onChange(update.state.doc.toString());
-        if (update.docChanged || update.selectionSet) {
-          const head = update.state.selection.main.head;
-          const line = update.state.doc.lineAt(head);
-          setCursor({ line: line.number, column: head - line.from + 1 });
-        }
+        if (update.docChanged || update.selectionSet) updateCursor(update.state);
       }),
     ];
     const view = new EditorView({
@@ -391,9 +400,7 @@ function SourceEditor({
         view.scrollDOM.scrollTop = 0;
         view.scrollDOM.scrollLeft = 0;
       }
-      const head = state.selection.main.head;
-      const line = state.doc.lineAt(head);
-      setCursor({ line: line.number, column: head - line.from + 1 });
+      updateCursor(state);
       return;
     }
     if (view.state.doc.toString() === value) return;
@@ -406,8 +413,7 @@ function SourceEditor({
       extensions: extensions.current(fileName),
     });
     view.setState(state);
-    const line = state.doc.lineAt(head);
-    setCursor({ line: line.number, column: head - line.from + 1 });
+    updateCursor(state);
   }, [value, fileName, visible]);
 
   useEffect(() => {
@@ -435,61 +441,56 @@ function SourceEditor({
     });
   }, [error, value, fileName, errorId, readOnly]);
 
+  const highlightMenu = useSourceHighlights(
+    editor, fileName, value, active, visible, isObservation || readOnly ? undefined : links, componentFocus,
+  );
+  // Undoing the last draft clears pending, but its redo still belongs to this file.
+  const fileHistory = isObservation || pending || cursor.canRedo;
+  const canEdit = !editingBlocked && !readOnly;
+  function editHistory(command: typeof undo) {
+    const view = editor.current;
+    if (!view || view.compositionStarted || !canEdit) return;
+    command(view);
+    view.focus();
+  }
+
   return (
     <section
       className="source-editor"
       aria-label="Project source"
+      aria-description={fileName}
       data-agent-private={readOnly || isObservation || undefined}
     >
-      <header className="source-editor-toolbar">
-        <span className="source-editor-title" aria-description={fileLabel || 'Project files'}>
-          <Code2 size={17} aria-hidden="true" /> <span>{fileLabel || 'Project files'}</span>
-        </span>
+      <header className="editor-toolbar source-tools" role="group" aria-label="Source tools">
+        <div className="editor-tool-group">
+          <SidebarToggle
+            side="left"
+            label="Toggle Source file list"
+            shortcut={active ? 'sourceFiles' : undefined}
+            visible={fileListVisible}
+            onToggle={toggleFiles}
+          />
+        </div>
         <div
-          className="source-editor-actions"
+          className="editor-tool-group editor-history-actions"
+          role="group"
+          aria-label="History"
           onKeyDown={guardButtonActivation}
           onKeyUp={guardButtonActivation}
+          onPointerDownCapture={(event) => {
+            if (editor.current?.compositionStarted) event.preventDefault();
+          }}
+          onClickCapture={(event) => {
+            if (editor.current?.compositionStarted) event.stopPropagation();
+          }}
         >
-          <button
-            type="button"
-            className="tool-button"
-            aria-label="Copy"
-            title="Copy"
-            disabled={!!pdf}
-            onClick={onCopy}
-          >
-            <Copy size={17} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className={isObservation ? 'source-write-action' : 'source-write-action tool-button'}
-            aria-label={applyLabel}
-            title={isObservation ? undefined : applyLabel}
-            aria-description={
-              readOnly
-                ? 'Read-only file'
-                : isObservation
-                  ? 'Save changes to this file'
-                  : 'Validate and apply all pending native file edits'
-            }
-            disabled={!pending || readOnly || draftActionsBlocked}
-            onPointerDown={(event) => {
-              if (editor.current?.compositionStarted) event.preventDefault();
-            }}
-            onClick={() => {
-              if (!editor.current?.compositionStarted) onApply();
-            }}
-          >
-            {isObservation ? (
-              <>
-                <Save size={16} aria-hidden="true" />
-                {applyLabel}
-              </>
-            ) : (
-              <Check size={17} aria-hidden="true" />
-            )}
-          </button>
-          {trailingAction}
+          {revertAction}
+          {fileHistory ? (
+            <EditorHistoryButtons
+              onUndo={canEdit && cursor.canUndo ? () => editHistory(undo) : undefined}
+              onRedo={canEdit && cursor.canRedo ? () => editHistory(redo) : undefined}
+            />
+          ) : projectHistory}
         </div>
       </header>
       <div
@@ -502,7 +503,7 @@ function SourceEditor({
         }
       >
         {files && files.length > 0 && (
-          <div className="source-editor-files" ref={fileList}>
+          <div className="source-editor-files" ref={fileList} hidden={!fileListVisible}>
             <SourceFileList
               files={files}
               directories={directories}
@@ -514,6 +515,7 @@ function SourceEditor({
         {files && files.length > 0 && (
           <InspectorResize
             target={fileList}
+            hidden={!fileListVisible}
             size={fileListSize}
             onResize={setFileListSize}
             label="Source file list"
@@ -527,6 +529,7 @@ function SourceEditor({
           />
         )}
         <div className="source-editor-code" ref={host} hidden={!!pdf} />
+        {highlightMenu}
         {pdf && (
           <ProjectPdfPreview fileId={pdf.fileId} id={pdf.id} name={fileName} visible={visible} />
         )}

@@ -13,6 +13,7 @@ import {
   bevelStock,
   box,
   caseFinish,
+  edgeBay,
   line,
   place,
   ring,
@@ -56,15 +57,16 @@ export function pfcEnclosure(project: Project, identity: (name: string) => strin
     cuts: MachiningCut[],
     color: string,
     material: MachiningPart['material'] = 'plastic',
+    key = name,
   ) => {
     parts.push({
-      id: identity('case:' + name),
+      id: identity('case:' + key),
       name,
       stock: { shape: stock.shape, center: stock.center },
       rotation: stock.rotation,
       origin: vec(minX, minY, 0),
       material,
-      opacity: material === 'pmma' ? caseFinish.coverOpacity : 1,
+      opacity: 1,
       color,
       cuts,
     });
@@ -80,32 +82,41 @@ export function pfcEnclosure(project: Project, identity: (name: string) => strin
   const finish = featuredFinish('boost-pfc');
   // The clipped upper housing, inlet skirt and mounting flange meet at
   // Z = -2 and -18.8. The open centre clears the projecting D16 leads.
-  const tray = [
-    place(bevelStock(116, 106, 34, 6), 50, 50, 13.6),
-    // Horizontal entry at the two terminal blocks.
-    place(box(6, 16, 15), -9.5, 44.295, 8),
-    place(box(6, 16, 15), 109.5, 76.453676, 8),
+  // Expose the wire faces and screws on the two opposite flanks.
+  // The much shorter vertical JSTs share an open ledge along the front.
+  const bays = [
+    edgeBay(-15, 35, 15, 53, 3),
+    edgeBay(86, 68, 115, 85, 3),
+    edgeBay(41, 90, 94, 110, 4),
   ];
+  const tray = [place(bevelStock(116, 106, 34, 6), 50, 50, 13.6), ...bays.map((bay) => bay(0, 31))];
   for (const [i, height] of [11, 16, 21, 24, 21, 16, 11].entries())
     tray.push(place(wallWindow('YZ', 3.6, height, 7, 1.6), 109.5, 14 + 7 * i, 13.6));
   add('Insulating tray', place(bevelStock(122, 112, 31.2, 8), 50, 50, 13.6), tray, finish.body);
-  const lid = bores(30.7);
-  // A full turn of radial vents follows the toroidal inductor.
-  for (const { x, y, turn } of ring(25.6, 16.975, 10.5, 8))
-    lid.push(...roundSlotCuts(vec(x, y, 30.7), 11, 3, 6, turn));
-  // JST connectors face up, with separate access for each loom.
-  for (const [x, width] of [
-    [50.175, 13],
-    [68.3, 19],
-    [85.5, 11],
-  ])
-    lid.push(place(box(width, 11, 6), x, 96.5, 30.7));
+  const lid = [...bores(30.7), ...bays.map((bay) => bay(28, 34))];
+  // One rounded rectangle per spoke leaves capacity for the hatch.
+  for (const { x, y, turn } of ring(25.6, 16.975, 10.5, 8)) {
+    const slot = place(roundedStock(11, 3, 6, 1.4), x, y, 30.7);
+    slot.rotation.z = turn;
+    lid.push(slot);
+  }
+  // Removable plate over the controller, between the JST shelf and L1.
+  const hatch = line(64.5, 40, 8, 0, 5).map(({ x, y }) =>
+    place(roundedStock(20, 2.5, 5, 1.2), x, y, 33.2),
+  );
+  const screws = [50.5, 78.5].flatMap((x) => [31, 84].map((y) => ({ x, y })));
+  lid.push(place(bevelStock(23, 46, 6, 2), 64.5, 57.5, 30.7));
+  for (const { x, y } of screws) {
+    lid.push(place(round(2.6, 6), x, y, 30.7));
+    hatch.push(place(round(2.9, 5), x, y, 33.2));
+  }
   add(
-    'Clear service cover',
+    'Radial vent cover',
     place(bevelStock(122, 112, 3, 8), 50, 50, 30.7),
     lid,
     finish.cover,
-    'pmma',
+    'plastic',
+    'Clear service cover',
   );
   const skirt = [place(bevelStock(116, 106, 20, 6), 50, 50, -10.4)];
   for (const y of [-4.5, 104.5])
@@ -118,6 +129,24 @@ export function pfcEnclosure(project: Project, identity: (name: string) => strin
   for (const x of [-17, 117])
     for (const y of [12, 88]) flange.push(...roundSlotCuts(vec(x, y, -20.3), 14, 5, 6, 90));
   add('Slotted mounting flange', place(roundedStock(146, 112, 3, 5), 50, 50, -20.3), flange, trim);
+  add(
+    'Controller hatch',
+    place(bevelStock(35, 60, 2, 3), 64.5, 57.5, 33.2),
+    hatch,
+    silver,
+    'aluminium',
+  );
+  for (const [i, { x, y }] of screws.entries()) {
+    const name = 'Hatch ' + (i + 1);
+    add(name + ' shank', place(round(2.5, 5), x, y, 31.7), [], trim, 'aluminium');
+    add(
+      name + ' socket head',
+      place(round(4.5, 1.5), x, y, 34.95),
+      [place({ kind: 'hexagon', acrossFlatsMm: 2, heightMm: 2 }, x, y, 35.9)],
+      trim,
+      'aluminium',
+    );
+  }
   for (const [i, [x, y]] of posts.entries()) {
     const name = 'Station ' + (i + 1) + ' ';
     const inside = x < 0 ? 1 : -1;

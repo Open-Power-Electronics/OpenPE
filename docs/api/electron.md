@@ -38,7 +38,7 @@ The [Recent and example contracts](../projects/desktop.md#project-opening-and-re
 | `newFile()` | None | `fileId:string` for a new project without a native destination. |
 | `recoverFile(projectKey, digest, unsaved)` | Project identity and `savedDigest` from recovery, and whether it has unsaved edits | `{fileId,warning?}` for the recovered project, or `{fileId,source,filename,projectKey,savedDigest}` when changed files on disk replace one without unsaved edits. |
 | `openDefaultExample(key, onProgress?)` | Bundled or discovered opaque example key and optional read callback | `{id,source,fileId,filename,projectKey,warning?}` from the original native example directory, retaining actual filenames. |
-| `releaseFile(fileId)` | Opaque grant ID | `void`; releases only that grant. Rejects if a KiCad lock file remains, with the grant revoked. |
+| `releaseFile(fileId)` | Opaque grant ID | Returns `void` and releases only that grant. If OpenPE cannot remove its own [KiCad lock marker](../projects/save.md#editing-in-one-application-at-a-time), it revokes the grant and rejects the call. |
 
 The [opening progress contract](../projects/desktop.md#recent-projects-and-progress)
 defines per-request callbacks for native and Recent opens, example files,

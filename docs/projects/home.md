@@ -68,7 +68,7 @@ Examples shows six cards by default, including any starred projects that fit. Ne
 
 Recent pages by one row and Examples by two. Swipe horizontally or use the previous and next arrows to move between pages in each section independently. Hide navigation if all cards fit. Adjacent pages are inert and only the active page loads previews. Bounded host discovery adds a separate Local projects group when present. Cards have full-width 112 px previews above a soft rule, padded names/concise factual descriptions and a 12 px gap.
 
-Under **Settings → Appearance → Advanced → Home**, **Home cards per row** sets a shared column count for all sections (1–6, default 3). Narrow sections reduce the column count to fit. A change to the effective column count returns to the first page. The column setting survives a restart. Appearance Reset restores three columns.
+In **Settings → Appearance → Home**, select a preview under **Cards per row** to set the shared column count for all sections (1–6, default 3). Narrow sections reduce the column count to fit. A change to the effective column count returns to the first page. The column setting survives a restart. Reset on the Home tab restores three columns.
 
 Use semibold section/card titles, balanced hero text and a small accent-coloured arrow on card hover or keyboard focus.
 

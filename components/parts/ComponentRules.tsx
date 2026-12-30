@@ -14,7 +14,7 @@ import {
   type ComponentRule,
   type ComponentRuleState,
 } from '@/lib/component-rules';
-import { isCommandModifier } from '@/lib/command-modifier';
+import { projectSaveShortcut } from '@/lib/command-modifier';
 import type { PadPlacementRule, PadPlacementRuleState } from '@/lib/pad-placement-rules';
 import type { StartComponentRuleTargetPick } from './component-rule-target';
 import ComponentTags from './ComponentTags';
@@ -595,7 +595,7 @@ export default function ComponentRules({
             (event.key === ' ' &&
               (event.target instanceof HTMLButtonElement ||
                 (event.target instanceof HTMLInputElement && event.target.type === 'checkbox'))) ||
-            (isCommandModifier(event) && event.key.toLowerCase() === 's')
+            projectSaveShortcut(event)
           )
             event.preventDefault();
           event.stopPropagation();
@@ -765,15 +765,17 @@ export default function ComponentRules({
                         void commitDistance(row);
                     }}
                     onKeyDownCapture={(event) => {
-                      if (isCommandModifier(event) && event.key.toLowerCase() === 's') {
+                      const shortcut = projectSaveShortcut(event);
+                      if (shortcut) {
                         event.preventDefault();
                         event.stopPropagation();
                         if (
+                          event.repeat ||
                           (newRow && row.key !== newRowKey) ||
                           [...drafts.keys()].some((key) => key !== row.key)
                         )
                           return;
-                        const saveAs = event.shiftKey;
+                        const saveAs = shortcut === 'saveAs';
                         if (requestSave.current)
                           void commitDistance(row, distanceInputSelector).then((committed) => {
                             if (committed && !composing.current) requestSave.current?.(saveAs);

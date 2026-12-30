@@ -9,7 +9,6 @@ import {
   type RenderColor,
 } from './model-render-settings';
 import ColorField, { parseHexColor } from '../../ColorField';
-import { RenderParameter } from './ModelRenderControls';
 import useCanvasBrightness from '../../useCanvasBrightness';
 import { saveModelRenderSettings, useModelRenderSettings } from './useModelRenderSettings';
 
@@ -45,7 +44,9 @@ export default function ModelRenderSettings({ ref }: { ref: Ref<RenderSettingsHa
     },
     save() {
       if (composing.current) return false;
-      const next = { ...settings };
+      // Only the Assembly editor owns the three render rulers.
+      const { samples, scale, rotation } = saved ?? defaultRenderSettings;
+      const next = { ...settings, samples, scale, rotation };
       let changed = draft !== null;
       for (const key of Object.keys(texts) as RenderColor[]) {
         const text = texts[key];
@@ -125,7 +126,7 @@ export default function ModelRenderSettings({ ref }: { ref: Ref<RenderSettingsHa
   }
   return (
     <div
-      className="settings-pane-content render-settings"
+      className="render-settings"
       onCompositionStart={() => {
         composing.current = true;
       }}
@@ -134,9 +135,6 @@ export default function ModelRenderSettings({ ref }: { ref: Ref<RenderSettingsHa
       }}
     >
       <span ref={surface} hidden style={{ backgroundColor: 'var(--canvas)' }} />
-      <div className="settings-section-header">
-        <h3 className="settings-section-heading">Render</h3>
-      </div>
       {disabled && (
         <p role="alert" className="dialog-error">
           Could not read Render settings. Reset to restore defaults.
@@ -147,27 +145,10 @@ export default function ModelRenderSettings({ ref }: { ref: Ref<RenderSettingsHa
           {error}
         </p>
       )}
-      <div className="workspace-settings">
+      <div className="settings-groups">
         <section>
-          <h4 className="settings-group-heading">Image quality</h4>
-          <div className="appearance-card appearance-group">
-            <RenderParameter
-              field="samples"
-              settings={settings}
-              disabled={disabled}
-              onChange={edit}
-            />
-            <RenderParameter
-              field="scale"
-              settings={settings}
-              disabled={disabled}
-              onChange={edit}
-            />
-          </div>
-        </section>
-        <section>
-          <h4 className="settings-group-heading">Studio</h4>
-          <div className="appearance-card appearance-group">
+          <h4 className="settings-group-heading">Studio colors</h4>
+          <div className="settings-card">
             <div className="appearance-row">
               <span>Background</span>
               {color('background', 'Studio background')}
@@ -180,7 +161,7 @@ export default function ModelRenderSettings({ ref }: { ref: Ref<RenderSettingsHa
         </section>
         <section>
           <h4 className="settings-group-heading">Lighting</h4>
-          <div className="appearance-card appearance-group">
+          <div className="settings-card">
             {studioLamps.map((lamp) => (
               <div key={lamp} className="appearance-row render-light">
                 <span>{lampNames[lamp]}</span>
@@ -192,12 +173,6 @@ export default function ModelRenderSettings({ ref }: { ref: Ref<RenderSettingsHa
               <span>Ambient light</span>
               {power('environment', 'Ambient light')}
             </div>
-            <RenderParameter
-              field="rotation"
-              settings={settings}
-              disabled={disabled}
-              onChange={edit}
-            />
           </div>
         </section>
       </div>

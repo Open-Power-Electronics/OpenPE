@@ -11,7 +11,7 @@ import { buildRendererFixture } from '../../test-support/renderer.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { tsImport } from 'tsx/esm/api';
-import { readNativeFiles, fillNativeProject } from '../../source-editor-test-helpers.mjs';
+import { applySourceEdits, canApplySourceEdits, readNativeFiles, fillNativeProject } from '../../source-editor-test-helpers.mjs';
 import { parseProject } from '../../../server/generated/project-format.mjs';
 import {
   closeDisplayDrawer,
@@ -978,17 +978,14 @@ try {
   await fillNativeProject(page, changed);
   // Hidden schematic tools retain their last presentation until reveal. Assert
   // the current Source draft and the absence of interactive annotation tools.
-  await page
-    .getByRole('region', { name: 'Project source', exact: true })
-    .getByRole('button', { name: 'Apply', exact: true })
-    .click({ trial: true });
+  assert.equal(await canApplySourceEdits(page), true);
   assert.equal(await page.getByRole('button', { name: 'Annotation mode', exact: true }).count(), 0);
   assert.equal(
     await page.getByRole('toolbar', { name: 'Annotation tools', exact: true }).count(),
     0,
   );
   assert.deepEqual(state.documents[0].sessions[0].annotations, queued);
-  await button('Apply').click();
+  await applySourceEdits(page);
   const staleBadges = pendingAttachments.getByText('Earlier capture', { exact: true });
   assert.equal(await staleBadges.count(), 4);
   for (const badge of await staleBadges.all())

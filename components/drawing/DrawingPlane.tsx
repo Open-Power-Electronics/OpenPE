@@ -20,6 +20,30 @@ export const DrawingSurface = createContext<ReturnType<typeof createDrawingContr
  * footprint trees. Only the small plane components consume this context. */
 export const DrawingPasses = createContext<ReadonlyMap<string, PlanePass> | null>(null);
 
+/** A split changes the viewport itself. A dock only covers part of that viewport. */
+export function drawingResizeAnchor(element: Element | null) {
+  const surface = element?.closest<HTMLElement>('.file-editor-surface');
+  const pane = () => (surface?.closest('.editor[data-split]') ? surface.offsetWidth : null);
+  let paneWidth = pane();
+  let side = surface?.dataset.pane;
+  let width = window.innerWidth;
+  let height = window.innerHeight;
+  return () => {
+    const next = pane();
+    // Swapping equal-width panes may not notify ResizeObserver until a later reveal.
+    const center =
+      side !== surface?.dataset.pane ||
+      next !== paneWidth ||
+      width !== window.innerWidth ||
+      height !== window.innerHeight;
+    side = surface?.dataset.pane;
+    paneWidth = next;
+    width = window.innerWidth;
+    height = window.innerHeight;
+    return center ? 'center' : 'screen';
+  };
+}
+
 export function useDrawingSurface(svg: RefObject<SVGSVGElement | null>, active: boolean) {
   const [surface] = useState(createDrawingController);
   useLayoutEffect(() => {

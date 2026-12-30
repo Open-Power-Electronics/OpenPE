@@ -23,11 +23,15 @@ is retained on all four copper layers.
 
 ## Enclosure
 
-The 26-solid assembly uses a rounded two-piece shell with a recessed waist, five finger grooves along each side and a fluted encoder dial. The cover has six graded slots at −55°.
+The 26-solid assembly uses a chamfered white shell with a black waist,
+five finger grooves along each side and a fluted encoder dial. Two banks
+of seven straight slots flank the center rib. The grille and dial seat
+are recessed 0.8 mm into the instrument cover.
 
-The enclosure has side access for USB-C and a top opening for the inward-facing
-J2 block. A 23 × 9 mm rear window clears the 6 mm overhang of U4.
-Separate openings expose J3, BOOT, RESET and the encoder. The dial and
+J1 projects about 0.6 mm past the PCB. The left wall drops below the USB-C
+mouth and RESET, leaving room for the plug body. The right cutout reaches
+past the inward-facing wire entry of J2. J3 and BOOT share the rear cutout.
+A separate 23 × 9 mm rear window clears the 6 mm overhang of U4. The dial and
 sleeve share the SW3 shaft axis, 7.5 mm right and 2.5 mm down from the
 footprint origin. The fitted encoder remains visible below the cover.
 The [modification notice](../../examples/usb-c-buck-boost/LICENSES/NOTICE.txt)

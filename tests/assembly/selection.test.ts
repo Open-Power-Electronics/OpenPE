@@ -42,12 +42,12 @@ test('Assembly tag paint follows visibility, coexists with selection and stays o
   selection.update(new Set(), false, tags);
   const tint = meshes[0].material.color.clone();
   assert.ok(tint.r > tint.g);
-  assert.equal(meshes[0].material.opacity, material.opacity * 0.36);
+  assert.equal(meshes[0].material.opacity, material.opacity * 0.72);
   assert.equal(meshes[0].material.depthWrite, false);
   const faded = meshes[1].material;
   assert.notEqual(faded, material);
-  assert.deepEqual(faded.color, material.color);
-  assert.equal(faded.opacity, material.opacity * 0.12);
+  assert.ok(faded.color.g > material.color.g * 0.5 && faded.color.g < material.color.g);
+  assert.equal(faded.opacity, material.opacity * 0.4);
   assert.equal(faded.transparent, true);
   assert.equal(faded.depthWrite, false);
   selection.withoutSelection(() => {
@@ -58,7 +58,7 @@ test('Assembly tag paint follows visibility, coexists with selection and stays o
   const before = faded.color.clone();
   selection.update(new Set(['a']), false, tags);
   assert.ok(meshes[0].material.color.r < tint.r);
-  assert.equal(meshes[0].material.opacity, material.opacity * 0.36);
+  assert.equal(meshes[0].material.opacity, material.opacity * 0.72);
   assert.deepEqual(faded.color, before);
   selection.update(new Set(), false, tags);
   assert.deepEqual(meshes[0].material.color, tint);
@@ -89,9 +89,9 @@ test('Net focus keeps original materials and fades the board independently of ta
   selection.update(new Set(), false, net);
   selection.setContextOpacity([copper], 0.2);
   assert.deepEqual(meshes[0].material.color, material.color);
-  assert.deepEqual(meshes[1].material.color, material.color);
-  assert.equal(meshes[0].material.opacity, material.opacity * 0.36);
-  assert.equal(meshes[1].material.opacity, material.opacity * 0.12);
+  assert.ok(meshes[1].material.color.g < material.color.g);
+  assert.equal(meshes[0].material.opacity, material.opacity * 0.72);
+  assert.equal(meshes[1].material.opacity, material.opacity * 0.4);
   const background = layer.material;
   assert.equal(background.opacity, material.opacity * 0.2);
   assert.equal(background.depthWrite, material.depthWrite);
@@ -126,6 +126,7 @@ test('Assembly transparency changes reuse tinted and shared materials without co
   assert.equal(tint.opacity, 0);
   assert.equal(tint.depthWrite, false);
   assert.equal(background.opacity, material.opacity);
+  assert.deepEqual(background.color, material.color);
   assert.equal(background.transparent, material.transparent);
   assert.equal(background.depthWrite, material.depthWrite);
   adjust(0, 100, ['b']);
@@ -154,7 +155,7 @@ test('Assembly shares only background materials, restores selection and releases
   background.addEventListener('dispose', () => disposed++);
   selection.update(new Set(['a']), true, tags);
   assert.notEqual(meshes[0].material, background);
-  assert.deepEqual(meshes[1].material.color, material.color);
+  assert.ok(meshes[1].material.color.g < material.color.g);
   selection.update(new Set(), true);
   assert.equal(meshes[0].material, material);
   assert.equal(meshes[1].material, material);
@@ -189,13 +190,13 @@ test('Assembly makes late instances translucent and restores depth as tag member
   selection.update(ids, true, tags, [estimate, detail]);
   assert.equal(meshes[1].material, material);
   assert.deepEqual(instance.material.color, subdued);
-  assert.equal(instance.material.opacity, 0.12);
+  assert.equal(instance.material.opacity, 0.4);
   assert.equal(instance.material.depthWrite, false);
   assert.equal(instance.material.transparent, true);
   tags.set('b', '#00ff00');
   selection.update(ids, true, tags);
   assert.ok(instance.material.color.g > material.color.g);
-  assert.equal(instance.material.opacity, 0.36);
+  assert.equal(instance.material.opacity, 0.72);
   assert.equal(instance.material.transparent, true);
   assert.equal(instance.material.depthWrite, false);
   tags.delete('a');

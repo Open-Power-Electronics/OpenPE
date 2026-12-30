@@ -12,6 +12,7 @@ import { displayPadPolygons, padDrillPolygon, polygonPath } from '@/lib/pcb/poly
 import { padDrillPosition, padPosition, pcbBounds } from '@/lib/pcb/layout';
 import { TagLands, TagPlanes, TagTraceStrokes, tagPadPaths, tagRoutes } from '../tags/TagRoutes';
 import { padTube, tubeProjector, viaTube } from './model-barrels';
+import { modelVisibleBounds } from './model-visible-bounds';
 
 export type TagScene = {
   view: Camera;
@@ -24,6 +25,7 @@ export type TagScene = {
 export type TagProjection = {
   scene?: TagScene;
   redraw?: () => void;
+  highlightBounds?: () => Box3;
 };
 
 // Map PCB millimetres onto the displayed copper plane. Keep homogeneous w
@@ -365,9 +367,39 @@ export default memo(function ModelTagDrawing({
       });
     };
     target.redraw = redraw;
+    // Measure the unprojected copper on demand. The projected overlay clips offscreen
+    // labels and barrels, so its screen rectangle cannot describe the whole route.
+    target.highlightBounds = () => {
+      const bounds = new Box3();
+      if (!target.scene) return bounds;
+      const { components } = target.scene;
+      if (components.visible) {
+        for (const child of components.children)
+          if (child.visible && members.has(child.userData.footprintId))
+            bounds.union(modelVisibleBounds(child));
+      }
+      if (!copperVisible) return bounds;
+      for (const plane of planes) {
+        const z = previousHeights.get(plane.dataset.tagRouteLayer!);
+        if (z === undefined) continue;
+        const box = plane.querySelector<SVGGElement>(':scope > g')?.getBBox();
+        if (!box || (!box.width && !box.height)) continue;
+        bounds.expandByPoint(new Vector3(box.x, -box.y, z));
+        bounds.expandByPoint(new Vector3(box.x + box.width, -box.y - box.height, z));
+      }
+      for (const gap of gaps) {
+        const a = previousHeights.get(gap.from!);
+        const b = previousHeights.get(gap.to!);
+        if (a === undefined || b === undefined) continue;
+        bounds.expandByPoint(new Vector3(gap.start.x, -gap.start.y, a));
+        bounds.expandByPoint(new Vector3(gap.end.x, -gap.end.y, b));
+      }
+      return bounds;
+    };
     redraw();
     return () => {
       delete target.redraw;
+      delete target.highlightBounds;
     };
   });
   return (

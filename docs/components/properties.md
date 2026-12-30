@@ -202,7 +202,7 @@ Enter/blur, Escape, undo, Source, revision, close, project/plugin availability a
 
 ### Applying and discarding field edits
 
-Enter or blur commits valid fields and grid-snapped coordinates once. Escape restores drafts. Retain invalid or rejected input for correction. Mark the full quantity field, including its unit, when invalid. Layout property fields distinguish a range error with explicit limits in the base unit from a rejected change inside those limits. Footprint/removal commits immediately; unchanged blur/blank rows stay clean. Ctrl/Cmd+S/Shift+S commits valid current input before Save, blocked by invalid/composing input.
+Enter or blur commits valid fields and grid-snapped coordinates once. Escape restores drafts. Retain invalid or rejected input for correction. Mark the full quantity field, including its unit, when invalid. Layout property fields distinguish a range error with explicit limits in the base unit from a rejected change inside those limits. Footprint/removal commits immediately; unchanged blur/blank rows stay clean. Ctrl/Cmd+S (Save) and F12 (Save as) commit valid current input before saving. Invalid input and composition block both commands.
 
 Same-object drafts/errors survive Layout/Assembly; actual property changes refresh. Hidden controls cannot edit.
 

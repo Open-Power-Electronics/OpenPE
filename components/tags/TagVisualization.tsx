@@ -14,6 +14,7 @@ import type { Part } from '@/lib/circuit';
 import type { PCBTag, PCBTagPaths } from '@/lib/pcb/tag-paths';
 import { componentTagGroups, taggedSymbolColors, type ComponentTag } from '@/lib/component-tags';
 import { guardButtonActivation } from '../button-activation';
+import { focusHighlightedCanvas } from '../drawing/highlight-view';
 import TagRow from './TagRow';
 import { tagsForDisplay } from './tag-order';
 import {
@@ -203,7 +204,11 @@ export function TagVisualization({
                 aria-label={'Highlight tag ' + name}
                 title={rendering ? detail + ' · Turn off Render to see tag colors.' : detail}
                 aria-pressed={pressed}
-                onClick={() => setActive(pressed ? undefined : id)}
+                onClick={(event) => {
+                  setActive(pressed ? undefined : id);
+                  if (!pressed && !rendering && event.detail)
+                    focusHighlightedCanvas(event.currentTarget);
+                }}
               >
                 <span>{name}</span>
                 {pressed && <Check size={14} aria-hidden />}

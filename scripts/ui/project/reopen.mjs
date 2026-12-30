@@ -7,6 +7,8 @@ import { homeExampleCard, openHomeExample } from '../../test-support/home-exampl
 import homeManifest from '../../../resources/example-catalog/home-manifest.json' with { type: 'json' };
 import { chromium } from 'playwright';
 import {
+  applySourceEdits,
+  canApplySourceEdits,
   fillSource,
   readSource,
   readNativeProject,
@@ -157,7 +159,7 @@ try {
   const changed = await readNativeProject(page);
   changed.schematic.title = 'Renamed Reference schematic';
   await fillNativeProject(page, changed);
-  await button('Apply').click();
+  await applySourceEdits(page);
   await fillSource(page, '{unfinished source');
   await button('Home').click();
   await projects().first().click({ button: 'right' });
@@ -197,8 +199,8 @@ try {
   );
   await fillNativeProject(page, changed);
   assert.equal(
-    await button('Apply').isDisabled(),
-    true,
+    await canApplySourceEdits(page),
+    false,
     'Restoring the applied native text leaves no pending Source.',
   );
   await projects().first().click({ button: 'right' });

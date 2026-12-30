@@ -53,7 +53,12 @@ Record actual measurements in a copy of the
 
 ## Board and mounting
 
-The 29-solid assembly uses a tall perforated sleeve with a 52 × 25 mm transformer window between the pan and inset top collar. The cover has six vertical slots over the transformer, 14 to 28 mm long.
+The 29-solid assembly keeps the tall graphite sleeve over T1, with a 48 × 25 mm
+front window and six slots in the 74 × 68 mm roof. H1, H3 and H4 support
+the roof. H2 and H5 use short retainers on the exposed output deck beside
+J4 and J5. Two rear cutouts expose J1 and both trimmers on the left and
+J2, J3 and J8 on the right. The continuous lower rim ends 6.5 mm above
+the PCB mid-plane at these openings.
 
 The board retains the release's four-layer stack, rule file, routed copper
 and vias with the changes listed in the notice. Five mounting stacks are

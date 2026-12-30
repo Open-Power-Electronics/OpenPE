@@ -23,6 +23,10 @@ The check records the first 400 µs at native time points in `test-results/power
 
 ## Assembly and source
 
-The 40.9 × 70.9 mm board rests in edge saddles inside a low black tray with three side vents on each wall. Two front cable windows line up with J1 and J2. The lid has two service openings and six graded transverse vents over L1. The [editable enclosure](README.md#enclosures) is a fit study. Q3 uses five rectangular solder mask windows covering the same area as the source comb. Its copper and paste openings are unchanged.
+The 40.9 × 70.9 mm board rests in edge saddles. Fins project 4 mm beyond
+each long edge of the lid, with a horizontal slot through each bank.
+Separate open bays expose the wire faces and screws of J1 and J2, retaining
+a divider between them. The lid has six graded transverse vents over L1.
+The [editable enclosure](README.md#enclosures) is a fit study. Q3 uses five rectangular solder mask windows covering the same area as the source comb. Its copper and paste openings are unchanged.
 
 OpenPE adapts [harsh-hw-dev/120W-Synchronous-Buck-Converter-LM5116](https://github.com/harsh-hw-dev/120W-Synchronous-Buck-Converter-LM5116/tree/7868f5db7ecdb23f1316e8248935ba2096134b6f) under the [MIT license](../../examples/synchronous-buck/LICENSES/LICENSE.txt). Keep the [notice](../../examples/synchronous-buck/LICENSES/NOTICE.txt), [source manifest](../../resources/example-catalog/sources/lm5116-buck/manifest.json) and editable package sources with the design. The default [OpenPE_BUCK.lib](../../examples/synchronous-buck/models/OpenPE_BUCK.lib) uses OpenPE behavioural models. See [SPICE checks](TESTBENCHES.md#power-hardware-transients) for the acceptance windows.

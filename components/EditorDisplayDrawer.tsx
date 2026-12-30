@@ -2,7 +2,7 @@
 
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
-import { isCommandModifier } from '@/lib/command-modifier';
+import { projectSaveShortcut } from '@/lib/command-modifier';
 
 export default function EditorDisplayDrawer({
   label,
@@ -74,8 +74,7 @@ export default function EditorDisplayDrawer({
         const isComposing =
           composing.current || event.nativeEvent.isComposing || event.keyCode === 229;
         const saveShortcut =
-          (isCommandModifier(event)) &&
-          event.key.toLowerCase() === 's' &&
+          projectSaveShortcut(event) &&
           !event.defaultPrevented &&
           !isComposing;
         if (!saveShortcut) event.stopPropagation();

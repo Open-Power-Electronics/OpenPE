@@ -1,7 +1,7 @@
 'use client';
 
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { isCommandModifier } from '@/lib/command-modifier';
+import { isCommandModifier, projectSaveShortcut } from '@/lib/command-modifier';
 import type { SchematicNoteProperties as NotePatch } from '@/lib/schematic/edit';
 import {
   isSchematicNoteStrokeType,
@@ -156,7 +156,7 @@ export default function SchematicNoteProperties({
 
   function keyDown(event: KeyboardEvent<HTMLElement>, key: NoteProperty) {
     const command = isCommandModifier(event);
-    const save = command && event.key.toLowerCase() === 's';
+    const save = projectSaveShortcut(event);
     const enter = event.key === 'Enter' && (command || (key !== 'text' && !event.altKey));
     if (
       !active ||
@@ -172,7 +172,7 @@ export default function SchematicNoteProperties({
     if (save || enter) {
       event.preventDefault();
       event.stopPropagation();
-      if (!event.repeat && commit(key) && save) onRequestSave(event.shiftKey);
+      if (!event.repeat && commit(key) && save) onRequestSave(save === 'saveAs');
     } else if (event.key === 'Escape' && draft[key]) {
       event.preventDefault();
       event.stopPropagation();
