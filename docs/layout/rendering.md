@@ -138,6 +138,10 @@ captures and disposal consume the pending pose and flush the
 native camera. Pan release, cancellation, capture loss, blur and deactivation also
 flush. One binding owns each SVG; replacement retires its predecessor before
 viewport/style capture and discards obsolete queued poses.
+On a settled board, disposal restores exact bounds directly. It skips
+measuring the frame reserve that the hidden surface is about to discard.
+Layout reads its palette with the first nonzero viewport measurement and
+tracks subsequent theme changes.
 
 Native rebasing checks the physical viewport before camera writes when ownership
 permits, using verified positive-scale bounds or restoring owned styles before
@@ -305,9 +309,15 @@ displacement. See [footprint drag](drag.md#connected-footprint-drag) and [track 
 
 ### Saved copper and display workers
 
-On first explicit Layout entry with saved fills and no pending Source, Workbench
-loads the editor and starts `components/layout/pcb-display.worker.ts` together.
-It skips the Worker when board zones alone exceed the 60,000-vertex display
+Opening a project loads Layout and reserves `components/layout/pcb-display.worker.ts`.
+The validated board can prepare saved fills while Schematic mounts. A switch
+joins the job for that exact board. Layout builds its retained drawing after
+the reply and waits for real pane dimensions for Fit and GPU presentation.
+Workbench prepares the initial clean copper edit in idle slices. Each
+slice checks the idle deadline and elapsed time between steps, yielding
+after 6 ms or when at most 1 ms remains. A 500 ms timeout allows one
+step on busy frames. Actual edits still use the interactive task queue.
+It skips display analysis when board zones alone exceed the 60,000-vertex display
 analysis limit and the board cannot support airwire preview. Layout still
 draws the saved native paths and reports connectivity limitations.
 With unavailable airwires and no footprint zones it sends only board zones

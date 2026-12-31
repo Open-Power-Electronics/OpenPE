@@ -226,12 +226,17 @@ test('overlapping example opens share original native reads, history and grants'
       await gate.promise;
     },
   });
-  const first = examples.openDefault(recentKey);
+  const snapshots: string[] = [];
+  const first = examples.openDefault(recentKey, {
+    onSnapshot: (source: string) => snapshots.push(source),
+  });
   await started.promise;
+  assert.equal(snapshots.length, 1, 'The requester can prepare the snapshot during history.');
   const second = examples.openDefault(recentKey);
   assert.equal(first, second);
   gate.resolve();
   const [opened, repeated] = await Promise.all([first, second]);
+  assert.deepEqual(snapshots, [opened.source]);
   assert.deepEqual(repeated, opened);
   assert.equal(histories, 1);
   assert.equal(examples.busy.size, 0);

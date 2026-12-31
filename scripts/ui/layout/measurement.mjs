@@ -23,8 +23,8 @@ function Fixture(){
  useLayoutEffect(()=>{const observer=new ResizeObserver(()=>{setScale(100/host.current.clientWidth);redraw.current();});observer.observe(host.current);return()=>observer.disconnect();},[]);
  window.measurementReview={layout,model,camera:()=>{factor.current=1.5;redraw.current();}};
  return <><nav><button onClick={reset}>Reset</button><button onClick={()=>{layout.clear();model.clear();}}>Clear</button></nav>
- <section ref={host} className="review-panel"><header>Layout</header><div style={{position:"relative"}}><svg viewBox="0 0 100 50" style={{width:'100%',display:'block'}}><MeasurementDrawing measurement={layout} scale={scale}/></svg><MeasurementReadout measurement={layout}/></div><EditorStatusBar mode="Measure distance" controls={<span className="grid-density">Grid 0.5 mm</span>} status=""/></section>
- <section className="review-panel"><header>Model</header><div style={{height:260,position:'relative'}}><ModelMeasurementDrawing measurement={model} project={project} redraw={redraw} unitsPerPixel={unitsPerPixel}/><MeasurementReadout measurement={model} spatial/></div><EditorStatusBar mode="Measure distance" controls={<span className="grid-density">Grid 0.5 mm</span>} status=""/></section></>;
+ <section ref={host} className="review-panel"><header>Layout</header><div style={{position:"relative"}}><svg viewBox="0 0 100 50" style={{width:'100%',display:'block'}}><MeasurementDrawing measurement={layout} scale={scale}/></svg><MeasurementReadout measurement={layout}/></div><EditorStatusBar mode="Measure distance" status=""/></section>
+ <section className="review-panel"><header>Model</header><div style={{height:260,position:'relative'}}><ModelMeasurementDrawing measurement={model} project={project} redraw={redraw} unitsPerPixel={unitsPerPixel}/><MeasurementReadout measurement={model} spatial/></div><EditorStatusBar mode="Measure distance" status=""/></section></>;
 }createRoot(document.getElementById('root')).render(<Fixture/>);`,
     resolveDir: process.cwd(),
     loader: 'tsx',
@@ -108,7 +108,7 @@ try {
           (bar) => bar.scrollWidth > bar.clientWidth + 1 || bar.scrollHeight > bar.clientHeight + 1,
         ),
       );
-    assert.equal(overflow, false, `Readouts and grid controls fit at ${width}px.`);
+    assert.equal(overflow, false, `Measurement readouts fit at ${width}px.`);
     const clipped = await page.locator('.measurement-distance').evaluateAll((readouts) =>
       readouts.some((readout) => {
         const bounds = readout.getBoundingClientRect(),

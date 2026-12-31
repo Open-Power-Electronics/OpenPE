@@ -34,7 +34,7 @@ Assembly and Model share the presentation layer for drawing sketches and preview
 
 Profile edits in Properties rebuild the matching cutters with `updateMachinedSolid` and submit the validated solid through `modelCad.update`.
 
-`ModelFeatureWorkspace` keeps the active tool and ruler on the canvas. `SketchDisplayPanel` supplies the 2D Visualization and Selection drawers in Assembly and Model. Reference visibility and snapping belong to the sketch workspace. Grid visibility uses the existing footer preference.
+`ModelFeatureWorkspace` keeps the active tool and ruler on the canvas. `SketchDisplayPanel` supplies the 2D Visualization and Selection drawers in Assembly and Model. Reference visibility and snapping belong to the sketch workspace. Grid visibility uses the shared footer preference.
 
 `ModelSketchHeader` shows the current tool and workplane. `ModelCadProfileList` binds a drawing contour or a recognized cutter group to one selectable row. `useModelCadTools` presents phase-specific actions and routes direct sketch cuts and batched machining changes through `modelCad.machine`. `ModelCadDraftHistory` scopes the toolbar and keyboard history to the active draft. `useSketchRuler` reads workplane targets and keeps temporary dimensions separate from geometry.
 
@@ -56,6 +56,18 @@ cutters into bounded Booleans for preview and Core. The renderer
 queues distinct uncached shape requests in `components/assembly/cad/model-cad-preview.ts` to
 respect the two concurrent host jobs. Consumers share only the exact shape
 key. The last cancellation drops queued work or aborts the active request.
+
+On desktop, [project opening](../architecture/lifecycle.md#project-opening)
+can use [group preparation](../api/http.md#libraries-datasheets-and-cad) for
+more than two uncached advanced shapes. One request covers up to 16 distinct
+shapes. The host verifies the bundled runtime once for that request and
+starts up to two parallel groups of at most eight shapes. Each group runs
+one kernel process, resets the OCC model between solids and limits its STEP
+artifacts to 30 MB in total. Each parser handles one file at a time. Both
+kernel slots stay reserved until the parallel groups finish. Only completed
+meshes enter the host cache of 16 shapes and 64 MiB. After preparation the
+renderer still requests and validates individual previews. Missing shapes
+retry through that path. Browser previews use single shapes.
 
 File Export selects an exchange or manufacturing format independently of native Save. `lib/export/manufacturing.ts` dispatches pure exporters for the schematic tree (`lib/schematic/netlist-export.ts`), native PCB outline (`lib/pcb/dxf.ts`), PCB fabrication and assembly, and OpenSCAD (`lib/assembly/cad/scad.ts`). Full fabrication and standalone stencil/drill archives share layer and drill generation. `server/generated/manufacturing-format.mjs` is the generated host facade and shares the project validator. `electron/native-export.cjs` validates requests, protects open sources and linked destinations, and writes one compiled file after a format-specific picker. Browser downloads use the same compiler. Source application remains a Core transaction. [Design exchange](../projects/export.md#design-exchange) · [Manufacturing export](../projects/export.md#manufacturing-export)
 

@@ -69,7 +69,7 @@ export class ExampleProjects {
     return { entries, warnings };
   }
 
-  openDefault(key, { generation, checkOrigin, onProgress } = {}) {
+  openDefault(key, { generation, checkOrigin, onProgress, onSnapshot } = {}) {
     if (
       typeof key !== 'string' ||
       (!this.fixedCatalog.has(key) && !/^example:local-[a-f0-9]{64}$/.test(key))
@@ -79,7 +79,7 @@ export class ExampleProjects {
     if (pending && pending.generation === generation) return pending.opening;
     // A replacement renderer must wait for the old grant and Git operation
     // to settle, then read the current files under its own authority.
-    const start = () => this.#open(key, checkOrigin, onProgress);
+    const start = () => this.#open(key, checkOrigin, onProgress, onSnapshot);
     const request = pending ? pending.opening.then(start, start) : start();
     const opening = request.finally(() => {
       if (this.busy.get(key)?.opening === opening) this.busy.delete(key);
@@ -106,7 +106,7 @@ export class ExampleProjects {
     });
   }
 
-  async #open(key, checkOrigin, onProgress) {
+  async #open(key, checkOrigin, onProgress, onSnapshot) {
     // Only opaque local keys need discovery. A fixed project can open even
     // when an unrelated folder is missing or the discovery limit is exceeded.
     if (!this.fixedCatalog.has(key)) {
@@ -123,7 +123,7 @@ export class ExampleProjects {
       checkOrigin?.();
       const file = await this.#file(entry);
       checkOrigin?.();
-      return await this.#openProject(entry, file, checkOrigin, onProgress);
+      return await this.#openProject(entry, file, checkOrigin, onProgress, onSnapshot);
     } finally {
       const resume = this.#waiting.shift();
       if (resume) resume();
@@ -131,7 +131,7 @@ export class ExampleProjects {
     }
   }
 
-  async #openProject(entry, file, checkOrigin, onProgress) {
+  async #openProject(entry, file, checkOrigin, onProgress, onSnapshot) {
     const existingGrant = this.grants.find(file);
     // A recovered project can already show this example. Opening it again leads back there,
     // unless the example has changed since.
@@ -160,6 +160,10 @@ export class ExampleProjects {
         throw new Error('The example location changed. Reopen the example.');
       nativeProject.acceptNativeProject(this.grants, fileId, bundle);
       this.grants.markLocalExample(fileId);
+      // Only the validated snapshot can overlap history. The grant, project
+      // key and permission to publish remain with the final open response.
+      checkOrigin?.();
+      onSnapshot?.(snapshot.source);
       let warning;
       try {
         await this.history.ensureExampleInitial(fileId, snapshot);

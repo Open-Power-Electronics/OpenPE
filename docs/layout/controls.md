@@ -22,7 +22,7 @@ Both use the small UI text, 26 px minimum row height, 34 px name inset and right
 
 Keyboard clearing returns focus to search when the clear button has focus.
 
-The Selection grid pairs All items with Locked items, Footprints with Text, Tracks with Vias, Pads with Graphics, and Zones with Rule areas. Graphics includes dimensions. All supported object categories, including Pads, default checked, so All items starts checked without a mixed state. All items shows a mixed state when the categories differ. Locked items defaults unchecked and remains independent of All items. Filters permit pick-through without hiding/unlocking.
+The Selection grid pairs All items with Locked items, Footprints with Text, Tracks with Vias, Pads with Graphics, and Zones with Rules. Graphics includes dimensions. All supported object categories, including Pads, default checked, so All items starts checked without a mixed state. All items shows a mixed state when the categories differ. Locked items defaults unchecked and remains independent of All items. Filters permit pick-through without hiding/unlocking.
 
 Every supported object category has a Locked checkbox at the right of its identity/title row in Properties, including individual pads and mixed selections. Locked properties remain readable with edits and deletion disabled. Enable Locked items to select and unlock an object. Pad-local locks protect pad edits within the footprint; a locked footprint also prevents pad inspection/editing unless locked picking is enabled. Lock changes retain fills and commit once through Core/native undo.
 

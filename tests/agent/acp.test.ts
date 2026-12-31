@@ -327,6 +327,158 @@ test('DeepSeek discovers native reasoning on the current and explicitly queried 
   }
 });
 
+test('one ACP discovery session loads a saved choice and nested options in provider order, retaining the native default', async (t) => {
+  const mock = await fixture(t, 'reasoning-grouped');
+  const result = await listAgentModels('deepseek', mock.directory, t.signal, {
+    preferredModel: secondModel,
+    resolve: async () => mock.launch,
+  });
+  assert.equal(result.defaultModel, firstModel);
+  assert.equal(result.models.length, 1203);
+  assert.equal(result.models[1].id, secondModel);
+  assert.equal(result.models[2].id, 'extra-0');
+  assert.equal(result.models.at(-1).id, 'last');
+  assert.deepEqual(
+    result.models[1].deepseekReasoning.options.map((option: { value: string }) => option.value),
+    ['', nativeEffort, 'fast'],
+  );
+  const records = await mock.records();
+  assert.equal(records.filter((event) => event.type === 'launch').length, 1);
+  assert.deepEqual(
+    records.filter((event) => event.type === 'request').map((event) => event.method),
+    ['initialize', 'session/new', 'session/set_config_option', 'session/close'],
+  );
+  await mock.assertCleaned();
+});
+
+test('ACP discovery negotiates session/options for a plain list and never retries a malformed response by opening a session', async (t) => {
+  for (const mode of ['session-options', 'session-options-invalid', 'session-options-exact']) {
+    const mock = await fixture(t, mode);
+    const exact = mode === 'session-options-exact';
+    const read = listAgentModels('deepseek', mock.directory, t.signal, {
+      ...(exact && { model: secondModel }),
+      resolve: async () => mock.launch,
+    });
+    if (mode === 'session-options-invalid') await assert.rejects(read, /invalid.*catalog/);
+    else {
+      const result = await read;
+      assert.equal(result.defaultModel, firstModel);
+      assert.deepEqual(
+        result.models.map(({ id }: { id: string }) => id),
+        [firstModel, secondModel],
+      );
+    }
+    assert.deepEqual(
+      (await mock.records())
+        .filter((event) => event.type === 'request')
+        .map((event) => event.method),
+      exact
+        ? ['initialize', 'session/new', 'session/set_config_option', 'session/close']
+        : ['initialize', 'session/options'],
+    );
+    await mock.assertCleaned();
+  }
+});
+
+test('new models advertised during ACP selection survive discovery without replacing the initial default', async (t) => {
+  const mock = await fixture(t, 'reasoning-expanded');
+  const result = await listAgentModels('deepseek', mock.directory, t.signal, {
+    preferredModel: secondModel,
+    resolve: async () => mock.launch,
+  });
+  assert.equal(result.defaultModel, firstModel);
+  assert.deepEqual(
+    result.models.map(({ id }: { id: string }) => id),
+    [firstModel, secondModel, 'extra'],
+  );
+  assert.equal(result.models[0].deepseekReasoning.currentValue, 'high');
+  assert.equal(result.models[1].deepseekReasoning.currentValue, 'fast');
+  assert.equal(result.models[2].deepseekReasoning, undefined);
+  await mock.assertCleaned();
+});
+
+test('a preferred ACP read cannot silently truncate a catalog that grows beyond the limit', async (t) => {
+  const mock = await fixture(t, 'reasoning-union-overflow');
+  await assert.rejects(
+    listAgentModels('deepseek', mock.directory, t.signal, {
+      preferredModel: secondModel,
+      resolve: async () => mock.launch,
+    }),
+    /oversized model catalog/,
+  );
+  await mock.assertCleaned();
+});
+
+test('a stale ACP default does not establish membership for an exact request', async (t) => {
+  const mock = await fixture(t, 'unlisted-default');
+  await assert.rejects(
+    listAgentModels('deepseek', mock.directory, t.signal, {
+      model: 'retired',
+      resolve: async () => mock.launch,
+    }),
+    /not advertised/,
+  );
+  await mock.assertCleaned();
+});
+
+test('a missing or rejected saved ACP choice keeps the original list, with no prompt or replacement selection', async (t) => {
+  for (const [mode, preferredModel] of [
+    ['catalog', 'retired'],
+    ['rejected-model', secondModel],
+  ] as const) {
+    const mock = await fixture(t, mode);
+    const result = await listAgentModels('deepseek', mock.directory, t.signal, {
+      preferredModel,
+      resolve: async () => mock.launch,
+    });
+    assert.equal(result.defaultModel, firstModel);
+    assert.deepEqual(
+      result.models.map(({ id }: { id: string }) => id),
+      [firstModel, secondModel],
+    );
+    assert.equal(result.reasoningUnavailable, mode === 'rejected-model' ? secondModel : undefined);
+    const records = await mock.records();
+    assert.equal(
+      records.some((event) => event.method === 'session/prompt'),
+      false,
+    );
+    assert.equal(
+      records.filter((event) => event.method === 'session/set_config_option').length,
+      mode === 'rejected-model' ? 1 : 0,
+    );
+    await mock.assertCleaned();
+  }
+});
+
+test('a slow saved ACP choice leaves the list ready while an exact retry can wait for native options', async (t) => {
+  for (const preferred of [true, false]) {
+    const mock = await fixture(t, 'reasoning-delayed');
+    const result = await listAgentModels('deepseek', mock.directory, t.signal, {
+      ...(preferred ? { preferredModel: secondModel } : { model: secondModel }),
+      resolve: async () => mock.launch,
+    });
+    assert.equal(result.defaultModel, firstModel);
+    assert.equal(result.models[1].id, secondModel);
+    assert.equal(result.models[1].deepseekReasoning?.currentValue, preferred ? undefined : 'fast');
+    assert.equal(result.reasoningUnavailable, preferred ? secondModel : undefined);
+    assert.ok(!(await mock.records()).some((event) => event.method === 'session/prompt'));
+    await mock.assertCleaned();
+  }
+});
+
+test('ACP discovery refuses oversized groups and conflicting selectors without exposing a partial list', async (t) => {
+  for (const mode of ['oversized-group', 'duplicate-controls']) {
+    const mock = await fixture(t, mode);
+    await assert.rejects(
+      listAgentModels('deepseek', mock.directory, t.signal, {
+        resolve: async () => mock.launch,
+      }),
+      /invalid or oversized model catalog/,
+    );
+    await mock.assertCleaned();
+  }
+});
+
 test('DeepSeek applies exact native reasoning after the model and retains its advertised default without an override', async (t) => {
   for (const effort of [nativeEffort, '', 'fast', undefined]) {
     const mock = await fixture(t, 'reasoning-turn');
@@ -555,7 +707,7 @@ test('DeepSeek discards bounded native tool echoes while rejecting oversized ass
   }
 });
 
-test('DeepSeek Raw KiCad discards inherited live credentials and retains its question-only guard', async (t) => {
+test('DeepSeek Direct Mode discards inherited live credentials and retains its question-only guard', async (t) => {
   const mock = await fixture(t, 'raw');
   const result = await runRawAgent(
     'deepseek',

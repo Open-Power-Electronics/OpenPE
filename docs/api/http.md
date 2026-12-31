@@ -35,10 +35,14 @@ and appearance records.
 
 ### Agents and conversations
 
+Agent detection and model discovery send `Cache-Control: no-store`. Disconnect, mode changes and shutdown cancel outstanding reads. A saved CLI change interrupts the running scan and model reads for the affected Agent. A failed desktop connection can be established on the next request without replaying the failed operation.
+
+For ACP, `model` requires the exact advertised model and its native effort metadata. `preferredModel` reads a saved selection during the initial catalog exchange. Both preserve the original default and include [newly advertised choices](../agent/sessions.md#acp-model-options) after a successful selection. If a preference is absent from the list the service returns the original choices. A failed attempt to select an advertised preference returns those choices with `reasoningUnavailable` set to that ID, so the client can retry with `model`. No discovery request sends a prompt.
+
 | Method and path | Input | Success response and conditions |
 | --- | --- | --- |
-| `GET /api/agents` | None | `{id,installed,available,version?,path?,custom,error?,auth:'unknown',supportsEffort?,supportsCapabilities?}[]`; all Agent IDs, independent of installation. |
-| `GET /api/models` | Query `provider=codex/claude/deepseek/pi/antigravity`. DeepSeek and Antigravity accept an optional `model` ID. | `{models:[{id,label,description?,...}],defaultModel?}`, with `textInput:false` for Codex and Pi entries that cannot take text. Both ACP providers return the requested model's native effort options when `model` is supplied. Discovery cancels on disconnect and rejects unavailable runtime adapters. |
+| `GET /api/agents` | No query parameters. Optional `Accept: application/x-ndjson`. | JSON array of `{id,installed,available,version?,path?,custom,error?,auth:'unknown',supportsEffort?,supportsCapabilities?}` in provider order. NDJSON sends one complete object per line as each probe finishes. A complete stream contains every Agent exactly once, including unavailable Agents. |
+| `GET /api/models` | Query `provider=codex/claude/deepseek/pi/antigravity`. Only DeepSeek and Antigravity accept an optional `model` or `preferredModel`, mutually exclusive. | `{models:[{id,label,description?,textInput?,efforts?,deepseekReasoning?}],defaultModel?,reasoningUnavailable?}`. Codex and Pi mark non-text models with `textInput:false`. See [model and effort limits](../agent/sessions.md#models-and-reasoning-effort). |
 | `POST /api/chat/pdf-text` | Raw `application/pdf` bytes, up to 12 MiB. No query parameters or compression. | `{text:string}` with page numbers. See [Chat attachments](../agent/chat.md#chat-attachments). |
 | `POST /api/chat` | `ChatRequest` | Chat SSE stream. One request/session, at most four active sessions. |
 | `POST /api/chat/continuation/close` | `{sessionId,nativeSessionOwner,continuation}` | `{ok:true}`. Releases a matching idle native session for the authenticated originating Origin. |
@@ -49,7 +53,7 @@ and appearance records.
 | `POST /api/chat/tool-result` | `{runId,sessionId,requestId,token,result}` or the same identity fields with `error` instead of `result` | `{ok:true}`; exactly one result/error, correct originating session/Origin and a single-use response token required. |
 | `POST /api/agent-tools/:bridgeId` | `{tool,arguments}` | `{result}`. Requires the active bridge's `X-OpenPE-Agent-Token`; the process token does not replace it. |
 
-See [chat requests, attachments and stream events](../agent/chat.md), [sessions and steering](../agent/sessions.md), [tool callbacks](../agent/tools.md) and [`POST /api/raw-kicad/chat`](../agent/README.md#raw-kicad-transport).
+See [chat requests, attachments and stream events](../agent/chat.md), [sessions and steering](../agent/sessions.md), [tool callbacks](../agent/tools.md) and [`POST /api/raw-kicad/chat`](../agent/README.md#direct-mode-transport).
 
 ### Plugins and guidance
 
@@ -69,11 +73,12 @@ See [chat requests, attachments and stream events](../agent/chat.md), [sessions 
 | --- | --- | --- |
 | `POST /api/datasheets/page` | `{exampleId:string,page:integer,image?:boolean}` | Authenticated, origin-checked fixed reference catalog lookup. Returns the [PDF-page result](../projects/API.md#datasheet-pages) without renderer-added `projectId`/`bindings`. Rejects unknown IDs, extra fields and out-of-range pages before I/O; accepts no URL/path. |
 | `GET /api/libraries/:kind` | Path `kind=symbols/footprints`, query `q?`, `library?`, `category?`, `id?`, `offset?`, `categories?`, `includeAssetStatus?`, `terminalCount?`, `matchFootprintPads?`, `requireFootprint?`, `requireModel?`, `requireDatasheet?`, `requirePrice?`, `requireStock?` | `categories=KiCad/NextPCB/JLCPCB` returns `{categories}` and cannot combine with nondefault search/detail inputs. A nonempty `id` returns resolved detail. Searches support [library search filters](../components/API.md#library-search-filters) with `1` for enabled flags. Omit disabled flags. Symbol searches also accept `includeAssetStatus=1`. Request progress with `Accept: application/x-ndjson`. A nonempty `category` is a NextPCB or JLCPCB category ID. |
-| `GET /api/library-model` | Query `id`, `index?` | `{meshes,model}` for an existing model reference in a bundled official, pinned example or validated NextPCB or JLCPCB footprint. Index defaults to 0. |
+| `GET /api/library-model` | Query `id`, `index?`, `local?` | `{meshes,model}` for a bundled official, pinned example or validated NextPCB or JLCPCB footprint. Index defaults to 0. Desktop `local=1` can return 204. |
 | `GET /api/library-price` | Query `id` (1–500 characters), `kind=symbols/footprints`, `source=jlcpcb/lcsc/huaqiu` (JLCPCB assembly or LCSC distributor, NextPCB only `huaqiu`) | `{source, currency:'USD', checkedAt:number, inStock?:boolean\|null, offers:{sku:string, manufacturer:string\|null, stock?:number, tiers:{quantity:number, unitPrice:number}[]}[]}`. `checkedAt` is Unix time in milliseconds. HQ Online and JLCPCB assembly also return `inStock` independently of price. An empty `offers` array means there is no matched USD offer in the bounded lookup. Authenticated development `POST /api/browser-preview/price` accepts the same fields as JSON (2 KiB maximum). Both routes are cancellable, return no-store responses and resolve the identity in the host. [Component pricing](../components/catalog-data.md#component-pricing) owns source details. |
 | `POST /api/library-datasheet` | `{id,kind,source,page}` (2 KiB). Catalog ID is 1–500 characters, kind is `symbols` or `footprints`, source is `huaqiu`, `jlcpcb` or `kicad` (bundled symbols only), and page is an integer from 1 to 10,000. | `{page,pageCount,image:{mimeType:'image/png',data,width,height}}` with base64 image data, or `null` when the selected source has no supported PDF. The route is cancellable and returns no-store responses. [Component datasheets](../components/catalog-data.md#component-datasheet-preview) defines source and worker limits. |
 | `POST /api/library-package` | `{id:string}` | Prepared NextPCB or JLCPCB footprint detail with `projectAssets:true` and verified portable model references. At most eight pending requests, serialized STEP imports; disconnect cancels. No project filesystem write or document edit. |
 | `POST /api/model-cad/preview` | `{object:ModelCadObject}` | `{shapeKey:string,meshes}`; validates one local shape, constructs analytical STEP with fixed bundled Gmsh/OpenCASCADE operations and tessellates it with the bundled STEP parser. Disconnect cancels; independent of simulation plugins. |
+| `POST /api/model-cad/prepare` | `{objects:ModelCadObject[]}` with 1–16 objects, up to 512,000 serialized array characters | Desktop only. Validates the whole list and prepares distinct shapes in the bounded [CAD preview cache](../assembly/implementation.md). Returns 204 without meshes or a Core receipt. Disconnect cancels all groups in this request. Each visible preview still requires the exact individual geometry key. |
 
 See [component STEP models](../assembly/API.md#component-step-models) for `POST /api/component-model`, `POST /api/component-model/draw` and `POST /api/component-model/library`.
 
@@ -112,10 +117,10 @@ identity. The factor of two covers escaping an already serialized JSON source
 string. The state route allows 96 MiB. SPICE model requests and
 component-model library attachment allow 2 KiB. Chat allows 32 MiB,
 chat/tool-result 40 MiB, chat/steer and agent-settings 128 KiB, agent-tools
-32 MiB, agent-questions 256 KiB and model-cad/preview 512 KiB. Domain and tool
+32 MiB, agent-questions 256 KiB and both model-cad routes 512 KiB. Domain and tool
 validation apply after JSON parsing.
 
-The [Raw KiCad route](../agent/README.md#raw-kicad-transport) accepts at most 256 KiB. Runtime plugin execution accepts up to 12 MiB. The [drawing endpoint](../assembly/API.md#component-step-models) uses the component STEP request budget.
+The [Direct Mode route](../agent/README.md#direct-mode-transport) accepts at most 256 KiB. Runtime plugin execution accepts up to 12 MiB. The [drawing endpoint](../assembly/API.md#component-step-models) uses the component STEP request budget.
 
 Confirmed unavailable library previews return HTTP 422 with `{error:string,code:"OPENPE_LIBRARY_ASSET_UNAVAILABLE"}` from desktop library detail/model reads or browser library previews. Errors generally return `{error:string}`; some SPICE errors also include `code`, including `OPENPE_SPICE_CONVERGENCE`. Common statuses are 400 for rejected input, 401 for expired authentication, 403 for Origin/plugin restrictions, 409 for conflicts/stale tool replies, 429 for chat concurrency, 422 for library/simulation/Agent-tool failures, 502 for provider/model-discovery failures and 503 for unavailable plugin state/shutdown. Stored-data and unhandled errors can return 500. After SSE starts, failures use events rather than a new HTTP error body.
 
@@ -127,6 +132,8 @@ Schematic and Layout. Saved appearance settings require all base fields; incompl
 `Appearance.showSubsheetPreviews` and `Appearance.showLayoutScaleBar` are optional booleans. Each view shows the corresponding element by default. These preferences affect the editing canvas only and stay outside project recovery.
 
 `Appearance.homeColumns` is an optional integer from 1 to 6. Home defaults to three columns. This setting does not limit saved history or change File menus.
+
+Optional `Appearance.partsLists` retains the 64 most recently customized [List](../design/panels.md#list) layouts. Desktop keys use the opaque saved project identity (`recent:` and 64 lowercase hexadecimal digits). Browser development uses `drawing:` and a root schematic ID of 1–128 ASCII letters, digits, dots, underscores, colons or hyphens. Keys provide no file access. Each entry contains exactly `order`, `columns` and `widths`. The order is a permutation of `ref`, `sheet`, `value`, `footprint`, `model`, `price`, `source`, `manufacturer`, `mpn`, `library`, `side` and `datasheet`. The visible choices are a unique subset excluding `ref` and `sheet`. Widths map any subset of the column IDs to integer pixels from 72 to 4096. Reset removes the project entry.
 
 `Appearance.modelGridSpacing` accepts 0.5, 1, 2, 5 or 10 mm, independently of
 `gridSpacing` and `layoutGridSpacing`; saved settings must include it. All three drawing views share `schematicLayers.grid` visibility.
@@ -187,6 +194,13 @@ line is `{type:'result',result}`, or
 request. Other clients receive the ordinary JSON response.
 
 ## Library preview progress
+
+Opening a project uses `local=1` on the desktop model route. This request
+can read bundled, pinned and already cached official assets. A vendor ID
+or an official STEP that would require a download returns HTTP 204 with no
+body or progress stream. Invalid references and conversion failures retain
+their ordinary errors. Unknown query keys, repeated fields and other values
+of `local` are rejected. The [browser preview](preview.md) remains read-only.
 
 The desktop `GET /api/library-model` and `POST /api/library-datasheet`
 routes and the browser catalog PDF route accept

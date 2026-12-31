@@ -79,7 +79,7 @@ const bundle = await build({
             onSelectIssue={issue=>window.locatedIssues.push(issue.id)}
             onSelectModelCheckIssue={issue=>window.locatedIssues.push(issue.footprintId)}
             onClose={()=>{window.closedPanels++;setOpen(false);opener.current.focus()}}/>}
-          <div className="status-bar"><span className="rule-status">Editor status</span></div>
+          <div className="status-bar"><span className="rule-status">Editor status</span><span className="editor-spacer"/></div>
           </div>
           <aside aria-label="Properties" style={{width:"24%",flex:"none"}}>Properties</aside>
         </main></div>;
@@ -225,7 +225,7 @@ try {
   const footer = page.locator('.status-bar');
   const sidebar = page.getByRole('complementary', { name: 'Properties' });
   assert.ok(Math.abs(initialERC.width - 384) <= 1);
-  assert.ok(Math.abs(initialERC.x - (await footer.locator('.rule-status').boundingBox()).x) <= 1);
+  assert.ok(Math.abs(initialERC.x - (await footer.boundingBox()).x - 4) <= 1);
   assert.ok(Math.abs(initialERC.height - 240) <= 1);
   assert.ok(Math.abs((await footer.boundingBox()).y - initialERC.y - initialERC.height - 8) <= 1);
   const close = button('Close Rule');
@@ -479,20 +479,19 @@ try {
   assert.equal(await page.evaluate(() => window.checkRuns.length), 2);
   await update({ busy: true, stale: false });
   assert.equal(await button('Recheck ERC').isDisabled(), true);
-  assert.equal(await button('Recheck ERC').locator('.loading-signal').count(), 0);
+  assert.equal(await button('Recheck ERC').locator('.rule-spinner').count(), 0);
   const refreshSignal = erc
-    .getByRole('status')
-    .filter({ hasText: 'Checking ERC…' })
-    .locator('.loading-signal');
+    .getByRole('status', { name: 'Checking ERC…' })
+    .locator('.rule-spinner');
   const refreshAnimation = () =>
-    refreshSignal.evaluate((node) => getComputedStyle(node, '::after').animationName);
-  assert.equal(await refreshAnimation(), 'loading-signal-scan');
+    refreshSignal.evaluate((node) => getComputedStyle(node).animationName);
+  assert.equal(await refreshAnimation(), 'rule-spin');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   assert.equal(await refreshAnimation(), 'none');
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   assert.equal(await issueRow.isDisabled(), true, 'Running checks disable whole-row locating.');
   await update({ quietRefresh: true });
-  assert.equal(await erc.getByText('Checking ERC…', { exact: true }).count(), 0);
+  assert.equal(await erc.getByRole('status', { name: 'Checking ERC…' }).count(), 0);
   assert.equal(await refreshSignal.count(), 0);
   assert.equal(await issueRow.isDisabled(), true, 'Silent refreshes still guard locating.');
   assert.equal(
@@ -607,7 +606,7 @@ try {
       canRecheck: false,
     },
   });
-  await drc.getByText('Checking ARC…', { exact: true }).waitFor();
+  await drc.getByRole('status', { name: 'Checking ARC…' }).waitFor();
   assert.equal(await drc.getByText('No violations', { exact: true }).count(), 0);
   const modelError = 'Assembly preview failed. '.repeat(30).trim();
   await update({
@@ -678,15 +677,15 @@ try {
   await button('Recheck DRC').click();
   assert.equal(await page.evaluate(() => window.checkRuns.length), runsBeforeRecheck + 1);
   assert.equal(
-    await button('Recheck DRC').locator('.loading-signal').count(),
+    await button('Recheck DRC').locator('.rule-spinner').count(),
     0,
     'A recheck that does not enter the busy state keeps the normal action icon.',
   );
   await update({ busy: true });
   assert.equal(await button('Recheck DRC').isDisabled(), true);
-  assert.equal(await button('Recheck DRC').locator('.loading-signal').count(), 0);
+  assert.equal(await button('Recheck DRC').locator('.rule-spinner').count(), 0);
   assert.equal(
-    await drc.getByRole('status').filter({ hasText: 'Checking DRC…' }).locator('.loading-signal').count(),
+    await drc.getByRole('status', { name: 'Checking DRC…' }).locator('.rule-spinner').count(),
     1,
   );
   await update({ busy: false, stale: false, report: { ...report, kind: 'drc' } });
@@ -699,7 +698,7 @@ try {
   });
   const bounds = await drc.boundingBox();
   const editorBounds = await editor.boundingBox();
-  assert.ok(Math.abs(bounds.x - (await footer.locator('.rule-status').boundingBox()).x) <= 1);
+  assert.ok(Math.abs(bounds.x - (await footer.boundingBox()).x - 4) <= 1);
   assert.ok(Math.abs(bounds.width - editorBounds.width + 10) <= 2);
   assert.ok(Math.abs(bounds.height - Math.min(240, editorBounds.height * 0.48)) <= 2);
   assert.ok(Math.abs(bounds.y + bounds.height + 8 - (await footer.boundingBox()).y) <= 1);

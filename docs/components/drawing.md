@@ -8,20 +8,21 @@ Draw component keeps a local draft until publication. See [drawing commands](dra
 
 ## Draw component
 
-The application header's mode switch exchanges Schematic with Symbol, Layout
+The Draw component toggle exchanges Schematic with Symbol, Layout
 with Footprint and Assembly with Model. Source opens Symbol. The drawing region
 is named Draw component. Keep the conversation
-and application header accessible and retain the underlying view. The drawing region slides in
-from the right as the current editor slides left. Reverse the movement when
-returning. Both surfaces move together inside the right-hand editor over
-240 ms, keeping the canvas, labels and Properties dock at their normal sizes.
+and application header accessible and retain the underlying view. Fade the drawing editor in over 180 ms once it has mounted. Fade it out over 150 ms on return. The canvas, labels
+and Properties dock keep their normal sizes throughout.
 Reduced motion switches immediately. Focus the selected drawing tab on entry
-and return focus to the header action on exit. Use the header action to open
+and return focus to the toggle on exit. Use the toggle to open
 the editor view paired with the current drawing tab. Escape after dismissing
 active tools and menus returns to the underlying view.
-The drawing header has Symbol, Footprint and Model tabs. At narrow widths,
-collapse inactive labels to icons with hover titles and accessible names. The
-tabs share the editor's label reveal and keyboard navigation. Symbol uses a broad IEC resistor outline
+The drawing header always shows the Symbol, Footprint and Model names, including
+in split panes. Match the project tabs’ icon size, vertical alignment and semibold
+labels. Tighten the gaps and padding as space decreases. Hide the icons in very
+narrow panes to keep the names readable. If the controls no longer fit on one
+line, keep the tabs above the drawing and move the actions above them.
+Symbol uses a broad IEC resistor outline
 with two leads and no internal detail. Add component and the
 empty schematic Properties panel share this icon. Its toolbar glyph is 19 px.
 Footprint uses the chip package icon shared with Place footprint.
@@ -30,8 +31,8 @@ Drawing tools use icon buttons with accessible names and action-only hover
 labels. Import drawing shows library spines with a magnifying glass. Pin shows an open
 connection point and a lead meeting the symbol edge. All three drawings use a
 separate drawing region and right Properties dock with the same Properties gutter
-as the project editor. The dock has the shared Properties
-header and empty state. Selecting geometry fills its fields without changing
+as the project editor. The dock shares the project editor's header colours,
+disclosure arrows, field colours and empty state. Selecting geometry fills its fields without changing
 the canvas bounds. Changing drawings uses a brief fade over the drawing area while the
 header stays in place. The drawing workspace and its originating editor share
 the right sidebar visibility and preferred width. When opened from Source,
@@ -42,8 +43,7 @@ Window resizing follows the available width directly. Reduced motion makes
 both switches immediate.
 The dock narrows with the workspace so the canvas stays usable at smaller
 widths. The mode bar aligns its right-hand controls to the width of the dock.
-New drawing sits before the component name, followed by Save project, Place
-and Toggle right sidebar. Actions have 30 px targets and 4 px gaps. Standard icons are 17 px.
+The component name comes first, followed by New drawing, Save project, Place, Draw component, Split editor and Toggle right sidebar. Align the last three buttons with the [project editor](../design/shell.md#editor-modes). Actions have 30 px targets and 4 px gaps. Standard icons are 17 px.
 New drawing uses a borderless plus icon with a New component tooltip and an 8 px
 gap to the name field. It starts a clean component draft and confirms before
 discarding pending changes. Save project uses the same action
@@ -54,8 +54,7 @@ when needed and returns to Schematic. It retains other drafts for project Save. 
 already committed drawing returns without another edit. The status
 row shows Placement when available at the left, using a datum mark framed by
 four corner brackets. Live drawing coordinates sit at
-the centre and the grid at the right. Match the main editor's coordinate and
-grid treatment. Symbol, Footprint and Model share the Grid selector and
+the centre and the grid at the right. Match the main editor's coordinate typography. Symbol, Footprint and Model share the Grid selector and
 spacing of Schematic, Layout and Assembly respectively. All start at 0.5 mm
 with default preferences. Off hides the dots or lines and keeps the current
 snap step. Model reports the two coordinates of the active local workplane.
@@ -63,6 +62,12 @@ Schematic, Symbol, Layout and Footprint share the lower-left millimetre scale.
 Model shares Assembly's three-axis ruler.
 Each pair uses the same canvas insets. The rulers follow the current camera
 scale and stay visible with the grid switched off.
+
+### Split drawings
+
+When a PCB is available, **Split editor** or `Ctrl+\` opens a second drawing beside the current one. Symbol opens with Footprint. Footprint and Model open with Symbol. Both panes edit the same component draft. The component name, New drawing, Save project, Place and Draw component stay together above the two tab strips. Place and the return to project view follow the active drawing.
+
+Each pane has its own tools, status bar and Properties toggle. Click or focus a pane to activate it. Selecting a tab open in the other pane swaps the drawings. The divider, dock visibility and pane close controls follow the [split editor](../design/shell.md#split-editor). Closing one pane keeps all drafts and restores the single drawing's sidebar preference.
 
 ## Symbol, Footprint and Model tools
 

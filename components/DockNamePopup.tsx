@@ -78,8 +78,9 @@ export default function DockNamePopup({
   useLayoutEffect(() => {
     const label = content.current;
     if (!label || !enabled || !shown) return;
-    const measure = () => {
-      const next = { width: label.offsetWidth + 26, height: label.offsetHeight + 18 };
+    const observer = new ResizeObserver(([entry]) => {
+      const { inlineSize, blockSize } = entry.borderBoxSize[0];
+      const next = { width: Math.round(inlineSize) + 26, height: Math.round(blockSize) + 18 };
       setSize((previous) =>
         previous &&
         Math.abs(previous.width - next.width) < 0.5 &&
@@ -87,10 +88,8 @@ export default function DockNamePopup({
           ? previous
           : next,
       );
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(label);
+    });
+    observer.observe(label, { box: 'border-box' });
     return () => observer.disconnect();
   }, [shown?.title, enabled]);
 

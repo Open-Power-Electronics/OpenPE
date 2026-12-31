@@ -1,6 +1,6 @@
 import { isCommandModifier, type ShortcutKey } from '@/lib/command-modifier';
 
-// The number keys follow the four views and three project actions in display order.
+// The number keys cover the four views, List, Review mode and Rules.
 const chords = {
   leftPanel: 'Shift+S',
   rightPanel: 'Shift+B',

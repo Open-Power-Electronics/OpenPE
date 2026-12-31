@@ -180,7 +180,7 @@ try {
     await clickA();
     // The interior remains selectable without requiring a click directly on copper.
     if (!test.overlap) await clickA({ x: 20.75, y: 20.75 });
-    await changeView('Actual size (100%)');
+    await changeView('Actual size');
     // Measure the presented view after the zoom, before resizing the window.
     const actualSize = () =>
       page.waitForFunction(() => {
@@ -198,7 +198,7 @@ try {
     await actualSize();
     assert.ok((await center()).every((n, i) => Math.abs(n - before[i]) < 0.001));
     await clickA();
-    await changeView('Fit board to canvas');
+    await changeView('Fit board');
     await canvas.press('Control+Home');
     const at = await screenPoint({ x: 20, y: 20 });
     await page.mouse.move(at.x, at.y);

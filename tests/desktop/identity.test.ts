@@ -185,6 +185,7 @@ test('desktop preload forwards every operation to a registered main channel and 
       'openpe:agent-notification',
       'openpe:update-changed',
       'openpe:open-progress',
+      'openpe:example-snapshot',
       'openpe:recent-changed',
       'openpe:close-requested',
       'openpe:project-folder-changed',
@@ -230,6 +231,23 @@ test('desktop preload forwards every operation to a registered main channel and 
   );
   invokeFailure = undefined;
   assert.equal(events.listenerCount(openChannel), 0, 'Failed opens release progress listeners.');
+  const snapshotChannel = 'openpe:example-snapshot';
+  const example = bridge.openDefaultExample as (...args: unknown[]) => Promise<unknown>;
+  assert.throws(() => example('example-id', undefined, 'invalid'), /snapshot callback/);
+  const observed: unknown[][] = [];
+  const opening = example('example-id', undefined, (...args: unknown[]) => observed.push(args));
+  const [, snapshotRequest, prepare] = calls.at(-1)!.args;
+  assert.equal(prepare, true);
+  events.emit(snapshotChannel, {}, firstRequest, 'unrelated');
+  events.emit(snapshotChannel, { sender: 'main' }, snapshotRequest, 'requested snapshot');
+  assert.deepEqual(observed, [['requested snapshot']]);
+  assert.equal(await opening, response);
+  assert.equal(events.listenerCount(snapshotChannel), 0);
+  invokeFailure = new Error('Example failed.');
+  await assert.rejects(example('example-id', () => {}, () => {}), /Example failed/);
+  invokeFailure = undefined;
+  assert.equal(events.listenerCount(snapshotChannel), 0);
+  assert.equal(events.listenerCount(openChannel), 0);
   for (const [method, channel, args] of operations) {
     if (!['openRecent', 'openDefaultExample', 'projectFilePdf', 'openProjectFolderFile'].includes(method))
       continue;

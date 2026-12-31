@@ -203,6 +203,11 @@ try {
   assert.match(partialFooter, /aria-description="[^"]*Partial report"/);
   assert.doesNotMatch(partialFooter, /lucide-circle-check/);
   const staleFooter = footer('stale', noFindings);
+  assert.doesNotMatch(staleFooter, /—|rule-spinner/);
+  const checkingFooter = footer('checking', warningReport);
+  assert.equal(checkingFooter.match(/rule-spinner/g)?.length, 2);
+  assert.doesNotMatch(checkingFooter, /—|>Checking|lucide-triangle-alert|rule-status-state/);
+  assert.match(checkingFooter, /aria-description="ERC\. Checking…"/);
   assert.match(staleFooter, /data-rule-errors="unknown"/);
   assert.match(staleFooter, /data-rule-warnings="unknown"[^>]*><svg[^>]*lucide-triangle-alert/);
   const drc = render({ kind: 'drc' });

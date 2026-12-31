@@ -10,7 +10,7 @@ import { createAgentQuestionBridge } from '../../server/agent/questions.mjs';
 import { startServer } from '../../server/index.mjs';
 import { createRawKiCadSession } from '../../server/agent/raw-kicad-chat.mjs';
 
-test('Raw KiCad captures exact file text and preserves a valid selection on rejection', async (t) => {
+test('Direct Mode captures exact file text and preserves a valid selection on rejection', async (t) => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'openpe-raw-files-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const file = path.join(directory, 'original.kicad_pcb');
@@ -72,7 +72,7 @@ test('raw Codex transport forwards the exact prompt and skips workbench instruct
   assert.ok(events.some((event) => ['text-delta', 'text-replace'].includes(event.type)));
 });
 
-test('Raw KiCad HTTP isolates capabilities and revokes live turns and file IDs', async (t) => {
+test('Direct Mode HTTP isolates capabilities and revokes live turns and file IDs', async (t) => {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'openpe-raw-route-'));
   t.after(() => rm(dataDir, { recursive: true, force: true }));
   const file = path.join(dataDir, 'design.kicad_sch');
@@ -230,7 +230,7 @@ test('Raw KiCad HTTP isolates capabilities and revokes live turns and file IDs',
     });
     assert.equal(oversized.status, 400);
     assert.deepEqual(await oversized.json(), {
-      error: 'Raw KiCad conversation history exceeds 128 KiB. Choose KiCad files to start a new conversation.',
+      error: 'Direct Mode conversation history exceeds 128 KiB. Choose files to start a new conversation.',
     });
     assert.equal(calls.length, acceptedCalls, 'Oversized history is rejected before launching an Agent.');
     const waiting = await raw({ ...payload, prompt: 'Wait' });

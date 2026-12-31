@@ -25,6 +25,8 @@ Pending Source and project close disable Rule. Layout and Assembly need a PCB. O
 
 ### Automatic and manual checks
 
+Entering split view closes the Rule report, hides the footer summary in both panes and cancels queued or running footer ERC and DRC checks. Returning to one pane restores the summary and resumes normal scheduling for the remaining view. The project header still offers Rules settings. Assembly preview diagnostics and explicit Agent queries remain available under their usual guards.
+
 The active workspace runs automatic electrical checks during browser idle time. With no retained report, a check queues after 50 ms of quiet input or immediately if there has been no input. Opening Rule with a retained report waits for 250 ms of settling and quiet input.
 
 After an edit, stale Layout DRC waits for 150 ms and stale Schematic or Source ERC waits for 650 ms to combine nearby edits. A held pointer defers the check, and release or cancellation restarts the quiet-input wait. A current report is reused until its basis changes or Rule is reopened. Automatic refreshes of an existing report run without a progress label or spinner, including while Rule is open.
@@ -104,7 +106,7 @@ leaves the report partial.
 
 Workspace-specific model availability and renderer limitations retain fixed severities. Unavailable model resources and omitted visual details are Warnings. Model loading or parsing failures, copper rendering exceptions, fatal board-preview failures and CAD geometry failures are Errors.
 
-Normal Assembly loading gathers the observations. ARC shows Checking during loading and Check failed if the preview fails. The footer displays unknown counts while loading and retains the known count on failure. Recheck ARC reloads the current Assembly preview through its existing retry path. Recheck is available once the preview settles or fails and while Assembly is active with no conflicting draft, tool, measurement, annotation or pending Source. Opening the report uses the current preview observations.
+Normal Assembly loading gathers the observations. ARC uses the [shared check indicators](controls.md#rule-reports) during loading and shows Check failed if the preview fails. The footer displays unknown counts while loading and retains the known count on failure. Recheck ARC reloads the current Assembly preview through its existing retry path. Recheck is available once the preview settles or fails and while Assembly is active with no conflicting draft, tool, measurement, annotation or pending Source. Opening the report uses the current preview observations.
 
 Assembly preview errors retain their existing Retry actions. The mounted workbench applies ARC severity settings to the current observations for the footer, popup, locating and Agent query. Reports stay outside Core, native files, undo and recovery. The Agent query returns diagnostic codes, counts and footprint IDs. Renderer error messages remain local to the preview. [API](API.md#rule-check-queries)
 

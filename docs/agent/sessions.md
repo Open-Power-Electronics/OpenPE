@@ -10,7 +10,7 @@
 
 Codex requires a supported stable 0.x app-server from 0.170.0, a confirmed ephemeral thread and a reported positive model context window. Claude Code requires 2.1.332 or later and an enabled native auto-compaction state, checked each turn. It keeps the runtime in memory and rotates the scoped MCP connection between turns. Pi requires private session-file support. Each turn checks the session ID, private file, model, effort and automatic-compaction state through RPC. DeepSeek Harness requires proof of enabled compaction when its isolated ACP session starts. Antigravity does not expose a verified automatic-compaction setting. Long conversations can reach the provider context limit. These checks do not change provider settings on disk.
 
-All five adapters keep the original process for qualifying Workbench turns. DeepSeek and Antigravity reuse the live ACP session after an end-of-turn response. Pi waits for successful settlement and checks the same private session before sending another prompt. No process is shared across conversations. A stopped, failed or unavailable process cannot receive another prompt. Model discovery and Raw KiCad use separate short-lived processes.
+All five adapters keep the original process for qualifying Workbench turns. DeepSeek and Antigravity reuse the live ACP session after an end-of-turn response. Pi waits for successful settlement and checks the same private session before sending another prompt. No process is shared across conversations. A stopped, failed or unavailable process cannot receive another prompt. Model discovery and Direct Mode use separate short-lived processes.
 
 The DeepSeek patch, Pi extension and Antigravity MCP helper keep a fixed tool set for the session. Immediately before each prompt, the service writes the validated loopback endpoints and single-turn credentials to an exclusive temporary file encrypted with AES-256-GCM using a fresh nonce and a process-specific key supplied to the helper. Each invocation reads and authenticates one binding before dispatch. The service removes it at settlement and revokes the underlying bridges. Missing or invalid bindings reject calls. Idle processes have no active bridge.
 
@@ -31,16 +31,16 @@ fewer values. Model discovery returns `efforts?: ReasoningEffort[]` per model;
 an empty array means no effort control, while an omitted field means its support
 is unknown. A selected model with unknown effort support uses the native setting. The composer sends the exact resolved model ID, including a selected catalog default, and queued messages retain that ID. On switching to a provider without a remembered choice, Codex, Claude Code and Antigravity start at `medium` and Pi starts at `high`. The composer resolves that preference against the selected model as defined in [model and effort controls](composer.md#model-and-effort-controls), and the submitted native value reaches the provider unchanged.
 
-Codex discovery paginates the installed app-server catalog with
-`includeHidden:true` and uses the returned native model IDs. It retains the
-recognized values from `supportedReasoningEfforts` without excluding models
-that omit effort metadata or offer only unrecognized values. When the effective
-configuration reports no model, Codex's `isDefault` recommendation supplies
-the default for the picker. A Chat request without `effort` leaves the native
-Codex setting in effect. Claude discovery
+Each catalog holds at most 4,096 model IDs. Claude and Pi accept up to 4,096 source entries. Prompt-free Codex, Claude and Pi catalog records are limited to 16,000,000 UTF-16 code units. For Pi only a successful matching `get_available_models` response can exceed the ordinary event limit.
+
+Codex and Pi request the effective default alongside the catalog. A complete list waits up to 1.5 seconds for a missing default response within the discovery timeout. If that response stalls or the CLI exits normally while it is pending, the picker keeps the list without guessing a default. An abnormal exit during that wait fails discovery. Repeated Codex and Pi IDs keep the first label, any text restriction and the common explicitly advertised effort choices.
+
+Codex discovery requests pages of 100 with `includeHidden:true`, up to 64 pages and 8,192 source records. A repeated cursor, incomplete page sequence or exceeded bound fails the request. Codex retains the recognized values from `supportedReasoningEfforts` without excluding models that omit effort metadata or offer only unrecognized values. Only an explicit `null` model in the effective configuration permits a text-capable `isDefault` recommendation. A Chat request without `effort` leaves the native Codex setting in effect.
+
+Claude discovery
 uses a bounded, initialization-only `--bare` control session with empty tools
 and MCP configuration and no session persistence, so hooks, plugins and prompts
-cannot run. It uses the returned `resolvedModel`, or an already concrete native `value` when that optional field is absent, as each selectable ID and label. Default and unresolved aliases are omitted. IDs retain provider prefixes and context-window suffixes. Duplicate IDs share one entry only when their effort metadata agrees; malformed resolutions, conflicting efforts and catalogs with no concrete models fail visibly. The picker has no implicit Claude default, and submission passes the selected concrete ID unchanged through `--model`. Discovery reads only public model metadata and supported effort levels. This catalog does not establish authentication,
+cannot run. It uses the returned `resolvedModel`, or an already concrete native `value` when that optional field is absent, as each selectable ID and label. Omit unresolved aliases. A Default row that resolves to a concrete ID contributes that model only if no ordinary row supplies it. Ordinary declarations take precedence because Default can describe different automatic effort controls. IDs retain provider prefixes and context-window suffixes. Duplicate declarations of the same kind must agree on effort metadata. Malformed resolutions, conflicting efforts and catalogs with no concrete models fail visibly. The picker has no implicit Claude default, and submission passes the selected concrete ID unchanged through `--model`. Discovery reads only public model metadata and supported effort levels. This catalog does not establish authentication,
 account entitlements, configured alias overrides or managed-policy limits.
 Pi derives native levels from each model's `reasoning` and `thinkingLevelMap`,
 including explicit `xhigh`/`max` mappings and disabled levels; non-reasoning
@@ -49,6 +49,16 @@ Claude receives an explicit effort through both `--effort` and the spawned
 child's `CLAUDE_CODE_EFFORT_LEVEL`, without changing the parent environment or
 provider configuration. Its model-only `agent-info` does not claim an effective
 effort that the CLI has not reported.
+
+### ACP model options
+
+DeepSeek and Antigravity read model and effort selects in native order, including nested groups up to 16 levels deep. A select accepts up to 4,096 model choices or 64 effort choices, with at most twice that number of entries including groups.
+
+For an unqualified catalog request, use [ACP session options](https://agentclientprotocol.com/protocol/session-config-options) when the Agent advertises `sessionCapabilities.options`. Send only the private working directory. An invalid reply fails that read. Agents without the capability and reads targeting a specific model use a private `session/new`. Discovery never sends a prompt.
+
+The initial discovery session can read a saved model's effort options. Only an advertised ID can be selected. A missing saved model leaves the advertised choices intact. Once the list is complete, the service waits up to 1.5 seconds for a saved model switch. If switching fails or times out, the picker keeps the list and can retry the exact model with the normal ACP timeout. The [HTTP contract](../api/http.md#http-routes) distinguishes a saved preference from a required exact selection.
+
+A verified model switch can advertise new choices. Append previously unseen IDs without replacing the initial default, the order or another model's effort options. The window shares these additions until refresh. Reject a combined catalog above 4,096 models. An unsuccessful exact read leaves the existing catalog intact. Each turn still checks the requested ID against its own live session.
 
 ### DeepSeek model options
 
@@ -64,7 +74,7 @@ Exactly one of `history` and `continuation` is required. A full submission inclu
 
 Workbench offers native continuation when the runtime meets the [provider session requirements](#provider-sessions). A successful qualifying turn returns an opaque `continuation` scoped to the Origin, mounted owner, conversation, project or submitted schematic identity, provider, model, reasoning effort and capability availability. The credential is single-use and renewed on each successful qualifying turn. The service retains at most eight idle native sessions for up to 30 minutes each. Native provider session identifiers stay in the service.
 
-Every admitted turn issues its own capability, question and steering credentials. A full submission replaces the prior idle session for that owner. The renderer releases idle sessions on unmount or Workbench suspension. Renderer replacement, mode changes, plugin changes and service shutdown invalidate retained state. Desktop quit waits for pending native session disposal. A failed or stopped turn cannot issue a continuation. Raw KiCad keeps its separate one-shot transport.
+Every admitted turn issues its own capability, question and steering credentials. A full submission replaces the prior idle session for that owner. The renderer releases idle sessions on unmount or Workbench suspension. Renderer replacement, mode changes, plugin changes and service shutdown invalidate retained state. Desktop quit waits for pending native session disposal. A failed or stopped turn cannot issue a continuation. Direct Mode keeps its separate one-shot transport.
 
 Workbench tracks steering by request ID until `done`. With no `input-accepted`
 events, the reply remains the last message. With every request acknowledged,

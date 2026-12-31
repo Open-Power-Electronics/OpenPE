@@ -544,6 +544,9 @@ try {
           const rowBounds = row.getBoundingClientRect();
           let previousRight = labelBounds.right;
           for (const control of controls) {
+            const value = control.querySelector('.select-value');
+            if (value && value.scrollWidth > value.clientWidth)
+              failures.push(`${label.textContent.trim()} clips ${value.textContent.trim()}.`);
             const bounds = control.getBoundingClientRect();
             if (Math.abs(bounds.top + bounds.height / 2 - labelCenter) > 1)
               failures.push(`${label.textContent.trim()} has a control on a separate line.`);
@@ -634,8 +637,8 @@ try {
       (await page.locator('.editor').getAttribute('data-editor-view')) === 'source';
     assert.deepEqual(order, [
       'List',
-      'Git',
       'Rules',
+      'Draw component',
       'Split editor',
       ...(sourceView ? [] : ['Toggle right sidebar']),
     ]);
@@ -649,8 +652,8 @@ try {
     const trailingSpace =
       actionsBounds.x + actionsBounds.width - (settingsBounds.x + settingsBounds.width);
     assert.ok(
-      Math.abs(trailingSpace - (sourceView ? 43 : 77)) <= 1,
-      'Rules precedes Split editor and the optional right sidebar control.',
+      Math.abs(trailingSpace - (sourceView ? 86 : 120)) <= 1,
+      'Rules precedes Draw component, Split editor and the optional right sidebar control.',
     );
     assert.equal(await page.getByRole('combobox', { name: 'Editor mode', exact: true }).count(), 0);
     assert.equal(await page.locator('.editor-toolbar [aria-label="Rule"]').count(), 0);
@@ -685,10 +688,11 @@ try {
     for (const severity of ['errors', 'warnings']) {
       const count = ruleButton.locator(`[data-rule-${severity}]`);
       assert.equal(await count.getAttribute(`data-rule-${severity}`), 'unknown');
-      assert.equal((await count.textContent()).trim(), '—');
+      assert.equal((await count.textContent()).trim(), '');
+      assert.equal(await count.locator('.rule-spinner').count(), state === 'Checking…' ? 1 : 0);
     }
     const text = await ruleButton.textContent();
-    if (state) assert.ok(text.includes(state));
+    if (state && state !== 'Checking…') assert.ok(text.includes(state));
     else assert.doesNotMatch(text, /Outdated|Checking/);
   };
   const waitForFooterCounts = async () => {
@@ -940,7 +944,7 @@ try {
   // Hold the first engine import to exercise the actual close barrier while a
   // query is pending. Availability changes may advance revision, never content.
   const beforeBarrier = await snapshot(0);
-  await panel('ERC').getByText('Checking ERC…', { exact: true }).waitFor();
+  await panel('ERC').getByRole('status', { name: 'Checking ERC…' }).waitFor();
   await assertUnknownCounts('Checking…');
   await page.evaluate(
     (id) => window.ruleTestCores[id].setEditingBlocked('Project is closing.'),
@@ -1133,7 +1137,7 @@ try {
   await ruleButton.click();
   await assertViewReport();
   await panel().getByRole('heading', { name: 'DRC', exact: true }).waitFor();
-  await panel().getByText('Checking DRC…', { exact: true }).waitFor();
+  await panel().getByRole('status', { name: 'Checking DRC…' }).waitFor();
   const beforePanelCloseRuns = await runCount('layout.drc');
   await ruleButton.click();
   await panel().waitFor({ state: 'detached' });
@@ -1177,7 +1181,7 @@ try {
     'A failed automatic basis does not retry in a loop.',
   );
   await ruleButton.click();
-  await panel().getByText('Checking DRC…', { exact: true }).waitFor({ state: 'hidden' });
+  await panel().getByRole('status', { name: 'Checking DRC…' }).waitFor({ state: 'hidden' });
   await waitForFooterCounts();
   assert.equal(
     await runCount('layout.drc'),
@@ -1839,9 +1843,9 @@ try {
   const assertRuleSettingsEntry = async (mode) => {
     await button(mode).click();
     const trigger = button('Rules');
-    const draw = page.locator('.app-header-actions .header-project-draw');
+    const draw = page.getByRole('button', { name: 'Draw component', exact: true });
     assert.equal(await draw.getAttribute('aria-label'), 'Draw component');
-    assert.equal(await draw.getAttribute('aria-expanded'), 'false');
+    assert.equal(await draw.getAttribute('aria-pressed'), 'false');
     const windowActions = page.locator(
       '.editor-mode-actions button[aria-haspopup="dialog"]:visible',
     );
@@ -1854,7 +1858,6 @@ try {
       ),
       [
         ['List', true],
-        ['Git', true],
         ['Rules', true],
       ],
     );
@@ -1878,7 +1881,8 @@ try {
     await openRuleSettings(mode === 'Source' ? 'Schematic' : mode);
     const header = ruleSettings.locator('.dialog-header');
     await header.getByRole('button', { name: 'Close dialog', exact: true }).waitFor();
-    assert.equal(await header.getByRole('button').count(), 1);
+    assert.equal(await header.getByRole('button', { name: 'Full screen', exact: true }).count(), 1);
+    assert.equal(await header.getByRole('button').count(), 2);
     assert.equal(
       await ruleSettings.locator('.dialog-header .dialog-icon svg.lucide-clipboard-check').count(),
       1,

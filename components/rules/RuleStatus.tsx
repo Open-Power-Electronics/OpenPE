@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, type KeyboardEvent, type Ref } from 'react';
-import { Circle, CircleCheck, CircleX, AlertTriangle } from 'lucide-react';
+import { Circle, CircleCheck, CircleX, AlertTriangle, LoaderCircle } from 'lucide-react';
 import { assemblyCheckCode } from '../assembly/model-checks';
 
 export default function RuleStatus({
@@ -34,6 +34,7 @@ export default function RuleStatus({
   const incomplete = current && (!current.complete || current.truncated);
   const complete = state === 'ready' && !!current && !incomplete;
   const ErrorIcon = errors ? CircleX : complete && errors === 0 ? CircleCheck : Circle;
+  const spinner = state === 'checking' ? <LoaderCircle className="rule-spinner" size={14} /> : null;
   const label = {
     unchecked: 'Not checked',
     stale: '',
@@ -95,18 +96,18 @@ export default function RuleStatus({
           data-rule-errors={errors ?? 'unknown'}
           aria-hidden="true"
         >
-          <ErrorIcon size={14} />
-          {errors ?? '—'}
+          {spinner ?? <ErrorIcon size={14} />}
+          {errors}
         </span>
         <span
           className="rule-status-count rule-status-warnings"
           data-rule-warnings={warnings ?? 'unknown'}
           aria-hidden="true"
         >
-          <AlertTriangle size={14} />
-          {warnings ?? '—'}
+          {spinner ?? <AlertTriangle size={14} />}
+          {warnings}
         </span>
-        {state !== 'ready' && label && (
+        {state !== 'ready' && state !== 'checking' && label && (
           <span className="rule-status-state" aria-hidden="true">
             {label}
           </span>

@@ -18,6 +18,7 @@ export async function requestModelGPUViewport(
   onFailure: (error: unknown) => void,
   gpu: GPU | undefined = navigator.gpu,
   surface?: HTMLCanvasElement,
+  openingAdapter?: Promise<GPUAdapter | null>,
 ) {
   signal.throwIfAborted();
   if (!gpu) throw new Error('WebGPU is unavailable. A WebGPU device is required for 3D.');
@@ -47,7 +48,7 @@ export async function requestModelGPUViewport(
       signal,
       dispose,
       compile: async () => {
-        const adapter = await gpu.requestAdapter();
+        const adapter = await (openingAdapter ?? gpu.requestAdapter());
         owner.signal.throwIfAborted();
         if (!adapter) throw new Error('No WebGPU adapter is available for 3D.');
         const current = await adapter.requestDevice({ label: 'OpenPE 3D' });
@@ -66,7 +67,7 @@ export async function requestModelGPUViewport(
         if (!context) throw new Error('WebGPU canvas is unavailable.');
         const format = gpu.getPreferredCanvasFormat();
         context.configure({ device: current, format, alphaMode: 'premultiplied' });
-        raster = await createModelRaster(current, format, canvas);
+        raster = await createModelRaster(current, format, canvas, !!openingAdapter);
         if (owner.signal.aborted) raster.dispose();
         owner.signal.throwIfAborted();
       },
@@ -172,6 +173,7 @@ export async function requestModelGPUViewport(
     dispose,
     createLivePreview,
     prepareStudio: drawing.prepareStudio,
+    prepareGeometry: drawing.prepareGeometry,
     setPixelRatio(value: number) {
       dpr = value;
     },

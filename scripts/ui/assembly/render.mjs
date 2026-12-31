@@ -683,8 +683,8 @@ try {
   await explosion.click();
   assert.deepEqual(await canvasHost.boundingBox(), beforeRender);
   assert.match(
-    await page.locator('[data-model-render-status]').textContent(),
-    /components · 0\/2 · J1/,
+    await page.locator('.model-loading-notice [data-model-render-status]').innerText(),
+    /^Waiting for model import\n0\/2 · J1$/,
     'Queued Render retains the live component import progress.',
   );
   assert.equal(

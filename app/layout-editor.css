@@ -528,7 +528,7 @@
 .pcb-model-canvas canvas {
   display: block;
 }
-.pcb-model-status {
+.pcb-object-stage > .pcb-model-status {
   position: absolute;
   top: 12px;
   left: 14px;

@@ -41,38 +41,6 @@ export function SplitEditorIcon() {
   );
 }
 
-export function ClosePaneIcon({ side }: { side: Side }) {
-  return (
-    <PaneIcon size={20}>
-      <g
-        transform={side === 'right' ? 'translate(24 0) scale(-1 1)' : undefined}
-        strokeWidth="1.2"
-      >
-        <rect
-          x="16.75"
-          y="4.5"
-          width="5.75"
-          height="15"
-          rx="2.15"
-          stroke="var(--muted)"
-          strokeOpacity="0.8"
-        />
-        <rect
-          className="pane-close-target"
-          x="1.25"
-          y="4.5"
-          width="11.5"
-          height="15"
-          rx="3"
-          fill="currentColor"
-          fillOpacity="0.04"
-        />
-        <path d="M4.4 9.4l5.2 5.2m0-5.2-5.2 5.2" strokeWidth="1.3" />
-      </g>
-    </PaneIcon>
-  );
-}
-
 export function SidebarIcon({
   side,
   visible,

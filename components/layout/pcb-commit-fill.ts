@@ -68,16 +68,17 @@ function exchange<T>(
   });
 }
 
+export function startDisplayWorker() {
+  return new Worker(new URL('./pcb-display.worker.ts', import.meta.url), {
+    type: 'module',
+    name: 'OpenPE saved copper display',
+  });
+}
+
 /** A Workbench owns at most one display channel and one immutable starting
  * board. A placement may reuse its decoded contours while Core independently
  * validates and serializes the edit. Publication never waits for this hint. */
-export function createPCBDisplaySession(
-  start = () =>
-    new Worker(new URL('./pcb-display.worker.ts', import.meta.url), {
-      type: 'module',
-      name: 'OpenPE saved copper display',
-    }),
-) {
+export function createPCBDisplaySession(start = startDisplayWorker) {
   type Channel = { worker: Worker; basis: PCB; stop: AbortController; busy: boolean };
   let current: Channel | undefined;
   function dispose() {

@@ -58,38 +58,95 @@ type Entry = {
 const previews = new Map<string, Entry>();
 // The host admits two concurrent OCC jobs. Queue distinct cache misses here so
 // a multi-body assembly can open without exhausting the host on its first frame.
-const waiting = new Set<() => void>();
+const waiting = new Set<{ slots: number; start: () => void }>();
 let running = 0;
-async function prepareShape(object: ModelCadObject, shapeKey: string, signal: AbortSignal) {
-  if (running >= 2) {
+function dispatch() {
+  for (const job of waiting) {
+    if (running + job.slots > 2) break;
+    waiting.delete(job);
+    running += job.slots;
+    job.start();
+  }
+}
+
+async function runPreview<T>(signal: AbortSignal, run: () => Promise<T>, slots = 1) {
+  signal.throwIfAborted();
+  if (waiting.size || running + slots > 2) {
     await new Promise<void>((resolve, reject) => {
-      const start = () => {
-        signal.removeEventListener('abort', cancel);
-        waiting.delete(start);
-        resolve();
+      const job = {
+        slots,
+        start() {
+          signal.removeEventListener('abort', cancel);
+          resolve();
+        },
       };
       const cancel = () => {
-        waiting.delete(start);
+        waiting.delete(job);
         reject(signal.reason);
+        dispatch();
       };
-      waiting.add(start);
+      waiting.add(job);
       signal.addEventListener('abort', cancel, { once: true });
     });
-  } else running++;
+  } else running += slots;
   try {
     signal.throwIfAborted();
+    return await run();
+  } finally {
+    running -= slots;
+    dispatch();
+  }
+}
+const preparing = new Map<string, Promise<void>>();
+
+// Each opening owns at most two kernel jobs. Group only distinct misses
+// within the host cache capacity. The scene still requires the individual
+// response and its exact shape key, including after any speculative failure.
+export function prepareOpeningCad(objects: ModelCadObject[], signal: AbortSignal) {
+  const pending = new Map<string, ModelCadObject>();
+  for (const object of objects) {
+    const key = modelCadGeometryKey(object);
+    if (!previews.has(key) && !preparing.has(key)) pending.set(key, object);
+    if (pending.size === 16) break;
+  }
+  if (!window.openpe || pending.size <= 2) {
+    for (const object of [...pending.values()].slice(0, 2))
+      void prepareModelCadPreview(object, signal).catch(() => undefined);
+    return;
+  }
+  // A single request owns both kernel slots. The host can verify its
+  // resources once before splitting the work across the two processes.
+  const work = runPreview(
+    signal,
+    async () => {
+      await api('model-cad/prepare', {
+        method: 'POST',
+        body: JSON.stringify({ objects: [...pending.values()] }),
+        signal,
+      });
+    },
+    2,
+  )
+    .catch(() => undefined)
+    .finally(() => {
+      for (const key of pending.keys()) preparing.delete(key);
+    });
+  for (const key of pending.keys()) preparing.set(key, work);
+}
+
+async function prepareShape(object: ModelCadObject, shapeKey: string, signal: AbortSignal) {
+  const opening = preparing.get(shapeKey);
+  if (opening) await opening;
+  return runPreview(signal, async () => {
     const response = await api('model-cad/preview', {
       method: 'POST',
       body: JSON.stringify({ object }),
       signal,
     });
     return validateModelCadPreview(await response.json(), shapeKey);
-  } finally {
-    const next = waiting.values().next().value;
-    if (next) next();
-    else running--;
-  }
+  });
 }
+
 function trim() {
   let bytes = [...previews.values()].reduce((sum, entry) => sum + entry.bytes, 0);
   for (const [key, entry] of previews) {

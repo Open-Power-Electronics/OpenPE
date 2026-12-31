@@ -667,7 +667,7 @@ try {
   );
   report.render.compact = { viewport: { width: 1280, height: 800 }, layoutBox, panelBox };
   await screenshot('emc-flyback-layout-thermal-compact.png');
-  await runCanvasAction(page, 'Fit board to canvas');
+  await runCanvasAction(page, 'Fit board');
   const fitted = await raster.boundingBox();
   assert.ok(
     fitted.x >= layoutBox.x - 1 &&

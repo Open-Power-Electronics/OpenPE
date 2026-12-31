@@ -546,7 +546,17 @@ try {
     await page.mouse.wheel(0, delta);
     await waitForAsync(page, () => window.overlayWheelSettled === true);
   };
+  // Expanding a disclosure and settling an answer both change scrollHeight.
+  // Measure wheel and keyboard movement after those finite transitions.
+  const settleTranscript = () =>
+    chat.evaluate(async (element) => {
+      const animations = element
+        .getAnimations({ subtree: true })
+        .filter((animation) => animation.effect?.getTiming().iterations !== Infinity);
+      await Promise.allSettled(animations.map((animation) => animation.finished));
+    });
   const scrollToLatest = async () => {
+    await settleTranscript();
     await chat.hover({ position: { x: 2, y: 4 } });
     await settleWheel(10000);
     await atBottom();
@@ -1476,6 +1486,7 @@ try {
     ),
     true,
   );
+  await settleTranscript();
   await failedStartup.scrollIntoViewIfNeeded();
   await diagnosticSummary.press('Tab');
   assert.equal(await diagnostic.evaluate((element) => element === document.activeElement), true);

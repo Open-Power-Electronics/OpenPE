@@ -199,6 +199,9 @@ test('the authenticated model route returns the exact offline preview as JSON by
     const bytes = Buffer.from(await response.arrayBuffer());
     assert.equal(Number(response.headers.get('content-length')), bytes.length);
     assert.deepEqual(JSON.parse(bytes.toString('utf8')), expected);
+    const local = await fetch(url + '&local=1', { headers });
+    assert.equal(local.status, 200);
+    assert.deepEqual(Buffer.from(await local.arrayBuffer()), bytes);
     assert.equal((await fetch(url + '&index=99', { headers })).status, 422);
   } finally {
     server.close();

@@ -582,6 +582,23 @@ test('explicit flush consumes the queued final pan and a resized viewport drops 
     apply.dispose();
   }));
 
+test('hiding a settled board restores native bounds without measuring a discarded reserve', () =>
+  environment(() => {
+    const current = scene();
+    const apply = createLayoutCameraApplicator(current.svg, {
+      compositor: true,
+      fixedTargets: true,
+      frameReserve: true,
+    });
+    apply(initial, size);
+    assertFrames(current, reserve(initial));
+    current.root.computedStyleMap = () => assert.fail('Unexpected style read on disposal.');
+    current.root.getBoundingClientRect = () => assert.fail('Unexpected measurement on disposal.');
+    apply.dispose();
+    assertFrames(current, exact(initial));
+    assert.equal(current.root.getAttribute('viewBox'), '0 0 80 50');
+  }));
+
 test('retained frame reserve is prepared by the committed binding and survives native flush, idle and pan release', () =>
   environment((clock) => {
     const current = scene();

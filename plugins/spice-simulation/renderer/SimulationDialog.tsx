@@ -46,7 +46,11 @@ import {
   type AgentSimulationContext,
   type AgentWaveformPresentation,
 } from '@/context/agent-simulation-context';
-import { createCapabilityHost, type CapabilityHost } from '@/api/capabilities';
+import {
+  createCapabilityHost,
+  type CapabilityActor,
+  type CapabilityHost,
+} from '@/api/capabilities';
 import {
   registerSimulationCapabilities,
   type SimulationCapabilityAdapter,
@@ -93,7 +97,11 @@ export default function SimulationDialog({
   probe: ProbeTarget | null;
   waveformHost: RefObject<HTMLDivElement | null>;
   onWaveformVisibilityChange: (open: boolean) => void;
-  onStoreModels?: (models: SimulationModelReference[], expectedSource: string) => boolean;
+  onStoreModels?: (
+    models: SimulationModelReference[],
+    expectedSource: string,
+    actor: CapabilityActor,
+  ) => boolean;
   fileId?: string;
   agentContextRef?: RefObject<((includeResult?: boolean) => AgentSimulationContext) | null>;
   capabilityHost?: CapabilityHost;
@@ -468,7 +476,7 @@ export default function SimulationDialog({
       );
     }
   }, [requestedProbe, result, sourcePending, source, running]);
-  async function run(signal: AbortSignal) {
+  async function run(signal: AbortSignal, actor: CapabilityActor) {
     if (!preview.deck)
       throw new Error(preview.error || 'This circuit does not support simulation.');
     if (runControl.current) throw new Error('A simulation is already running.');
@@ -532,7 +540,7 @@ export default function SimulationDialog({
         if (
           completed.simulationModels?.length &&
           onStoreModels &&
-          !onStoreModels(completed.simulationModels, requestSource)
+          !onStoreModels(completed.simulationModels, requestSource, actor)
         )
           throw new Error('The project changed. Run the simulation again to store its models.');
         resultSource.current = snapshot;
@@ -771,7 +779,7 @@ export default function SimulationDialog({
         read: () => capabilityAdapter.current!.read(),
         configure: (input, signal) => capabilityAdapter.current!.configure(input, signal),
         probes: (input, signal) => capabilityAdapter.current!.probes(input, signal),
-        run: (signal) => capabilityAdapter.current!.run(signal),
+        run: (signal, actor) => capabilityAdapter.current!.run(signal, actor),
         cancel: () => capabilityAdapter.current!.cancel(),
       }),
     [host],

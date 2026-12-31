@@ -279,6 +279,7 @@ export class ProjectHistory {
 
   async create(fileId, source, message) {
     const content = this.canonical(source);
+    const destination = this.grants.get(fileId);
     if (
       typeof message !== 'string' ||
       !message.trim() ||
@@ -303,6 +304,8 @@ export class ProjectHistory {
           )
         ).text.trim(),
       );
+      if (this.grants.get(fileId) !== destination)
+        throw new Error('The project destination changed before the version was published.');
       // Compare-and-swap preserves history if another process publishes concurrently.
       await this.run(repo, ['update-ref', ref, id, parent ?? '0'.repeat(40)]);
       return { id };

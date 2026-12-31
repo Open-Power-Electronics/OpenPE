@@ -10,7 +10,7 @@ Choose references, attachments and a model before sending. For the submitted dat
 
 Composer is one rounded surface with permissions on the left and model, effort and message actions on the right, even at minimum width. Settings → Agents owns Messages sent while running. Queue (default) sends follow-ups in order after successful completion. Steer injects text into the active Codex turn without interrupting it. Other Agents, connecting turns and attachments use Queue. No mode picker appears in the composer.
 
-The composer shows one primary action. During a run, an empty draft shows Stop, text shows Queue or Steer, and any file or annotation shows Queue even without text. Stop returns when the draft has no non-whitespace text or attachments. In Raw KiCad chat, a text draft shows disabled Send until the current run ends. [Escape](conversations.md) can still stop a run while preserving the draft.
+The composer shows one primary action. During a run, an empty draft shows Stop, text shows Queue or Steer, and any file or annotation shows Queue even without text. Stop returns when the draft has no non-whitespace text or attachments. In Direct Mode, a text draft shows disabled Send until the current run ends. [Escape](conversations.md) can still stop a run while preserving the draft.
 
 Send, Queue, Steer and Stop use the same 32 px circular button, profile accent and focus treatment at every width. Their icons are an up arrow, a list with a plus sign, a turning arrow and a solid square, respectively. Each button has a tooltip matching its accessible name.
 
@@ -88,13 +88,13 @@ One compact button beside Send shows the current model and, when available, its 
 
 A compact, centered button shows the current strength above the model name. Clicking either line replaces the button and slider with the model list inside the same panel. Selecting a model returns to the controls in the same panel. The arrow and **Choose model** label form one full-width Back button that stays above the scrolling list. Clicking anywhere on that row or pressing Escape returns without changing the model or effort. Selecting a different model focuses its adjustable slider so the arrow keys work immediately. Reduced motion skips the transition. The 12 px track sits inside a 30 px control and has one tick per supported choice in the advertised order. Clicking, dragging or using Arrow keys, Home or End applies a choice and leaves the popup open. A single supported choice shows one fixed tick. With no usable effort options, opening the picker starts at the model list. After selection the model button stays available, and the slider appears only when the model provides effort options.
 
-Model lists wrap long names and show up to five rows before scrolling. The selection check sits in the left column, aligned with the Back arrow. Model names align with **Choose model**. Disabled text-incompatible models show a reason. Arrow keys navigate model choices and Enter confirms. Escape closes the model list or the popup, Tab moves through the controls and exits, and an outside click dismisses.
+Model lists wrap long names and show up to five rows before scrolling. The selection check sits in the left column, aligned with the Back arrow. Model names align with **Choose model**. Arrow keys navigate model choices and Enter confirms. Escape closes the model list or the popup, Tab moves through the controls and exits, and an outside click dismisses.
 
 Preserve saved choices on failure. Show the current catalog model or Choose model.
 
 ### Provider catalogs and defaults
 
-Agent pickers list the model IDs advertised by the installed adapters. The Codex picker omits GPT-Reserve (`gpt-reserve`) and Codex Auto Review (`codex-auto-review`). Codex and Pi show a disabled row when a model explicitly excludes text.
+The composer shows concrete chat models advertised by the selected Agent. Omit the Codex service entries `gpt-reserve` and `codex-auto-review` and any model that explicitly excludes text input. Keep other model IDs even when effort information is missing. Show the exact ID beside a name shared by multiple choices in the same Agent. A saved or default ID outside this list cannot select a substitute.
 
 At startup, load the selected available Agent’s model catalog once. Load another available Agent’s catalog on first selection. Home, projects and conversations share those in-memory results for the current window. Opening the picker uses the shared catalog and shows a loading row while its initial request is pending. Preserve the draft and saved model choice.
 
@@ -112,7 +112,9 @@ Unavailable adapters disable execution, model and effort controls. During blocki
 
 With a draft present, the model field shows Choose model. These prompts share the normal placeholder area without adding a row. The composer shows the current availability reason below its controls when discovery fails or yields no usable reasoning options. A saved model absent from the catalog stays in preferences and the field shows Choose model until an available model is selected.
 
-The desktop checks installed Agents once at startup and shares the result across projects and conversations. Successful redetection in Settings invalidates the catalogs and reloads the selected available Agent. A confirmed unavailable Agent offers Agent settings, which opens the Agents section.
+An unfinished startup probe stays pending while completed Agents become available independently. Successful redetection in Settings invalidates the catalogs and reloads the selected available Agent. An interrupted scan leaves missing statuses unknown. If the selected Agent is unavailable or its scan failed, **Agent settings** opens the Agents section for another check.
+
+**Retry models** reloads just the affected Agent after a discovery failure or an empty list that blocks sending. Home keeps project creation available and offers retry through the model error icon. **Retry reasoning options** requests the selected model's exact options. Neither action submits the draft or changes the saved preference.
 
 Agent settings respects composition and returns focus to the draft before opening. Composition also blocks opening the model and reasoning effort menu. Home Start project remains available independently of Agent discovery because it only creates a local project with an [unsent draft](../projects/home.md#home-layout).
 

@@ -8,9 +8,9 @@ These contracts expand the [Electron methods](../api/electron.md#bridge-methods)
 
 ## Project opening and recent files
 
-### Raw KiCad selection
+### Direct Mode selection
 
-`setRawKiCadMode(value: boolean)` invokes `openpe:set-raw-kicad-mode` for the trusted main frame. `chooseRawKiCadFiles()` invokes `openpe:choose-raw-kicad-files` while the mode is active and returns `{ id, names }` or `null`. A caller cannot supply paths or file contents. [Raw KiCad transport](../agent/README.md#raw-kicad-transport) owns selection and turn limits.
+`setRawKiCadMode(value: boolean)` invokes `openpe:set-raw-kicad-mode` for the trusted main frame. `chooseRawKiCadFiles()` invokes `openpe:choose-raw-kicad-files` while the mode is active and returns `{ id, names }` or `null`. A caller cannot supply paths or file contents. [Direct Mode transport](../agent/README.md#direct-mode-transport) owns selection and turn limits.
 
 ### Native projects and imports
 
@@ -123,7 +123,18 @@ retain only their current thumbnail and refresh on Home/list activation; hidden
 or replaced card responses cannot publish. Missing/unsupported files show a
 per-card preview error without blocking other cards or opening actions.
 
+### Opening examples
+
 `openDefaultExample(key)` opens the [selected original](version-history.md#per-project-opening-and-concurrency), including during clean recovery. The host checks the originating main frame before granting access, after native reads and history work, and before returning the result. Home performs no catalog preflight.
+
+An explicit open can supply `onSnapshot(source)` as the third argument.
+Preload requests this event with the positive per-call progress ID and
+`true`. The current trusted main frame can receive the bounded, validated
+snapshot on `openpe:example-snapshot` before Git finishes. This event carries
+no grant, location or project key. Preload filters by request ID and removes
+both listeners on success or failure. Recovery uses only byte progress.
+The [opening request](../architecture/lifecycle.md#project-opening) owns
+any work started from this text.
 
 Inputs never let a renderer choose an arbitrary filesystem path. Returned save paths are display results, not reusable permissions; project export returns only its filename and format. Grants live in Electron memory, remain out of documents/recovery and are revoked on main-document replacement. Save as protects other live project destinations. Native/project writes retain their existing validation, asset preparation and sibling-rollback requirements in [Project files and Source](README.md).
 
@@ -167,7 +178,7 @@ later attempts retryable. DesktopWorkspace writes through the required native
 recovery bridge. IPC failures propagate to recovery/quit error
 handling, and close waits for the same write acknowledgement.
 
-Native Git history pages contain 50 entries. The host accepts an integer `offset` from 0 to 1,000,000, 40-character lowercase hexadecimal commit IDs and single-line creation messages of 1–240 characters. Capability schemas apply first: `versions.list` narrows `offset` to 0–100,000, while `versions.create` admits messages up to 2,000 characters that the host then limits to 240. Snapshot payloads are bounded to 8,000,000 bytes. Reachability/current validation still apply to reads. [Version history](version-history.md#git-execution-boundary) owns the Git execution bounds.
+Native Git history pages contain 50 entries. The host accepts an integer `offset` from 0 to 1,000,000 and 40-character lowercase hexadecimal commit IDs. [Capability schemas](API.md#workbench-and-history-capabilities) apply first. [Version history](version-history.md#git-execution-boundary) defines snapshot publication and read validation.
 
 ## Export
 

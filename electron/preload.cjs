@@ -1,20 +1,30 @@
 const { contextBridge, ipcRenderer } = require('electron');
 const maxRecoveryCharacters = 96 * 1024 * 1024;
 let nextOpenProgressRequest = 0;
-function invokeOpening(channel, args, onProgress, format) {
-  if (onProgress === undefined)
+function invokeOpening(channel, args, onProgress, format, onSnapshot) {
+  if (onProgress === undefined && onSnapshot === undefined)
     return format
       ? ipcRenderer.invoke(channel, ...args, undefined, format)
       : ipcRenderer.invoke(channel, ...args);
-  if (typeof onProgress !== 'function') throw new TypeError('Invalid opening progress callback.');
+  if (onProgress !== undefined && typeof onProgress !== 'function')
+    throw new TypeError('Invalid opening progress callback.');
+  if (onSnapshot !== undefined && typeof onSnapshot !== 'function')
+    throw new TypeError('Invalid example snapshot callback.');
   const requestId = ++nextOpenProgressRequest;
   const listener = (_event, reportedId, progress) => {
     if (reportedId === requestId) onProgress(progress);
   };
-  ipcRenderer.on('openpe:open-progress', listener);
+  const snapshot = (_event, reportedId, source) => {
+    if (reportedId === requestId) onSnapshot(source);
+  };
+  if (onProgress) ipcRenderer.on('openpe:open-progress', listener);
+  if (onSnapshot) ipcRenderer.on('openpe:example-snapshot', snapshot);
   return ipcRenderer
-    .invoke(channel, ...args, requestId, ...(format ? [format] : []))
-    .finally(() => ipcRenderer.removeListener('openpe:open-progress', listener));
+    .invoke(channel, ...args, requestId, ...(format ? [format] : []), ...(onSnapshot ? [true] : []))
+    .finally(() => {
+      if (onProgress) ipcRenderer.removeListener('openpe:open-progress', listener);
+      if (onSnapshot) ipcRenderer.removeListener('openpe:example-snapshot', snapshot);
+    });
 }
 function desktopChrome() {
   if (process.platform === 'win32' || process.platform === 'linux')
@@ -73,8 +83,8 @@ contextBridge.exposeInMainWorld('openpe', {
   },
   acceptOpen: (openId) => ipcRenderer.invoke('openpe:accept-open', openId),
   newFile: () => ipcRenderer.invoke('openpe:new'),
-  openDefaultExample: (key, onProgress) =>
-    invokeOpening('openpe:open-default-example', [key], onProgress),
+  openDefaultExample: (key, onProgress, onSnapshot) =>
+    invokeOpening('openpe:open-default-example', [key], onProgress, undefined, onSnapshot),
   listExamples: () => ipcRenderer.invoke('openpe:list-examples'),
   previewExample: (id) => ipcRenderer.invoke('openpe:preview-example', id),
   releaseFile: (fileId) => ipcRenderer.invoke('openpe:release-file', fileId),

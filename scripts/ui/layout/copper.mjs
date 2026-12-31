@@ -159,7 +159,7 @@ try {
   const button = (name) => page.getByRole('button', { name, exact: true });
   const canvas = page.getByTestId('layout-canvas');
   await canvas.waitFor();
-  await runCanvasAction(page, 'Fit board to canvas');
+  await runCanvasAction(page, 'Fit board');
   assert.equal(
     await canvas.locator('[data-copper-zone]').first().getAttribute('d'),
     '',

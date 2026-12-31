@@ -19,6 +19,7 @@ import {
   profileColors,
   smartPunctuationEdit,
 } from '../../lib/appearance';
+import { defaultPartsList } from '../../lib/parts-list-preferences';
 
 test('appearance persists across service origins without creating or changing project recovery', async (t) => {
   assert.equal(defaultAppearance.gridSpacing, 0.5);
@@ -50,6 +51,9 @@ test('appearance persists across service origins without creating or changing pr
       textSize: 'large',
       motion: 'reduced',
       homeColumns: 4,
+      partsLists: {
+        ['recent:' + 'c'.repeat(64)]: { ...defaultPartsList, order: [...defaultPartsList.order].reverse(), widths: { value: 214 } },
+      },
       showSubsheetPreviews: false,
       showLayoutScaleBar: true,
       sourceWhitespace: 'rainbow',
@@ -134,6 +138,9 @@ test('appearance persists across service origins without creating or changing pr
       { ...chosen, sourceWhitespace: 'markers' },
       { ...chosen, sourceWhitespace: 'none' },
       { ...chosen, path: '../openpe-workspace-v2.json' },
+      { ...chosen, partsLists: { '../project': defaultPartsList } },
+      { ...chosen, partsLists: { 'drawing:root': { ...defaultPartsList, widths: { ref: -1 } } } },
+      { ...chosen, partsLists: { 'drawing:root': { ...defaultPartsList, order: ['value','value'] } } },
       { ...chosen, uiSize: 21 },
       { ...chosen, contentSize: 11 },
       { ...chosen, codeSize: 14.5 },

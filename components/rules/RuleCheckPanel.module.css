@@ -407,7 +407,7 @@ button.issue:active:not(:disabled) {
 
 .settingsColumns {
   display: grid;
-  --settings-column-min: 29em;
+  --settings-column-min: 30.5em;
   min-inline-size: var(--settings-column-min);
   grid-template-columns: repeat(auto-fit, minmax(var(--settings-column-min), 1fr));
   gap: 24px;
@@ -494,7 +494,7 @@ button.issue:active:not(:disabled) {
 }
 
 .ruleSettings .severitySelect {
-  inline-size: 8em;
+  inline-size: 9.5em;
   margin-inline-start: auto;
 }
 

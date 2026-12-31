@@ -9,11 +9,14 @@ Apply the same tokens to the [application shell](shell.md), [shared controls](co
 ## Colour tokens
 
 Signal green **`#77CE51`** and outline green **`#47933C`** are the master
-Signal E colours for the website and standalone assets.
-[OpenPE website](https://open-power-electronics.github.io/)
+Signal E colours in the app, on the [website](https://open-power-electronics.github.io/)
+and in standalone assets.
 
 Use the role tokens in `app/globals.css` for UI paint. `lib/openpe-palette.ts`
 mirrors these swatches for Settings, schematic palettes and Assembly paint.
+The **Green** swatch in Settings → Appearance → Theme uses outline green,
+the OpenPE preset's default Accent color in both modes. Choosing a custom
+accent leaves the two Signal E greens unchanged.
 
 The website uses outline green for Download, large green type, icons and focus
 on light backgrounds. The plugin demo action uses signal green with a
@@ -36,7 +39,7 @@ derive from the active accent and surface in both themes.
 
 Use the active profile's exact Accent color for tabs, enabled switches and
 selection checks, progress indicators outside the Signal E waveform,
-completion icons, pins, the Draw component and Edit project action, the Review
+completion icons, pins, the pressed Draw component toggle, the Review
 shield, Home headline emphasis and the Send fill. Mode previews use the saved
 palette for the mode they depict. Pair active and successful states with
 their labels, icons or control states. Use surface tints for selected rows and
@@ -183,7 +186,7 @@ Workspace startup and editor-mode, comparison, dialog and model/PDF preview load
 
 Keep the desktop caption and left navigation visible. Center startup and recovery status inside the Home content area while the workspace is still initializing. For user-initiated opens, cover only the active file area and make only the covered content inert. Preserve the conversation width or collapsed state and the editor mode bar. Keep the header, navigation and application menus interactive. Browser views follow the same layout without the desktop caption.
 
-An explicit editor-mode switch shows Source validation or the editor being prepared with the project name below, keeping the mode controls and the rest of the shell visible. In a [split editor](shell.md#split-editor), reserve the target column before preparation and cover only its body. The outgoing editor stays mounted and protected until the switch resolves. The other pane remains interactive and keeps focus if used during loading. When opening Assembly, keep one continuous editor loader through module loading and board preparation. Dismiss it when the visible scene is ready or fails, even if the other pane has focus. Later board rebuilds and standalone previews show loading inside the drawing stage.
+A prepared editor opens directly. When a switch still needs Source validation or editor preparation, show the current step with the project name below and keep the mode controls and the rest of the shell visible. In a [split editor](shell.md#split-editor), reserve the target column before preparation and cover only its body. The outgoing editor stays mounted and protected until the switch resolves. The other pane remains interactive and keeps focus if used during loading. If Assembly is still preparing, keep one continuous loader until the visible board is ready or fails, even if the other pane has focus. Later board rebuilds and standalone previews show loading inside the drawing stage.
 
 When a view stays usable during background work, show the 16–20 px Signal E beside its status in the existing footer, panel or list. Buttons and toolbar controls retain their action icons and busy states. Keep action, error and retry feedback in the affected view.
 

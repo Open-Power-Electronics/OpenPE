@@ -57,7 +57,7 @@ test('Detection distinguishes missing, incompatible and safely runnable agents w
       operations.push(`${file} ${args.join(' ')}`);
       return {
         stdout: args.includes('--help')
-          ? `${piIsolationFlags.join(' ')} ${piToolAllowlistFlag} --effort --patch --profile --agent --disable-telemetry --log-file --include-default-customizations`
+          ? `${piIsolationFlags.join(' ')} ${piToolAllowlistFlag} --bare --effort --patch --profile --agent --disable-telemetry --log-file --include-default-customizations`
           : `${file} fixture version`,
       };
     },
@@ -327,16 +327,59 @@ test('Pi model discovery accepts a state-first response and marks non-text model
   assert.equal(result.models[4].textInput, false);
 });
 
-test('Pi model discovery accepts aggregated catalogs larger than 500 models', async () => {
+test('Pi reads over 2 MB of aggregated models, including long and namespaced upstream IDs', async () => {
   const result = await listAgentModels('pi', cwd, new AbortController().signal, {
     resolve: async () => launch('large-catalog'),
   });
   assert.equal(result.defaultModel, 'fixture/fixture-model');
-  assert.equal(result.models.length, 605);
+  assert.equal(result.models.length, 2307);
   assert.equal(result.models[0].id, 'fixture/catalog-model-0');
-  assert.equal(result.models[599].id, 'fixture/catalog-model-599');
-  assert.equal(result.models[600].id, 'fixture/fixture-model');
+  assert.equal(result.models[2299].id, 'fixture/catalog-model-2299');
+  assert.equal(result.models[2300].id, 'public/@group/network+v2');
+  assert.equal(result.models[2301].id, 'other/family/' + 'a'.repeat(260));
+  assert.equal(result.models[2302].id, 'fixture/fixture-model');
+  assert.ok(result.models.every((item: any) => !('metadata' in item)));
   assert.ok(result.models.every((item: any) => item.id !== 'fixture/--bad'));
+});
+
+test('a complete Pi catalog survives a missing default without guessing or enabling duplicate image-only models', async (t) => {
+  const result = await listAgentModels('pi', cwd, t.signal, {
+    resolve: async () => launch('catalog-stalled-state'),
+  });
+  assert.equal(result.defaultModel, null);
+  assert.equal(result.models.length, 5);
+  assert.equal(result.models[4].textInput, false);
+  assert.equal(result.models[4].label, 'image-only');
+});
+
+test('Pi preserves a complete list on clean EOF without state and rejects a crash', async (t) => {
+  const result = await listAgentModels('pi', cwd, t.signal, {
+    resolve: async () => launch('catalog-eof'),
+  });
+  assert.equal(result.defaultModel, null);
+  assert.deepEqual(
+    result.models.map((item: any) => item.id),
+    ['fixture/fixture-model'],
+  );
+  await assert.rejects(
+    listAgentModels('pi', cwd, t.signal, { resolve: async () => launch('catalog-crash') }),
+    /stopped during model discovery/,
+  );
+});
+
+test('the extra Pi record budget applies only to bounded model lists', async (t) => {
+  for (const [mode, reason] of [
+    ['large-state', /2 MB/],
+    ['excessive-catalog', /more than 4096/],
+    ['catalog-mismatch', /invalid model list/],
+  ] as const) {
+    await assert.rejects(
+      listAgentModels('pi', cwd, t.signal, {
+        resolve: async () => launch(mode),
+      }),
+      reason,
+    );
+  }
 });
 
 test('Pi refuses to prompt when the selected provider-qualified model was not applied', async () => {
@@ -542,10 +585,10 @@ test(
     const nested = path.join(packageRoot, 'node_modules', platformExe);
     const hoisted = path.join(modules, platformExe);
     const olderCodex = 'C:\\Existing Codex\\bin\\codex.exe';
-    const lookup = async () => ({ stdout: `${olderCodex}\r\n` });
+    const env = { APPDATA: process.env.APPDATA, PATH: path.dirname(olderCodex) };
 
     const updated = await resolveAgent('codex', {
-      exec: lookup,
+      env,
       exists: (file: string) => [shim, launcher, nested, hoisted, olderCodex].includes(file),
     });
     assert.equal(updated.file, nested);
@@ -554,13 +597,13 @@ test(
     assert.equal(updated.env.CODEX_MANAGED_BY_NPM, '1');
 
     const withHoistedBinary = await resolveAgent('codex', {
-      exec: lookup,
+      env,
       exists: (file: string) => [shim, launcher, hoisted, olderCodex].includes(file),
     });
     assert.equal(withHoistedBinary.file, hoisted);
 
     const incomplete = await resolveAgent('codex', {
-      exec: lookup,
+      env,
       exists: (file: string) => [shim, launcher, olderCodex].includes(file),
     });
     assert.equal(incomplete.file, olderCodex);
@@ -583,7 +626,7 @@ test(
       'claude.exe',
     );
     const native = await resolveAgent('claude', {
-      exec: async () => ({ stdout: `${shim}\r\n` }),
+      env: { PATH: npmBin },
       exists: (file: string) => [shim, executable].includes(file),
     });
     assert.equal(native.file, executable);
@@ -608,9 +651,7 @@ test(
       'claude.exe',
     );
     const native = await resolveAgent('claude', {
-      exec: async () => {
-        throw new Error('not on PATH');
-      },
+      env: { APPDATA: process.env.APPDATA },
       exists: (file: string) => [shim, executable].includes(file),
     });
     assert.equal(native.file, executable);
@@ -633,7 +674,7 @@ test(
     );
     await assert.rejects(
       resolveAgent('claude', {
-        exec: async () => ({ stdout: `${shim}\r\n` }),
+        env: { PATH: npmBin },
         exists: (file: string) => [shim, retiredEntry].includes(file),
       }),
       /Could not detect Claude Code/,
@@ -647,7 +688,7 @@ test(
   async () => {
     const executable = 'C:\\Standalone Claude\\claude.exe';
     const native = await resolveAgent('claude', {
-      exec: async () => ({ stdout: `${executable}\r\n` }),
+      env: { PATH: path.dirname(executable) },
       exists: (file: string) => file === executable,
     });
     assert.equal(native.file, executable);
@@ -669,13 +710,10 @@ test(
     try {
       const calls: string[][] = [];
       const native = await resolveAgent('deepseek', {
+        env: { PATH: directory },
         exists: (file: string) => [shim, entry, node].includes(file),
         exec: async (file: string, args: string[], options: any) => {
           calls.push([file, ...args]);
-          if (file === 'where.exe') {
-            assert.deepEqual(args, ['dsh']);
-            return { stdout: shim };
-          }
           assert.equal(file, node);
           assert.equal(args[0], '--eval');
           assert.equal(options.windowsHide, true);
@@ -689,7 +727,7 @@ test(
       assert.equal(process.env.ELECTRON_RUN_AS_NODE, '1');
       assert.deepEqual(
         calls.map(([file]) => file),
-        ['where.exe', node],
+        [node],
       );
     } finally {
       if (previous === undefined) delete process.env.ELECTRON_RUN_AS_NODE;
@@ -710,16 +748,19 @@ test(
     const node = 'C:\\Program Files\\nodejs\\node.exe';
     const probes: string[] = [];
     const native = await resolveAgent('deepseek', {
+      env: {
+        PATH: [
+          '.',
+          'relative',
+          'C:\\other',
+          directory,
+          path.dirname(oldNode),
+          path.dirname(node),
+        ].join(';'),
+      },
       exists: (file: string) =>
         [shim, entry, electron, oldNode, node, 'node.exe', 'C:\\other\\node.cmd'].includes(file),
       exec: async (file: string, args: string[]) => {
-        if (file === 'where.exe')
-          return {
-            stdout:
-              args[0] === 'dsh'
-                ? shim
-                : `node.exe\r\nC:\\other\\node.cmd\r\n${electron}\r\n${oldNode}\r\n${node}\r\n`,
-          };
         probes.push(file);
         assert.equal(args[0], '--eval');
         return {
@@ -753,13 +794,9 @@ test(
     ]) {
       await assert.rejects(
         resolveAgent('deepseek', {
+          env: { APPDATA: process.env.APPDATA },
           exists: (file: string) => [shim, entry, node, process.execPath].includes(file),
-          exec: async (file: string, args: string[]) => {
-            if (file === 'where.exe') {
-              if (args[0] === 'dsh') throw new Error('stale desktop PATH');
-              assert.deepEqual(args, ['node.exe']);
-              return { stdout: node };
-            }
+          exec: async (file: string) => {
             assert.equal(file, node);
             return { stdout: metadata };
           },
@@ -788,23 +825,21 @@ test(
           (file: string) => file === entry || nodes.includes(file),
           async (file: string, args: string[], options: any) => {
             calls.push({ file, timeout: options.timeout });
-            if (file === 'where.exe') {
-              assert.deepEqual(args, ['node.exe']);
-              return { stdout: nodes.join('\r\n') };
-            }
+            assert.equal(args[0], '--eval');
             clock += Math.min(elapsedPerProbe, options.timeout);
             throw new Error('Fixture incompatible Node');
           },
+          { PATH: nodes.map((file) => path.dirname(file)).join(';') },
         ),
         /requires an external Node/,
       );
       assert.deepEqual(
         calls.map(({ file }) => file),
-        ['where.exe', ...nodes.slice(0, elapsedPerProbe ? 3 : 8)],
+        nodes.slice(0, elapsedPerProbe ? 3 : 8),
       );
       assert.deepEqual(
         calls.map(({ timeout }) => timeout),
-        elapsedPerProbe ? [5000, 5000, 5000, 2000] : Array(9).fill(5000),
+        elapsedPerProbe ? [5000, 5000, 2000] : Array(8).fill(5000),
       );
     }
   },

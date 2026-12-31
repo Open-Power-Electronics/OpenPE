@@ -15,7 +15,7 @@ Start with [`capabilities.list`](api/contract.md#selective-discovery) on the mou
 | Edit a board or assembly | [Layout](layout/API.md) · [Component STEP models](assembly/API.md#component-step-models) · [Model CAD](assembly/API.md#model-cad-capabilities) |
 | Set constraints and inspect reports | [Pad placement](rules/API.md#pad-placement-capabilities) · [Component rules](rules/API.md#component-rules) · [Rule checks](rules/API.md#rule-check-queries) |
 | Enable a plugin or run a study | [Lifecycle](plugins/API.md) · [PE Layout Skill](plugins/API.md#pcb-design-guidance) · [SPICE](plugins/SIMULATION-API.md#spice-capabilities) · [Pulsim](plugins/SIMULATION-API.md#pulsim-capabilities) · [Layout analyses](plugins/ANALYSIS-API.md) |
-| Connect an Agent | [Providers](agent/README.md) · [Tools and review](agent/tools.md) · [Requests and events](agent/chat.md) · [Sessions and models](agent/sessions.md) |
+| Connect an Agent | [Providers](agent/README.md) · [Discovery routes](api/http.md#agents-and-conversations) · [Tools and review](agent/tools.md) · [Requests and events](agent/chat.md) · [Sessions and models](agent/sessions.md) |
 | Call the local service | [HTTP routes](api/http.md) · [Analysis requests and streams](plugins/SERVICE.md) · [Browser preview](api/preview.md) |
 | Use the desktop host | [Electron methods and events](api/electron.md) · [Native project operations](projects/desktop.md) |
 | Find the implementation | [Source files and maintenance](api/contract.md#sources-and-maintenance) |

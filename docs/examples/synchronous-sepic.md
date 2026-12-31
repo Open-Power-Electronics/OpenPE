@@ -14,8 +14,10 @@ The conversion uses the legacy schematic and symbol cache for component values a
 
 Four spacer assemblies follow H1–H4 on the 100 × 50 mm board. J1 and J2
 face inward. The shared front opening reaches behind both blocks to expose
-the wire entries and screws. A raised gray bezel groups the three
-adjustment holes on the graphite lid. Seven lid vents and three banks
+the wire entries and screws. The 102 × 50 mm PMMA **Power stage window**
+follows the same opening and spans F1, the [smiling character](README.md#pcb-artwork)
+and L1. The graphite frame retains all four corner screws. A raised gray
+bezel groups the three adjustment holes in the window. Seven window vents and three banks
 of rear slots remain editable. The [editable enclosure](README.md#enclosures) is a fit study. The revised pours follow their polygon vertices without the old 0.1 mm fillets.
 
 OpenPE adapts [blazra/sepic](https://github.com/blazra/sepic/tree/6daf7505fb38e8d51d824e1b3037f360eb696293) under the [0BSD license](../../examples/synchronous-sepic/LICENSES/LICENSE.txt). Keep the [notice](../../examples/synchronous-sepic/LICENSES/NOTICE.txt), [source manifest](../../resources/example-catalog/sources/lt8710-sepic/manifest.json) and editable package sources with the design. The default [OpenPE_SEPIC.lib](../../examples/synchronous-sepic/models/OpenPE_SEPIC.lib) uses OpenPE behavioural models. See [SPICE checks](TESTBENCHES.md#power-hardware-transients) for the acceptance windows.

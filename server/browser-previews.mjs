@@ -114,7 +114,8 @@ function mountBrowserPlugins(app, providerService) {
 }
 
 /** Development-only geometry previews and bundled plugins.
- * @param {{origin?: string, previewFactory?: typeof createModelCadPreviewService,
+ * @param {{origin?: string, previewFactory?: (options: Parameters<typeof createModelCadPreviewService>[0]) =>
+ * Pick<ReturnType<typeof createModelCadPreviewService>, 'preview' | 'close'>,
  * providerPluginService?: ReturnType<typeof createPluginService>,
  * libraryFactory?: (options: Parameters<typeof createLibraryService>[0]) =>
  * Pick<ReturnType<typeof createLibraryService>, 'request' | 'model' | 'price' | 'datasheet' | 'close'>}} [options]

@@ -226,6 +226,51 @@ test('featured enclosures keep their finishes, license and unprinted covers', as
   }
 });
 
+test('inspection panels sit over through openings in opaque lids', async () => {
+  for (const [id, name, width, depth, openingX, openingY] of [
+    ['pfc-boost-stm32', 'Controller hatch', 35, 60, 23, 46],
+    ['usb-c-buck-boost', 'Power bridge window', 60, 42, 56, 38],
+    ['lt8710-sepic', 'Power stage window', 102, 50, 98, 46],
+  ] as const) {
+    const project = projectFromNativeFiles(await native(id));
+    const solids = modelCadFromProject(project)!.objects;
+    const lid = solids.find((body) => body.name.endsWith(' cover'))!;
+    const clear = solids.filter((body) => body.opacity < 1);
+    assert.deepEqual(clear.map((body) => body.name), [name], id);
+    const [panel] = clear;
+    assert.equal(panel.material, 'pmma');
+    assert.equal(panel.opacity, 0.28);
+    assert.deepEqual(panel.size, { x: width, y: depth, z: 2 });
+    const aligned = modelCadMachining(lid)!.cuts.filter(
+      ({ center }) =>
+        lid.position.x + center.x === panel.position.x &&
+        lid.position.y + center.y === panel.position.y,
+    );
+    const profiles = aligned.map(({ shape, center }) => {
+      assert.equal(shape.kind, 'box');
+      return [shape.size.x, shape.size.y, shape.size.z, center.z];
+    });
+    const opening = [openingX, openingY, 6, 0];
+    if (id === 'pfc-boost-stm32') {
+      assert.deepEqual(profiles, [opening]);
+      assert.equal(panel.position.z - 1, lid.position.z + 1.5);
+    } else {
+      assert.deepEqual(profiles, [opening, [width + 0.4, depth + 0.4, 3, 1]]);
+      assert.equal(panel.position.z + 1, lid.position.z + 1.5);
+    }
+    if (id === 'lt8710-sepic') {
+      const bezel = solids.find((body) => body.name === 'Adjustment bezel')!;
+      const holes = (body: typeof panel, diameter: number) =>
+        modelCadMachining(body)!
+          .cuts.filter(({ shape }) => shape.kind === 'cylinder' && shape.diameterMm === diameter)
+          .map(({ center }) => [body.position.x + center.x, body.position.y + center.y]);
+      const adjustments = holes(panel, 4.6);
+      assert.equal(adjustments.length, 3);
+      assert.deepEqual(adjustments, holes(bezel, 7));
+    }
+  }
+});
+
 test('connector approaches stay open through every case layer, rail and post', async () => {
   // Board-relative mm, checked against the fitted STEP envelopes. Each rectangle
   // reaches the outside edge and must remain clear of case material above Z.
@@ -333,7 +378,11 @@ test('all nine assemblies reopen as editable profiles, including angled vents an
         part = withMachiningProfile(part, group, p);
       }
       assert.deepEqual(updateMachinedSolid(body, part), body, body.name);
-      if (!body.name.endsWith(' cover')) continue;
+      const vented =
+        id === 'usb-c-buck-boost' || id === 'lt8710-sepic'
+          ? body.name.endsWith(' window')
+          : body.name.endsWith(' cover');
+      if (!vented) continue;
       const slots = groups.filter((g) => g.profile.kind === 'slot');
       const vent =
         id === 'pfc-boost-stm32' ? [11, 3] : id === 'usb-c-buck-boost' ? [23, 2.6] : null;

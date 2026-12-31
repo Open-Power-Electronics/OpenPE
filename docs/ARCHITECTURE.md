@@ -33,7 +33,7 @@ flowchart TB
     GUI -->|Bundled Home thumbnails| Preview[Deferred vector drawings]
     GUI -->|Browser example open| ExampleData[One compressed native file pack by catalog ID]
     ExampleData -->|Fresh identifiers and native parse| Domain
-    GUI --> Assembly["Deferred WebGPU · Assembly, library and STEP previews"]
+    GUI --> Assembly["Project-open Assembly · WebGPU and local STEP previews"]
     Assembly <-->|Private geometry and material data| StudioWorkers["Board, component mesh and Render workers"]
     Context --> Agent[Agent: restricted provider adapters]
     Agent <--> API[Uniform API: api]
@@ -61,6 +61,9 @@ flowchart TB
     PI -->|Accepted PCB read| Core
     PI -->|Read-only copper graph| Parasitics
     API --> Ports[Host adapters: files / Git / libraries / CAD preparation]
+    Core -->|Accepted edit and actor| Playback[Workbench · Review mode, in-memory playback and split view]
+    Playback -->|Confirmed session point| Core
+    Playback -->|Commit one current snapshot| Ports
     Plugin --> Ports
     PI -->|Read completed SPICE inputs| Ports
     Parasitics -->|Read PCB / append R/L block| Core
@@ -75,9 +78,9 @@ Arrows describe calls/responsibility, not processes. Core events and validated r
 
 | Layer | Implementation | Boundary |
 | --- | --- | --- |
-| GUI | `app/`, `components/`; DesktopWorkspace/Workbench | Presentation, gestures, Source text history and retained editors and Git window |
+| GUI | `app/`, `components/`; DesktopWorkspace/Workbench | Presentation, gestures, Source text history, retained editors and per-project [playback and comparison](projects/version-history.md#review-mode) |
 | Context Management | `context/agent-*-context.ts`, `context/agent-presentation.ts` | Bounded observed data/capture; no document mutations |
-| Agent | Chat, provider catalog, `server/agent/service.mjs` and restricted adapters | Origin-bound process/stream/tool adaptation and reviews |
+| Agent | Chat, `lib/agent/discovery.ts`, `components/agent/model-catalog.ts`, `server/agent/service.mjs` and restricted adapters | Streamed detection, window model catalogs, origin-bound processes, tools and reviews |
 | Uniform API | `api/capabilities.ts`, `api/capability-schema.ts`, `api/utf8-byte-limit.ts` | Schemas, UTF-8 byte accounting, discovery, dispatch, cancellation and events |
 | Core | `core/project-core.ts`, command registrations, pure `lib/` domain code | Immutable accepted document, drafts, revisions and whole-project undo |
 | Plugin | `plugins/<name>/` manifests, pure domains, renderer contributions and bounded host adapters | Built-in features, isolated local JS extensions, lifecycle and analysis |

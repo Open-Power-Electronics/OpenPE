@@ -21,7 +21,59 @@ import { modelPaintWords } from '../../components/assembly/gpu/model-gpu-shader'
 import {
   createModelViewportSession,
   modelViewportError,
+  prepareOpeningViewport,
 } from '../../components/assembly/model-viewport';
+
+test('Opening transfers the pending viewport to one scene, including failure and cancellation', async () => {
+  const opening = new AbortController();
+  const scene = new AbortController();
+  const ready = Promise.withResolvers<ModelGPUViewport>();
+  const events: string[] = [];
+  let lost!: (error: unknown) => void;
+  const prepared = prepareOpeningViewport(opening.signal, undefined, (signal, fail) => {
+    events.push('device');
+    signal.addEventListener('abort', () => events.push('disposed'));
+    lost = fail;
+    return ready.promise;
+  });
+  assert.deepEqual(events, ['device']);
+  const session = createModelViewportSession(
+    scene.signal,
+    () => events.push('loss'),
+    async () => assert.fail('duplicate viewport'),
+  );
+  const pending = session.open(undefined, prepared);
+  opening.abort();
+  const expected = {} as ModelGPUViewport;
+  ready.resolve(expected);
+  assert.equal(await pending, expected);
+  lost(new ModelDeviceLost());
+  scene.abort();
+  assert.deepEqual(events, ['device', 'loss', 'disposed']);
+});
+
+test('Cancelling an unclaimed viewport releases it and failed speculation leaves the normal open usable', async () => {
+  const opening = new AbortController();
+  let stopped = 0;
+  prepareOpeningViewport(opening.signal, undefined, async (signal) => {
+    signal.addEventListener('abort', () => stopped++);
+    return {} as ModelGPUViewport;
+  });
+  opening.abort();
+  assert.equal(stopped, 1);
+  const scene = new AbortController();
+  const failed = prepareOpeningViewport(scene.signal, undefined, async () => {
+    throw new Error('device unavailable');
+  });
+  const expected = {} as ModelGPUViewport;
+  const session = createModelViewportSession(
+    scene.signal,
+    () => assert.fail(),
+    async () => expected,
+  );
+  assert.equal(await session.open(undefined, failed), expected);
+  scene.abort();
+});
 
 test('device loss reuses the 3D canvas once and never retries a storage or material error', async () => {
   const events: string[] = [];
@@ -100,7 +152,7 @@ test('a cancelled device request releases the eventual device without calling a 
   assert.equal(released, 1);
 });
 
-test('studio warmup shares pending programs and retries only missing or failed variants', async (t) => {
+test('editor and studio warmup share pending programs and retry only missing or failed variants', async (t) => {
   const stages = Object.getOwnPropertyDescriptor(globalThis, 'GPUShaderStage');
   if (!stages) {
     Object.defineProperty(globalThis, 'GPUShaderStage', {
@@ -143,6 +195,17 @@ test('studio warmup shares pending programs and retries only missing or failed v
   await pipelines.prepare(scene, 'live');
   assert.equal(requested.length, 7);
   assert.notEqual(requested[6], requested[4]);
+  surface.scale.x = 1;
+  paint.depthWrite = false;
+  await Promise.all([pipelines.prepareEditor(), pipelines.prepare(scene, 'edit')]);
+  const warmed = requested.length;
+  assert.equal(warmed, 14);
+  paint.blending = THREE.MultiplyBlending;
+  await pipelines.prepare(scene, 'edit');
+  assert.equal(requested.length, warmed);
+  surface.scale.x = -1;
+  await pipelines.prepare(scene, 'edit');
+  assert.equal(requested.length, warmed + 1);
   surface.geometry.dispose();
   paint.dispose();
 });

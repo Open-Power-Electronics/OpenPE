@@ -98,14 +98,15 @@ ferences/lm2598-to220-7-buck",root:"examples",bench:!0}]};var homeExamples=home_
 /^example:local-[a-f0-9]{64}$/.test(value))}function assertSourceDraft(draft){if(draft!==null&&(typeof draft!="string"||exceedsUtf8ByteLimit(draft,48e6)))throw new Error("Source drafts must be text no lar\
 ger than 48 MB.")}var agentProviders=[{id:"codex",name:"Codex",settingsName:"Codex CLI"},{id:"claude",name:"Claude Code",settingsName:"Claude Code"},{id:"deepseek",name:"DeepSeek\
  Harness",settingsName:"DeepSeek Harness"},{id:"pi",name:"Pi",settingsName:"Pi"},{id:"antigravity",name:"Antigravity",settingsName:"Antigravity CLI"}],agentProviderIds=agentProviders.
-map(({id})=>id),pluginProviders=agentProviders.filter(provider=>provider.id!=="antigravity"),pluginProviderIds=pluginProviders.map(({id})=>id);var reasoningEfforts=["none","off","minimal","low","medium","high","xhigh","max","ultra"];function defaultReasoningEffort(provider){return provider==="pi"?"high":
+map(({id})=>id);var pluginProviders=agentProviders.filter(provider=>provider.id!=="antigravity"),pluginProviderIds=pluginProviders.map(({id})=>id);var reasoningEfforts=["none","off","minimal","low","medium","high","xhigh","max","ultra"];function defaultReasoningEffort(provider){return provider==="pi"?"high":
 "medium"}var providerReasoningEfforts={codex:["none","minimal","low","medium","high","xhigh","max","ultra"],claude:["low","medium","high","xhigh","max"],deepseek:[],
 pi:["off","minimal","low","medium","high","xhigh","max"],antigravity:["none","low","medium","high","xhigh","max"]};function isReasoningEffort(value){return typeof value==
 "string"&&reasoningEfforts.some(effort=>effort===value)}function isProviderReasoningEffort(provider,value){return isAgentProvider(provider)&&isReasoningEffort(value)&&
 providerReasoningEfforts[provider].includes(value)}function isAgentProvider(value){return agentProviders.some(({id})=>id===value)}function validModelId(value){return typeof value==
-"string"&&/^[a-zA-Z0-9][a-zA-Z0-9._:/@\[\]-]{0,199}$/.test(value)}function validAgentModelId(provider,value){return provider==="deepseek"||provider==="antigravi\
-ty"?typeof value=="string"&&value.length<=512&&!!value.trim()&&!/[\u0000-\u001f\u007f-\u009f]/.test(value):validModelId(value)}function validDeepSeekReasoningEffort(value){
-return typeof value=="string"&&value.length<=128&&!/[\u0000-\u001f\u007f-\u009f]/.test(value)}var maxOpenProjects=12,maxWorkspaceRecoveryBytes=96*1024*1024,defaultAgentPreferences={provider:"codex",effort:defaultReasoningEffort("codex"),approvalMode:"rev\
+"string"&&/^[a-zA-Z0-9][a-zA-Z0-9._:/@\[\]-]{0,199}$/.test(value)}function validAgentModelId(provider,value){if(provider==="deepseek"||provider==="antigravity")
+return typeof value=="string"&&value.length<=512&&!!value.trim()&&!/[\u0000-\u001f\u007f-\u009f]/.test(value);if(provider==="pi"&&typeof value=="string"&&value.
+includes("/")){let slash=value.indexOf("/");return value.length<=512&&validModelId(value.slice(0,slash))&&/^[a-zA-Z0-9@][a-zA-Z0-9._:/@+\[\]-]*$/.test(value.slice(
+slash+1))}return validModelId(value)}function validDeepSeekReasoningEffort(value){return typeof value=="string"&&value.length<=128&&!/[\u0000-\u001f\u007f-\u009f]/.test(value)}var maxOpenProjects=12,maxWorkspaceRecoveryBytes=96*1024*1024,defaultAgentPreferences={provider:"codex",effort:defaultReasoningEffort("codex"),approvalMode:"rev\
 iew",models:Object.fromEntries(agentProviderIds.map(id=>[id,""]))};function selectAgentProvider(preferences,provider){if(!isAgentProvider(provider)||preferences.
 provider===provider)return preferences;let{agentEfforts,...current}=preferences,remembered={...agentEfforts};isAgentProvider(current.provider)&&current.provider!==
 "deepseek"&&isProviderReasoningEffort(current.provider,current.effort)&&(remembered[current.provider]=current.effort);let saved=provider==="deepseek"?void 0:remembered[provider];

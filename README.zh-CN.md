@@ -95,7 +95,7 @@ OpenPE 自动检测本机的 Codex、Claude Code、DeepSeek Harness、Pi 和 Ant
 
 点击 **Attach files**、拖入文件或粘贴截图。发送前可预览图片、PDF 提取文本和受支持的 UTF-8 文件。详见[附件限制](docs/agent/chat.md#chat-attachments)。
 
-[Raw KiCad 模式](docs/agent/README.md#raw-kicad-chat)仅用于对话，可发送选定的原生文件。你选择的服务商会收到你发送的提示词和上下文。
+[Direct Mode](docs/agent/README.md#direct-mode)仅用于对话，可发送选定的原生文件。你选择的服务商会收到你发送的提示词和上下文。
 
 无需 Agent 也能手动编辑和运行[受支持的仿真](docs/README.md#analysis)。OpenPE 内置 Open CASCADE、ngspice、Pulsim、Gmsh 和 Elmer。
 
@@ -108,7 +108,7 @@ OpenPE 自动检测本机的 Codex、Claude Code、DeepSeek Harness、Pi 和 Ant
 - **装配文件。** 将同名 `.FCStd` 与 KiCad 工程放在一起，也可导出 STEP。在 OpenPE、KiCad 和 [FreeCAD](docs/examples/emc-flyback.md#edit-in-freecad-and-return-to-assembly) 之间切换前，请先保存并关闭工程。
 - **装配检查。** 查看[焊盘与连接](docs/assembly/README.md#assembly-tag-inspection)、调整高亮透明度，或用[爆炸视图](docs/assembly/README.md#exploded-presentation)分层查看，元件实际位置保持不变。
 - **[装配渲染](docs/assembly/rendering.md#render-settings-and-output)。** 在 Views → Render 调整采样次数、分辨率和灯光角度，在 Settings → Workspace → Render 设置颜色和光照强度，完成后可导出 PNG。
-- **默认本地。** 独立管理工程与对话，恢复草稿，比较本地 Git 版本。
+- **默认本地。** 独立管理工程与对话，恢复草稿。在原理图、Layout 或 Assembly 左下角选择 [**Review**](docs/projects/version-history.md#review-mode)，回放你和 Agent 的编辑操作或比较版本。选择 **Restore this point** 并确认后，整个工程会回到选定的已完成步骤，永久舍弃本次会话中此后的修改。Commit 在本地 Git 中保存一个工程快照，并清除截至此次提交的内存回放记录。
 
 ## 内置插件
 

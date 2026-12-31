@@ -51,16 +51,16 @@ action. Use the shared [toolbar order and spacing](../design/controls.md#toolbar
 The shared PluginLogo uses 17 px in toolbars and 64 px in details, with a
 4-unit outline on its 64-unit viewBox. Pulsim shows two staggered PWM pulses
 without a frame. SPICE shows a waveform across a chip with pins.
-Layout Parasitics depicts two plated
-pad rings joined by parallel traces, with one trace in signal green.
-EMC Analysis depicts two pairs of signal-green wavefronts radiating from a
-single point.
+Built-in plugin icons use the active profile's [Accent color](../design/foundation.md#colour-tokens)
+for signal paths and nodes. Layout Parasitics highlights one of two parallel
+traces joining plated pad rings. EMC Analysis highlights two pairs of
+wavefronts radiating from a single point.
 
 See [analysis controls](CONTROLS.md) for shared dock dimensions, action footers and feature settings.
 
 ## Bundled workbench lifecycle
 
-[Raw KiCad mode](../agent/README.md#raw-kicad-chat) suspends the workbench and blocks bundled, local and provider plugin operations for the duration of the mode. Plugin installation and enablement settings are retained.
+[Direct Mode](../agent/README.md#direct-mode) suspends the workbench and blocks bundled, local and provider plugin operations for the duration of the mode. Plugin installation and enablement settings are retained.
 
 Built-in plugins start installed and enabled. Their Install action activates packaged
 resources without downloading code or running provider CLIs. Uninstalled

@@ -23,6 +23,7 @@ import {
   type VisualProfile,
   type Appearance,
 } from '@/lib/appearance';
+import { openpeGreen } from '@/lib/openpe-palette';
 import ColorField, { parseHexColor } from './ColorField';
 import Select from './Select';
 import ToggleSetting from './ToggleSetting';
@@ -350,6 +351,7 @@ export default function AppearanceSettings({
                   label={`${label} picker`}
                   hexLabel={label}
                   value={colors[color]}
+                  green={openpeGreen.outline}
                   text={draft?.text}
                   disabled={!ready}
                   composing={composingColor}

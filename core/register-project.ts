@@ -120,6 +120,7 @@ export function registerProjectCapabilities(
               // native drafts before the host attempts geometry preparation.
               return result(
                 core.execute(definition.id, input, {
+                  actor: context.actor,
                   expectedRevision: context.expectedRevision,
                 }),
               );
@@ -129,6 +130,7 @@ export function registerProjectCapabilities(
           const pending = candidate ? core.pendingModelCadGeometry(candidate) : [];
           if (!pending.length) {
             const value = core.execute(definition.id, replay, {
+              actor: context.actor,
               expectedRevision: context.expectedRevision,
               signal: context.signal,
             });
@@ -148,6 +150,7 @@ export function registerProjectCapabilities(
               throw new Error('The project changed while CAD geometry was prepared. Try again.');
             return result(
               core.execute(definition.id, replay, {
+                actor: context.actor,
                 expectedRevision: String(basis.revision),
               }),
             );

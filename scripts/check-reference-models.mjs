@@ -364,12 +364,12 @@ try {
             expectedInstances.length,
             project.pcb.footprints.length - linked.length - bareSites.length,
           );
-          assert.equal(bodies.length, sepic ? 26 : 22);
+          assert.equal(bodies.length, sepic ? 32 : 26);
         } else if (enclosedProject && entry.id !== 'pfc-boost-stm32') {
           assert.equal(linked.length, 4);
           assert.equal(expectedInstances.length, project.pcb.footprints.length - linked.length);
           const count = {
-            'usb-c-buck-boost': 26,
+            'usb-c-buck-boost': 27,
             'bldc-inverter': 24,
             'battery-balancer': 24,
           };
@@ -378,7 +378,7 @@ try {
           assert.deepEqual(linked, []);
           if (entry.id === 'pfc-boost-stm32') {
             assert.equal(expectedInstances.length, 90);
-            assert.equal(bodies.length, 32);
+            assert.equal(bodies.length, 41);
           }
         }
         await page.evaluate(({ project, key }) => window.preview(project, key), {

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { newModelCadObject, modelCadGeometryKey } from '../../lib/assembly/cad/geometry';
 import { createEmptyPCB } from '../../lib/pcb/layout';
 import {
+  prepareOpeningCad,
   prepareModelCadPreview,
   validateModelCadPreview,
 } from '../../components/assembly/cad/model-cad-preview';
@@ -91,6 +92,58 @@ test('shared CAD observations cancel per consumer, preserve retry and isolate ca
     assert.equal((await retry).meshes.length, 1);
     assert.equal(calls, 3);
   } finally {
+    globalThis.fetch = oldFetch;
+    if (oldWindow) Object.defineProperty(globalThis, 'window', oldWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+  }
+});
+
+test('opening CAD work is bounded and cancellation leaves a live consumer with an exact preview', async () => {
+  const oldWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const oldFetch = globalThis.fetch;
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { openpe: { connection: async () => ({ base: 'http://cad.test', token: 'test' }) } },
+  });
+  const groups: number[][] = [];
+  const requests: number[] = [];
+  const opening = new AbortController();
+  let cancelled = 0;
+  globalThis.fetch = async (url, options) => {
+    const data = JSON.parse(String(options?.body));
+    if (String(url).endsWith('/model-cad/prepare')) {
+      groups.push(data.objects.map((shape: ReturnType<typeof body>) => shape.size.z));
+      return new Promise<never>((_, reject) => {
+        options!.signal!.addEventListener('abort', () => {
+          cancelled++;
+          reject(options!.signal!.reason);
+        });
+      });
+    }
+    requests.push(data.object.size.z);
+    return Response.json({ shapeKey: modelCadGeometryKey(data.object), meshes: meshes() });
+  };
+  try {
+    const objects = Array.from({ length: 18 }, (_, i) => {
+      const object = body();
+      object.size.z = 100 + i;
+      return object;
+    });
+    prepareOpeningCad([objects[0], ...objects], opening.signal);
+    const first = prepareModelCadPreview(objects[0]);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(
+      groups.map((group) => group.length),
+      [16],
+    );
+    assert.equal(new Set(groups.flat()).size, 16);
+    assert.deepEqual(requests, []);
+    opening.abort();
+    assert.equal((await first).shapeKey, modelCadGeometryKey(objects[0]));
+    assert.equal(cancelled, 1);
+    assert.deepEqual(requests, [100]);
+  } finally {
+    opening.abort();
     globalThis.fetch = oldFetch;
     if (oldWindow) Object.defineProperty(globalThis, 'window', oldWindow);
     else Reflect.deleteProperty(globalThis, 'window');

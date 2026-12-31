@@ -11,7 +11,7 @@ import {
   Unplug,
   PanelsTopLeft,
 } from 'lucide-react';
-import type { Agent } from './agent/Chat';
+import type { Agent } from '@/lib/agent/discovery';
 import AppearanceSettings, {
   FontSettings,
   HomePreferences,
@@ -99,7 +99,7 @@ type AgentOptions = {
   agents: Agent[];
   detecting: boolean;
   error: string;
-  onDetect: () => Promise<void>;
+  onDetect: (options?: { changed: string }) => Promise<void>;
   onEnterRawMode?: () => Promise<void>;
   onClose: () => void;
 };
@@ -391,7 +391,8 @@ function AgentPreferences({
     setChangingCli(provider);
     setCliError('');
     try {
-      if (await window.openpe.configureAgentCli(provider, action)) await onDetect();
+      if (await window.openpe.configureAgentCli(provider, action))
+        await onDetect({ changed: provider });
     } catch (reason) {
       setCliError(
         (reason as Error).message.replace(
@@ -511,7 +512,7 @@ function AgentPreferences({
             {onEnterRawMode && (
               <ToggleSetting
                 label="OpenPE harness"
-                description="Turn off to switch to Raw KiCad chat."
+                description="Turn off to switch to Direct Mode."
                 checked
                 disabled={switchingMode}
                 onChange={async () => {
@@ -575,14 +576,16 @@ function AgentPreferences({
             {agentProviders.map(({ id, settingsName }) => {
               const a = agents.find((a) => a.id === id);
               const version = agentVersion(a?.version);
-              const busy = detecting || changingCli === id;
+              const busy = (detecting && !a) || changingCli === id;
               const status = busy
                 ? 'Detecting…'
-                : a?.available
-                  ? 'CLI detected · Sign-in not verified'
-                  : a?.installed
-                    ? 'CLI detected · unavailable'
-                    : 'Not detected';
+                : !a && error
+                  ? 'CLI status unknown'
+                  : a?.available
+                    ? 'CLI detected · Sign-in not verified'
+                    : a?.installed
+                      ? 'CLI detected · unavailable'
+                      : 'Not detected';
               const choose = 'Choose CLI for ' + settingsName;
               const automatic = 'Use automatic detection for ' + settingsName;
               return (

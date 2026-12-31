@@ -2,6 +2,26 @@ import { Icon, createLucideIcon, type LucideProps } from 'lucide-react';
 import { useId, type SVGProps } from 'react';
 export { Cpu as FootprintIcon } from 'lucide-react';
 
+export const AnnotationAreaIcon = createLucideIcon('AnnotationArea', [
+  [
+    'rect',
+    {
+      x: '3',
+      y: '5',
+      width: '18',
+      height: '14',
+      rx: '1',
+      fill: 'currentColor',
+      fillOpacity: '0.12',
+      key: 'area',
+    },
+  ],
+  [
+    'path',
+    { d: 'M1 3h5v5H1zM18 16h5v5h-5z', fill: 'currentColor', stroke: 'none', key: 'handles' },
+  ],
+]);
+
 // Adapted from Microsoft VS Code Codicons source-control.svg.
 // Round nodes and balanced branch spacing use the shared 2-unit stroke.
 // Attribution and pinned source: public/licenses/vscode-codicons.txt (CC BY 4.0).
@@ -11,6 +31,22 @@ export const GitIcon = createLucideIcon('Git', [
   ['circle', { cx: '5.5', cy: '5.5', r: '2.5', key: 'head' }],
   ['circle', { cx: '5.5', cy: '18.5', r: '2.5', key: 'base' }],
   ['circle', { cx: '18.5', cy: '8.5', r: '2.5', key: 'fork' }],
+]);
+
+export const ReviewModeIcon = createLucideIcon('ReviewMode', [
+  ['circle', { cx: '10.5', cy: '10.5', r: '8', key: 'lens' }],
+  ['path', { d: 'M10.5 6v4.5l3 2M16.2 16.2l5.3 5.3', key: 'clock-handle' }],
+]);
+
+export const CommitHistoryIcon = createLucideIcon('CommitHistory', [
+  ['path', { d: 'M5.5 9v6M12 6.5h9M12 17.5h7', key: 'log' }],
+  ['circle', { cx: '5.5', cy: '6.5', r: '2.5', key: 'head' }],
+  ['circle', { cx: '5.5', cy: '17.5', r: '2.5', key: 'parent' }],
+]);
+
+export const CompareVersionsIcon = createLucideIcon('CompareVersions', [
+  ['rect', { x: '2', y: '4', width: '20', height: '16', rx: '2', key: 'frame' }],
+  ['path', { d: 'M12 4v16M5 10h4M15 14h4M17 12v4', key: 'diff' }],
 ]);
 
 export const RunIcon = createLucideIcon('Run', [
@@ -118,11 +154,6 @@ export const ComponentHighlightIcon = createLucideIcon('ComponentHighlight', [
     'circle',
     { cx: '17.5', cy: '12', r: '1.5', fill: 'currentColor', stroke: 'none', key: 'target' },
   ],
-]);
-
-export const EditProjectIcon = createLucideIcon('EditProject', [
-  ['path', { d: 'M8 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3M3 8h18', key: 'canvas' }],
-  ['path', { d: 'm19 11 3 3-6 6-4 1 1-4Z', key: 'pencil' }],
 ]);
 
 export const ImportDrawingIcon = createLucideIcon('ImportDrawing', [

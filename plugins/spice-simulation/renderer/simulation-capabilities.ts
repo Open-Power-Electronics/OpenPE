@@ -2,7 +2,11 @@ import { createPluginScope } from '../../runtime/capabilities';
 import manifest from '../manifest.json';
 import type { PluginManifest } from '../../../api/plugins';
 import { workbenchPluginLifecycle } from '../../../lib/workbench-plugins';
-import { emptyCapabilityInput, type CapabilityHost } from '../../../api/capabilities';
+import {
+  emptyCapabilityInput,
+  type CapabilityActor,
+  type CapabilityHost,
+} from '../../../api/capabilities';
 import type { ProbeTarget, TransientConfig } from '../domain/spice';
 
 export type SimulationNumericKey = 'voltage' | 'frequency' | 'duty' | 'stop' | 'step';
@@ -21,7 +25,7 @@ export type SimulationCapabilityAdapter = {
   read: () => unknown;
   configure: (input: SimulationConfigurationInput, signal: AbortSignal) => Promise<unknown>;
   probes: (input: SimulationProbesInput, signal: AbortSignal) => Promise<unknown>;
-  run: (signal: AbortSignal) => Promise<unknown>;
+  run: (signal: AbortSignal, actor: CapabilityActor) => Promise<unknown>;
   cancel: () => unknown;
 };
 
@@ -144,7 +148,7 @@ export function registerSimulationCapabilities(
       review: 'optional',
       available: () => (adapter.available() === true ? adapter.canRun() : adapter.available()),
       inputSchema: emptyCapabilityInput,
-      handler: (_input, { signal }) => adapter.run(signal),
+      handler: (_input, { signal, actor }) => adapter.run(signal, actor),
     }),
     scope.register({
       owner: 'plugin',

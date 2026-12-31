@@ -224,6 +224,83 @@ test('kernel preview cache keys geometry only and retains independent public mes
   }
 });
 
+test('opening groups validate all shapes, coalesce geometry and retain only completed meshes', async () => {
+  const first = body();
+  const next = body();
+  next.size.z += 1;
+  const duplicate = { ...first, name: 'Same shape at another position', position: next.position };
+  const batches: string[][] = [];
+  let singles = 0;
+  const service = createModelCadPreviewService({
+    openKernel: async () => async (objects: ModelCadObject[]) => {
+      batches.push(objects.map(modelCadGeometryKey));
+      return objects.map((_, index) => Buffer.from([index]));
+    },
+    createStep: async () => {
+      singles++;
+      return Buffer.from([0]);
+    },
+    parseStep: async (bytes: Uint8Array) => ({ meshes: bytes[0] ? [] : [mesh()] }),
+  });
+  try {
+    for (const invalid of [[], Array(17).fill(first), [first, { ...next, script: 'no' }]])
+      await assert.rejects(service.prepare(invalid));
+    assert.deepEqual(batches, []);
+    assert.equal(singles, 0);
+    await assert.rejects(service.prepare([first, duplicate, next]), /no bounded solid preview/);
+    assert.deepEqual(batches, [[modelCadGeometryKey(first), modelCadGeometryKey(next)]]);
+    const preview = await service.preview(duplicate);
+    assert.equal(preview.shapeKey, modelCadGeometryKey(first));
+    assert.equal(singles, 0);
+    await service.prepare([first, next]);
+    assert.equal((await service.preview(next)).shapeKey, modelCadGeometryKey(next));
+    assert.equal(singles, 1, 'Only the failed geometry requires a new job.');
+  } finally {
+    service.close();
+  }
+});
+
+test('one verified opening holds both kernel slots until all groups finish', async () => {
+  const release = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  const batches: number[] = [];
+  let verifications = 0;
+  const service = createModelCadPreviewService({
+    openKernel: async () => {
+      verifications++;
+      return async (objects: ModelCadObject[]) => {
+        batches.push(objects.length);
+        if (batches.length === 1) throw new Error('Rejected solid');
+        started.resolve();
+        await release.promise;
+        return objects.map(() => Buffer.from([1]));
+      };
+    },
+    parseStep,
+  });
+  try {
+    const objects = Array.from({ length: 16 }, (_, index) => {
+      const shape = body();
+      shape.size.z += index + 1;
+      return shape;
+    });
+    const preparing = assert.rejects(service.prepare(objects), /Rejected solid/);
+    await started.promise;
+    assert.deepEqual(batches, [8, 8]);
+    assert.equal(verifications, 1);
+    await assert.rejects(service.preview(body()), /Two CAD previews/);
+    release.resolve();
+    await preparing;
+    await service.prepare(objects.filter((_, n) => n % 2 === 1));
+    assert.equal(verifications, 1, 'Only completed meshes survive a sibling failure.');
+    await service.prepare(objects.filter((_, n) => n % 2 === 0));
+    assert.equal(verifications, 2, 'The next request must verify its own kernel.');
+  } finally {
+    release.resolve();
+    service.close();
+  }
+});
+
 test('invalid and cancelled kernel previews stay retryable', async () => {
   let attempts = 0;
   const service = createModelCadPreviewService({
@@ -271,14 +348,19 @@ test('kernel preparation concurrency is bounded and service shutdown cancels act
   await assert.rejects(service.preview(body()), /cancelled/);
 });
 
-test('CAD preview route requires loopback authentication and one bounded object', async () => {
+test('CAD preview and preparation require loopback authentication and distinct bounded inputs', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'openpe-cad-route-'));
   let calls = 0,
     closed = false;
   const expected = { shapeKey: 'mock geometry', meshes: [mesh()] };
+  const group = [body(), body()];
   const server = await startServer({
     dataDir: directory,
     modelCadPreviewFactory: () => ({
+      prepare: async (objects: unknown) => {
+        assert.deepEqual(objects, group);
+        calls++;
+      },
       preview: async () => {
         calls++;
         return expected;
@@ -321,6 +403,25 @@ test('CAD preview route requires loopback authentication and one bounded object'
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), expected);
     assert.equal(calls, 1);
+    const prepare = `${server.base}/api/model-cad/prepare`;
+    const data = JSON.stringify({ objects: group });
+    assert.equal((await fetch(prepare, { method: 'POST', body: data })).status, 401);
+    const foreign = { ...headers, Origin: 'https://foreign.example' };
+    assert.equal(
+      (await fetch(prepare, { method: 'POST', headers: foreign, body: data })).status,
+      403,
+    );
+    for (const request of [{ object: body() }, { objects: group, script: 'anything' }]) {
+      const result = await fetch(prepare, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(request),
+      });
+      assert.equal(result.status, 400);
+    }
+    assert.equal(calls, 1);
+    assert.equal((await fetch(prepare, { method: 'POST', headers, body: data })).status, 204);
+    assert.equal(calls, 2);
   } finally {
     server.close();
     assert.equal(closed, true);

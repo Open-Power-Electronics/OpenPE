@@ -216,7 +216,7 @@ test('Agent version restores preserve restricted native bytes, names and encodin
   ]) {
     assert.throws(
       () => assertAgentHistoryRestoreSafe(current, projectFromNativeFiles({ ...native, files })),
-      /Use the Git window/,
+      /Use Review mode/,
     );
   }
 });

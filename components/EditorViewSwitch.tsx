@@ -8,6 +8,13 @@ import { editorShortcutKeys } from './editor-shortcuts';
 
 export type EditorView = 'canvas' | 'layout' | '3d' | 'source';
 
+export const editorViewIcons = {
+  canvas: SchematicIcon,
+  layout: CircuitBoard,
+  '3d': AssemblyIcon,
+  source: Code2,
+};
+
 export const editorViewLabels: Record<EditorView, string> = {
   canvas: 'Schematic',
   layout: 'Layout',
@@ -45,28 +52,28 @@ export default function EditorViewSwitch({
       }}
     >
       <RevealButton
-        icon={SchematicIcon}
+        icon={editorViewIcons.canvas}
         label={editorViewLabels.canvas}
         keyShortcuts={active ? editorShortcutKeys('canvas') : undefined}
         active={view === 'canvas'}
         onClick={() => onChange('canvas', pane)}
       />
       <RevealButton
-        icon={CircuitBoard}
+        icon={editorViewIcons.layout}
         label={editorViewLabels.layout}
         keyShortcuts={active ? editorShortcutKeys('layout') : undefined}
         active={view === 'layout'}
         onClick={() => onChange('layout', pane)}
       />
       <RevealButton
-        icon={AssemblyIcon}
+        icon={editorViewIcons['3d']}
         label={editorViewLabels['3d']}
         keyShortcuts={active ? editorShortcutKeys('3d') : undefined}
         active={view === '3d'}
         onClick={() => onChange('3d', pane)}
       />
       <RevealButton
-        icon={Code2}
+        icon={editorViewIcons.source}
         label={editorViewLabels.source}
         keyShortcuts={active ? editorShortcutKeys('source') : undefined}
         active={view === 'source'}

@@ -93,7 +93,7 @@ Type `@` to reference a component, net or sheet. Click a sent reference to locat
 
 Use **Attach files**, drag files into chat or paste a screenshot. Preview images, extracted PDF text and supported UTF-8 files before sending. See [attachment limits](docs/agent/chat.md#chat-attachments).
 
-[Raw KiCad mode](docs/agent/README.md#raw-kicad-chat) lets you share selected native files in chat only. Your provider receives the prompts and context you send.
+[Direct Mode](docs/agent/README.md#direct-mode) lets you share selected native files in chat only. Your provider receives the prompts and context you send.
 
 Editing and [supported simulations](docs/README.md#analysis) work without an Agent. OpenPE bundles Open CASCADE, ngspice, Pulsim, Gmsh and Elmer.
 
@@ -106,7 +106,7 @@ Editing and [supported simulations](docs/README.md#analysis) work without an Age
 - **Assembly files.** Keep the matching `.FCStd` beside the KiCad project or export STEP. Save and close before switching between OpenPE, KiCad and [FreeCAD](docs/examples/emc-flyback.md#edit-in-freecad-and-return-to-assembly).
 - **Assembly inspection.** Inspect [pads and connections](docs/assembly/README.md#assembly-tag-inspection), adjust highlight transparency or [explode the view](docs/assembly/README.md#exploded-presentation) without moving parts.
 - **[Assembly rendering](docs/assembly/rendering.md#render-settings-and-output).** Use Views → Render for samples, resolution and light angle. Set colours and intensity in Settings → Workspace → Render, then export a PNG.
-- **Local by default.** Keep projects and conversations separate, recover drafts and compare local Git revisions.
+- **Local by default.** Keep projects and conversations separate and recover drafts. Open [**Review**](docs/projects/version-history.md#review-mode) at the bottom left of Schematic, Layout or Assembly to replay human and Agent edits or compare versions. **Restore this point** returns the whole project to a completed step and permanently discards later session edits after confirmation. Commit stores one local Git snapshot and clears the submitted steps from memory.
 
 ## Built-in plugins
 

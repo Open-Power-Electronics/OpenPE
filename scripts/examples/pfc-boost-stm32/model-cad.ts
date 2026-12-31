@@ -66,7 +66,7 @@ export function pfcEnclosure(project: Project, identity: (name: string) => strin
       rotation: stock.rotation,
       origin: vec(minX, minY, 0),
       material,
-      opacity: 1,
+      opacity: material === 'pmma' ? caseFinish.coverOpacity : 1,
       color,
       cuts,
     });
@@ -133,8 +133,8 @@ export function pfcEnclosure(project: Project, identity: (name: string) => strin
     'Controller hatch',
     place(bevelStock(35, 60, 2, 3), 64.5, 57.5, 33.2),
     hatch,
-    silver,
-    'aluminium',
+    caseFinish.window,
+    'pmma',
   );
   for (const [i, { x, y }] of screws.entries()) {
     const name = 'Hatch ' + (i + 1);

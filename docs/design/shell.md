@@ -30,11 +30,9 @@ Closing the last window quits on macOS as well: the single window owns the servi
 
 The 32 px Signal E mark aligns with the rail and opens Home by pointer or keyboard. Its accessible name is Open Home. In the editor, the project name follows the mark's column after a 4 px gap. Use semibold type at the shared heading size (16 px by default) and truncate long names to one line with an ellipsis. On Home and Plugins, the mark sits above the rail. With the compact header, the Home panel leaves a 12 px gap below the caption or the top of the browser viewport, matching its right and bottom margins.
 
-Plugins starts immediately below the caption or at the top in a browser. The browser File menu sits below the mark. When a file is selected, expand the header across the window with the project name and a Close project button. Save/Save as/Export/Close remain available in File. The mode switch and Close project sit at the far right after the optional File menu. Both use compact borderless 30 px controls with a 6 px gap, a transparent resting surface and centered 16 px icons.
+Plugins starts immediately below the caption or at the top in a browser. The browser File menu sits below the mark. When a file is selected, expand the header across the window with the project name and a Close project button. Save/Save as/Export/Close remain available in File. Close project sits at the far right after the optional File menu in a 30 px control with a centered 16 px icon.
 
-The mode switch shows a pencil and ruler labelled Draw component in the project editor and a canvas frame with an editing pencil labelled Edit project in component drawing.
-
-Close project uses a standalone X in the error colour. Center the 9–10 px cross in the 16 px icon box so it stays visually lighter than the mode switch. Hover or keyboard focus reveals the matching label to the left through the shared 180 ms width and 140 ms fade transitions. Close retains its right inset as either label expands. Reduced motion reveals labels immediately. Hover, focus and pressed fills follow the icon colour. Keep accessible names without duplicate native tooltips and retain the protected project-close flow.
+Close project uses a standalone X in the error colour. Center the 9–10 px cross in the 16 px icon box so it stays visually lighter than the mode switch. Hover or keyboard focus reveals the matching label to the left through the shared 180 ms width and 140 ms fade transitions. Close retains its right inset as its label expands. Reduced motion reveals labels immediately. Hover, focus and pressed fills follow the icon colour. Keep accessible names without duplicate native tooltips and retain the protected project-close flow.
 
 ### File, Edit, View and Help
 
@@ -54,7 +52,7 @@ Use Control or Command for the Ctrl combinations below. The active project handl
 | Ctrl+Shift+B | Show or hide the active right dock, including Draw component |
 | Ctrl+Shift+E | Show or hide the file list when Source is active |
 | Ctrl+1 through Ctrl+4 | Select Schematic, Layout, Assembly or Source in the active pane, in that order |
-| Ctrl+5 through Ctrl+7 | Open List, Git or Rules, in that order |
+| Ctrl+5 through Ctrl+7 | Open List, toggle Review or open Rules, in that order |
 | `Ctrl+\` | Split the editor or close the active pane and keep the other view |
 | Ctrl+S | Save |
 | F12 | Save as |
@@ -85,23 +83,25 @@ For [eligible desktop installations](../DEVELOPMENT.md#desktop-updates), show a 
 
 ## Editor modes
 
-In a single editor the mode row places project actions at the right. The actions use 30 px targets with 4 px gaps. List, Git and Rules appear in that order. Views with a right dock add Toggle right sidebar. Source keeps its [file list toggle](../projects/source.md#file-navigation) above the tree. Rules opens the active project's rule configuration. The error/warning summary in the editor footer opens the current check report. Draw component and Close project sit one row above in the application header. The application header and project rail identify the project, and the project rail shows unsaved changes.
+[Review mode](../projects/version-history.md#review-mode) floats over the active drawing. Playback uses one drawing, with its normal header, tools, docks and footer. Compare uses the same [split editor](#split-editor) as the live views. The two presentations are mutually exclusive.
 
-File and the project context menu offer Close project. The four Schematic/Layout/Assembly/Source modes occupy a left-aligned row immediately above the drawing tools. Schematic uses one connected RC circuit pictogram with a resistor, capacitor and ground, shared with Git's schematic comparison. Assembly uses an isometric component above a board, shared with Git's assembly comparison and Assembly checks. Both use the same neutral outline weight as Layout's CircuitBoard and Source's Code2 icons.
+In a single editor the mode row places project actions at the right. The actions use 30 px targets with 4 px gaps. List, Rules and Draw component appear in that order. A short vertical divider separates Rules from Draw component. Draw component keeps its pencil and ruler icon and shows a persistent accent fill and outline while the drawing editor is open. Activate it again to return to the paired project view. Views with a right dock add Toggle right sidebar. Source keeps its [file list toggle](../projects/source.md#file-navigation) above the tree. Rules opens the active project's rule configuration. The error/warning summary in the editor footer opens the current check report. Close project sits one row above in the application header. The application header and project rail identify the project, and the project rail shows unsaved changes.
+
+File and the project context menu offer Close project. The four Schematic/Layout/Assembly/Source modes occupy a left-aligned row immediately above the drawing tools. Schematic uses one connected RC circuit pictogram with a resistor, capacitor and ground, shared with Review mode’s schematic comparison. Assembly uses an isometric component above a board, shared with Review mode’s assembly comparison and Assembly checks. Both use the same neutral outline weight as Layout's CircuitBoard and Source's Code2 icons.
 
 Leaving Source validates pending native drafts through the shared apply path. Invalid drafts remain visible and block navigation.
 
 ### Split editor
 
-In a single editor, select **Split editor** on the mode row after Rules and before any right sidebar control. A short divider separates the project actions from the split button. Its icon shows two separate, equally sized windows with matching header bars and a lightly shaded right window. It shares the sidebar button’s stroke weight and circular hover and focus treatment. The current view stays on the left. Schematic opens alongside Layout. Starting in Layout, Assembly or Source opens Schematic on the right. Both panes show the same project and share its design undo history.
+In a single editor, select **Split editor** on the mode row after Draw component and before any right sidebar control. Place a short vertical divider before Split editor. Keep Split editor and Toggle right sidebar together with a 4 px gap. The three trailing controls align with the [component drawing header](../components/drawing.md#draw-component). Its icon shows two separate, equally sized windows with matching header bars and a lightly shaded right window. It shares the sidebar button’s stroke weight and circular hover and focus treatment. The current view stays on the left. Schematic opens alongside Layout. Starting in Layout, Assembly or Source opens Schematic on the right. Both panes show the same project and share its design undo history.
 
 Each pane has all four tabs, its own toolbar and a separate status bar. Selecting a view already open opposite swaps the two views. Click or focus content to activate its pane. Both selected tabs share the surface below. The active pane uses the accent color for the selected icon and label. Edit commands, Find in Preview, rule checks and view navigation follow the active editor. Moving from Source to another editor also runs [Source validation](../projects/source.md#source-transactions).
 
 Use one rounded frame with matching header backgrounds and a 1 px vertical divider. The divider has a 9 px hit area and a centered grip. Drag it or use Left and Right to resize by 16 px, keeping 280 px per pane where space permits. Escape cancels a drag. Home or double-click restores equal widths. Each tab strip switches to icons independently as space narrows. Below 270 px of available header content, tabs can shrink to 30 px with 2 px gaps.
 
-While split, hide the split button and move List, Git and Rules to the project header. Drawing docks start collapsed and can be toggled separately for each view. A short divider separates the dock toggle from the pane close button when both are present. The close icon mirrors the two panes and marks the pane to close with an X. Hover and keyboard focus fill that pane with the error colour, leaving the other outline neutral.
+While split, hide the split button and move List, Rules and Draw component to the project header. Drawing docks start collapsed and can be toggled separately for each view. A short divider separates the dock toggle from the pane close button when both are present. Both pane close buttons use a single X in the same red as Close project. Hover, keyboard focus and press use the same background tints on a circular surface.
 
-**Close left pane** or **Close right pane** returns the opposite view to full width and restores the single editor's dock preference. The project stays open.
+**Close left pane** or **Close right pane** returns the opposite view to full width and restores the single editor's dock preference and [footer rule checks](../rules/README.md#automatic-and-manual-checks). The project stays open.
 
 ### Shared tab geometry
 
@@ -143,7 +143,7 @@ The conversation transcript and composer use a 4 px right inset beside the 8 px 
 
 In a single editor, Schematic, Layout and Assembly split into two bordered regions with an 8 px Properties gutter. Their top edges sit flush against the tab strip and share its single divider. The mode row owns the rounded top frame and its side edges. Each drawing region and dock owns its own side and lower borders. The enclosing editor has no additional border, background or shadow across these regions. Exposed lower corners use the shared 10 px radius.
 
-Collapsed dock headers omit their lower rule, sharing the next header's top rule or the dock's bottom border; the first Properties header shares the mode divider when it sits at the top. The left region contains editing tools, drawing and its status row. The right dock uses the shared panel shadow. It contains the retained Properties, Visualization and Selection sections and the active editor plugin panel when one is open. Grid stays at the right edge of the drawing status row.
+Collapsed dock headers omit their lower rule, sharing the next header's top rule or the dock's bottom border; the first Properties header shares the mode divider when it sits at the top. The left region contains editing tools, drawing and its status row. The right dock uses the shared panel shadow. It contains the retained Properties, Visualization and Selection sections and the active editor plugin panel when one is open.
 
 Full-height right docks exist in Schematic/Layout/Assembly. Toggle right sidebar sits at the right of the mode row, before Close pane in split view, and controls the visibility of the entire dock. Its pressed state uses a quiet hover surface. Omit it in Source/Home/Plugins and views without a dock. Hiding retains per-project selection, drafts and preferred widths. Pending Source permits visibility controls. Dock resizing preserves drawing positions in screen pixels. Window resizing keeps the Schematic and Layout drawing centers and pixels/mm.
 
@@ -159,21 +159,15 @@ All three drawing docks default to 300 px and resize up to 480 px, retaining at 
 
 ## Independent windows and status
 
-List, Git and Rules share window sizing, headers, footers and resize behaviour. Each window repeats its project-action icon in the header. Rules uses the clipboard check icon and groups Reset and Done at the right of the shared footer. [Dialogs and native actions](controls.md#dialogs-and-native-actions)
+List and Rules share window sizing, headers, footers and resize behaviour. Each window repeats its project-action icon in the header. Rules uses the clipboard check icon and groups Reset and Done at the right of the shared footer. [Dialogs and native actions](controls.md#dialogs-and-native-actions)
 
 List uses the shared centered dialog dimensions with a scrolling body below its fixed header.
 
-EditorStatusBar uses shared surface/top rule, 4 px vertical/10 px horizontal padding: the compact Error/Warning rule summary left, live drawing coordinates centered across the drawing footer in medium-weight interface text with tabular numbers, view controls and actual draft/recovery state right. In narrow drawing footers, coordinates stay between Rule and Grid on the same row. Long coordinate text truncates with an ellipsis. If the controls exceed the footer width, the row scrolls horizontally and brings the focused control fully into view.
+Schematic, Layout and Assembly keep their status row inside the drawing region. The right dock extends to the bottom beside it. Hiding the dock expands the drawing and footer together. EditorStatusBar uses the shared surface and top rule, with 4 px vertical padding. The mode switch sits 4 px from the left edge, followed by the [Rule summary](../rules/controls.md#counts-and-completeness). Draft or recovery status precedes [Grid](controls.md#toolbars-and-tool-settings) at the right edge. Rule uses a 26 px minimum height, 10 px corners, a quiet neutral fill and a hairline border. The border and fill strengthen on hover, focus and while expanded.
 
-Assembly loading/export progress temporarily occupies the center while active. Schematic, Layout and Assembly use the same 26 px minimum-height, 10 px corner treatment for Rule and Grid, with a quiet neutral fill and a hairline border.
+Center live coordinates across the drawing footer in medium-weight tabular numbers with 8 px extra space between axes. Assembly reports plane-aware sketch coordinates and uses the center for render and export progress. [Component loading](../assembly/controls.md#toolbar-and-retained-view) appears in the viewport. On narrow drawings, truncate long coordinates with an ellipsis. When controls exceed the available width, the row scrolls horizontally to reveal the focused control.
 
-The center shows plain coordinates with an extra 8 px between the two axis readings. Rule and Grid strengthen their borders and fill on hover, focus and while expanded. Use the [shared rule counters](../rules/controls.md#counts-and-completeness) and [report refresh rules](../rules/README.md#automatic-and-manual-checks) in every editor. Assembly reports plane-aware cursor coordinates during sketch drawing. All three editors keep their status row inside the left drawing region.
-
-The right dock extends beside that row to the region bottom; hiding the dock expands the drawing and footer together. Draft status and preview errors precede Grid. The last control has a 4 px right inset matching the vertical inset. Assembly keeps [Grid](../assembly/controls.md#ground-and-workplane-grids) available in every tool. The Grid trigger pairs a 14 px grid icon with the current spacing or Off in medium-weight tabular text.
-
-Clicking the control or using the shared Select keyboard controls opens a content-sized menu with compact tabular labels and the current value selected. The menu sits 8 px above the status bar and 8 px in from the drawing region’s right edge, at the same height as the Rule popup. It scrolls vertically when space is limited. All three editors share this treatment.
-
-Omit completed Draft saved and Connectivity captions. Source places the rule summary beside its line/column readout without an extra row; its right-side format/encoding readout omits indentation width. Pointer/camera readouts update independently of retained drawing.
+Omit completed Draft saved and Connectivity captions. Source keeps the line and column on the left and format, encoding and Rule on the right. Pointer and camera readouts update independently of retained drawings.
 
 Workbench operation messages appear in a compact non-modal popup inset 8 px from the active status bar’s right edge. Leave 8 px above the status bar. The popup follows the drawing area when the right sidebar opens, closes or resizes. Its width fits within the status bar’s width. On Home, anchor the popup to the lower-right corner. Keep focus on the current control when the popup appears. Wrap long messages and let their text scroll inside the popup. Keep the latest message available until dismissed or cleared by the originating operation. The short entrance transition follows the shared motion preference.
 
@@ -233,7 +227,7 @@ Group studio colours and lighting on one page. Adjust samples, resolution and li
 
 ### Agents
 
-**Agent workflow** groups smart punctuation, [Queue and Steer](../agent/composer.md#queued-messages-and-steering), [desktop notifications](../agent/README.md#steering-settings-and-notifications) and **OpenPE harness**. Smart punctuation defaults off and only transforms newly typed prose in the composer, preserving paste, code, units, Source and history. The mode menu matches the trigger width. Accessible option descriptions explain message timing and which inputs support Steer. Turn off OpenPE harness on desktop to enter [Raw KiCad chat](../agent/README.md#raw-kicad-chat).
+**Agent workflow** groups smart punctuation, [Queue and Steer](../agent/composer.md#queued-messages-and-steering), [desktop notifications](../agent/README.md#steering-settings-and-notifications) and **OpenPE harness**. Smart punctuation defaults off and only transforms newly typed prose in the composer, preserving paste, code, units, Source and history. The mode menu matches the trigger width. Accessible option descriptions explain message timing and which inputs support Steer. Turn off OpenPE harness on desktop to enter [Direct Mode](../agent/README.md#direct-mode).
 
 **Providers** shows provider marks, names and states in a single card with row dividers. Keep installation details in [provider discovery](../agent/README.md#provider-discovery).
 

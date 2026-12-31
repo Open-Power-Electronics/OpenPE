@@ -1,8 +1,59 @@
 import { execFile } from 'node:child_process';
-import { win32 as path } from 'node:path';
-import { promisify } from 'node:util';
+import { posix, win32 as path } from 'node:path';
+import { promisify, stripVTControlCharacters } from 'node:util';
 
 const exec = promisify(execFile);
+
+// Read the host's PATH directly. A GUI environment need not have which, and
+// decoding where.exe output as UTF-8 loses some Windows installation paths.
+// Check short batches concurrently, but always yield in PATH order.
+export async function* pathExecutables(platform, env, names, exists, limit, signal) {
+  const windows = platform === 'win32';
+  const paths = windows ? path : posix;
+  const value = env.PATH ?? (windows ? env.Path : undefined) ?? '';
+  const seen = new Set();
+  const candidates = [];
+  for (let dir of value.split(paths.delimiter, 256)) {
+    if (windows) {
+      dir = dir.trim();
+      if (dir.startsWith('"') && dir.endsWith('"')) dir = dir.slice(1, -1);
+      if (!/^[a-z]:[\\/][^:]*$/i.test(dir)) continue;
+    }
+    if (
+      !paths.isAbsolute(dir) ||
+      dir.length > 4080 ||
+      /[\x00-\x1f\x7f]/.test(dir) ||
+      dir.split(windows ? /[\\/]/ : '/').includes('..')
+    )
+      continue;
+    const key = paths.normalize(windows ? dir.toLowerCase() : dir);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    for (const name of names) candidates.push(paths.join(dir, name));
+  }
+  for (let offset = 0; offset < candidates.length; offset += 8) {
+    signal?.throwIfAborted();
+    const batch = candidates.slice(offset, offset + 8);
+    // Observe rejections even for unused entries. A slow or broken directory
+    // later in PATH must not hold up an earlier successful match.
+    const checks = batch.map(async (file) => {
+      try {
+        return { found: await exists(file) };
+      } catch (error) {
+        return { error };
+      }
+    });
+    for (let index = 0; index < batch.length; index++) {
+      const { found, error } = await checks[index];
+      signal?.throwIfAborted();
+      if (error && !['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM', 'ELOOP'].includes(error.code))
+        throw error;
+      if (!found) continue;
+      yield batch[index];
+      if (--limit === 0) return;
+    }
+  }
+}
 
 // These executable names and package entry points are owned by the service.
 // Renderer input never selects a program, package, path or argument.
@@ -26,12 +77,12 @@ const windowsCodexTargets = {
   arm64: 'aarch64-pc-windows-msvc',
 };
 
-export function windowsCodexNpmLaunch(shim, exists) {
+export async function windowsCodexNpmLaunch(shim, exists) {
   const target = windowsCodexTargets[process.arch];
   if (!target) return;
   const modules = path.join(path.dirname(shim), 'node_modules');
   const packageRoot = path.join(modules, '@openai', 'codex');
-  if (!exists(path.join(packageRoot, 'bin', 'codex.js'))) return;
+  if (!(await exists(path.join(packageRoot, 'bin', 'codex.js')))) return;
   const executable = path.join(
     '@openai',
     `codex-win32-${process.arch}`,
@@ -41,19 +92,18 @@ export function windowsCodexNpmLaunch(shim, exists) {
     'codex.exe',
   );
   // npm can install the platform package under Codex or hoist it into the same prefix.
-  const file = [path.join(packageRoot, 'node_modules'), modules]
-    .map((directory) => path.join(directory, executable))
-    .find(exists);
-  if (!file) return;
-  // Spawn the native CLI directly so the host controls its Windows console and stdio.
-  return {
-    file,
-    args: [],
-    env: { ...process.env, CODEX_MANAGED_BY_NPM: '1', CODEX_MANAGED_PACKAGE_ROOT: packageRoot },
-  };
+  for (const directory of [path.join(packageRoot, 'node_modules'), modules]) {
+    const file = path.join(directory, executable);
+    if (await exists(file))
+      return {
+        file,
+        args: [],
+        env: { ...process.env, CODEX_MANAGED_BY_NPM: '1', CODEX_MANAGED_PACKAGE_ROOT: packageRoot },
+      };
+  }
 }
 
-export function windowsClaudeNpmLaunch(shim, exists) {
+export async function windowsClaudeNpmLaunch(shim, exists) {
   const file = path.join(
     path.dirname(shim),
     'node_modules',
@@ -62,12 +112,12 @@ export function windowsClaudeNpmLaunch(shim, exists) {
     'bin',
     'claude.exe',
   );
-  if (exists(file)) return { file, args: [], env: process.env };
+  if (await exists(file)) return { file, args: [], env: process.env };
 }
 
 // Mirror the vendor's resources/runtime/cli/bin/dsh.cmd without running a shell.
 // Only this distribution uses the vendor's Electron, never OpenPE's executable.
-export function windowsDeepSeekDesktopLaunch(shim, exists) {
+export async function windowsDeepSeekDesktopLaunch(shim, exists) {
   const resources = path.resolve(path.dirname(shim), '../../..');
   if (
     path.basename(resources).toLowerCase() !== 'resources' ||
@@ -77,7 +127,7 @@ export function windowsDeepSeekDesktopLaunch(shim, exists) {
   const file = path.join(resources, '..', 'DeepSeek Harness.exe');
   const archive = path.join(resources, 'app.asar');
   const entry = path.join(archive, 'dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js');
-  if (!exists(file) || !(exists(archive) || exists(entry))) return;
+  if (!(await exists(file)) || !((await exists(archive)) || (await exists(entry)))) return;
   return {
     file,
     selectedPath: shim,
@@ -88,20 +138,22 @@ export function windowsDeepSeekDesktopLaunch(shim, exists) {
 
 /**
  * @param {string} shim
- * @param {(file: string) => boolean} exists
- * @param {(file: string, args: string[], options: {env?: NodeJS.ProcessEnv, windowsHide?: boolean, timeout?: number, maxBuffer?: number}) => Promise<{stdout: string}>} [run]
- * @param {string | undefined} [programFiles]
+ * @param {(file: string) => boolean | Promise<boolean>} exists
+ * @param {(file: string, args: string[], options: {env?: NodeJS.ProcessEnv, windowsHide?: boolean, timeout?: number, maxBuffer?: number, signal?: AbortSignal}) => Promise<{stdout: string}>} [run]
+ * @param {Partial<NodeJS.ProcessEnv>} [host]
+ * @param {AbortSignal} [signal]
  */
 export async function windowsDeepSeekNpmLaunch(
   shim,
   exists,
   run = exec,
-  programFiles = process.env.ProgramFiles,
+  host = process.env,
+  signal,
 ) {
   if (!path.isAbsolute(shim)) return;
   const directory = path.dirname(shim);
   const entry = path.join(directory, 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js');
-  if (!exists(entry)) return;
+  if (!(await exists(entry))) return;
   const env = { ...process.env };
   for (const key of Object.keys(env))
     if (key.toUpperCase() === 'ELECTRON_RUN_AS_NODE') delete env[key];
@@ -112,10 +164,12 @@ export async function windowsDeepSeekNpmLaunch(
   const remainingTimeout = () =>
     Math.max(0, Math.min(5000, Math.ceil(deadline - performance.now())));
   const inspected = new Set();
-  async function inspect(file) {
-    if (!path.isAbsolute(file) || path.basename(file).toLowerCase() !== 'node.exe') return;
+  async function inspect(file, found = false) {
+    signal?.throwIfAborted();
+    if (!/^[a-z]:\\[^:]+$/i.test(file) || path.basename(file).toLowerCase() !== 'node.exe') return;
     const identity = file.toLowerCase();
-    if (inspected.has(identity) || !exists(file)) return;
+    if (inspected.has(identity) || (!found && !(await exists(file)))) return;
+    signal?.throwIfAborted();
     inspected.add(identity);
     const timeout = remainingTimeout();
     if (!timeout) return;
@@ -132,6 +186,7 @@ export async function windowsDeepSeekNpmLaunch(
           env: { ...env, ELECTRON_RUN_AS_NODE: '1' },
           windowsHide: true,
           timeout,
+          signal,
           maxBuffer: 4096,
         },
       );
@@ -147,54 +202,94 @@ export async function windowsDeepSeekNpmLaunch(
       if (major < 24 || (major === 24 && minor < 9)) return;
       return { file, args: [entry], env };
     } catch {
+      signal?.throwIfAborted();
       // Continue only to another discovered Node executable, never Electron.
     }
   }
   const sibling = await inspect(path.join(directory, 'node.exe'));
   if (sibling) return sibling;
-  let candidates = [];
-  const timeout = remainingTimeout();
-  try {
-    if (timeout) {
-      const { stdout } = await run('where.exe', ['node.exe'], {
-        windowsHide: true,
-        timeout,
-        maxBuffer: 64 * 1024,
-      });
-      candidates = stdout.trim().split(/\r?\n/).slice(0, 8);
-    }
-  } catch {}
-  for (const file of candidates) {
-    const launch = await inspect(file);
+  for await (const file of pathExecutables('win32', host, ['node.exe'], exists, 8, signal)) {
+    if (!remainingTimeout()) break;
+    const launch = await inspect(file, true);
     if (launch) return launch;
   }
+  const programFiles = host.ProgramFiles;
   if (programFiles && path.isAbsolute(programFiles)) {
     const installed = await inspect(path.join(programFiles, 'nodejs', 'node.exe'));
     if (installed) return installed;
   }
-  throw new Error(
-    'DeepSeek Harness requires an external Node.js 24.9.0 or newer executable. Install Node.js on PATH and restart OpenPE.',
+  throw Object.assign(
+    new Error(
+      'DeepSeek Harness requires an external Node.js 24.9.0 or newer executable. Install Node.js on PATH and restart OpenPE.',
+    ),
+    { code: 'OPENPE_DEEPSEEK_NODE' },
   );
 }
 
 export const piToolAllowlistFlag = '--tools';
 
+// A rejected execFile includes native stderr in its message. Keep probe
+// diagnostics local, and accept help on either stream only on successful exit.
+export async function probeCli(launch, args, options) {
+  const version = args[0] === '--version';
+  const phase = version ? 'version check' : 'capability check';
+  const { signal } = options;
+  signal?.throwIfAborted();
+  try {
+    const { stdout, stderr } = await (options.exec || exec)(
+      launch.file,
+      [...launch.args, ...args],
+      {
+        env: launch.env,
+        windowsHide: true,
+        timeout: options.timeoutMs || 10000,
+        maxBuffer: 1024 * 1024,
+        signal,
+      },
+    );
+    signal?.throwIfAborted();
+    return stripVTControlCharacters(version ? stdout : [stdout, stderr].join('\n')).trim();
+  } catch (error) {
+    signal?.throwIfAborted();
+    const reason = error.killed ? 'timed out' : 'failed';
+    throw new Error(
+      'The CLI ' + phase + ' ' + reason + '. Check the installation and detect again.',
+    );
+  }
+}
+
+function advertisesFlag(usage, flag) {
+  return new RegExp('(?:^|\\s)' + flag + '(?=\\s|[,=]|$)', 'm').test(usage);
+}
+
+// Check availability and report native effort control independently. The
+// actual turn still verifies isolation and the chosen model's own controls.
+export async function probeCapabilities(id, launch, options) {
+  if (id === 'pi') await verifyPiIsolation(launch, options);
+  if (id === 'antigravity') await verifyAntigravity(launch, options);
+  if (id === 'deepseek') {
+    const help = await probeCli(launch, ['--help'], options);
+    if (!advertisesFlag(help, '--patch') || !advertisesFlag(help, '--profile'))
+      throw new Error(
+        'Update DeepSeek Harness to a version with profile patch support, then detect again in Agent connections.',
+      );
+    return undefined;
+  }
+  if (id === 'claude') {
+    const help = await probeCli(launch, ['--help'], options);
+    if (!advertisesFlag(help, '--bare'))
+      throw new Error('Update Claude Code for isolated model discovery and detect again.');
+    return advertisesFlag(help, '--effort');
+  }
+  return true;
+}
+
 // Only the native CLI can host the named, tool-restricted ACP agent.
 export async function verifyAntigravity(launch, options = {}) {
-  const run = options.exec || exec;
-  const probe = (args) =>
-    run(launch.file, [...launch.args, ...args], {
-      env: launch.env,
-      windowsHide: true,
-      timeout: options.timeoutMs || 10000,
-      maxBuffer: 1024 * 1024,
-      signal: options.signal,
-    });
-  const help = await probe(['acp', '--help']);
-  const usage = [help.stdout, help.stderr].join('\n');
+  const usage = await probeCli(launch, ['acp', '--help'], options);
   if (
     !['--agent', '--disable-telemetry', '--log-file', '--include-default-customizations'].every(
-      (flag) => new RegExp(`(?:^|\\s)${flag}(?=\\s|[,=]|$)`, 'm').test(usage),
+      (flag) => advertisesFlag(usage, flag),
     )
   )
     throw new Error(
@@ -232,23 +327,14 @@ export const rawCodexIsolationArgs = [
 // Check the installed CLI's own flags without starting a conversation. Never
 // fall back to an older invocation that leaves tools or local resources active.
 export async function verifyPiIsolation(launch, options = {}) {
-  const { stdout } = await (options.exec || exec)(launch.file, [...launch.args, '--help'], {
-    env: launch.env,
-    windowsHide: true,
-    timeout: 10000,
-    maxBuffer: 1024 * 1024,
-  });
-  if (
-    [...piIsolationFlags, piToolAllowlistFlag].some(
-      (flag) => !new RegExp(`${flag}\\b`).test(stdout),
-    )
-  )
+  const usage = await probeCli(launch, ['--help'], options);
+  if ([...piIsolationFlags, piToolAllowlistFlag].some((flag) => !advertisesFlag(usage, flag)))
     throw new Error(
       'Update Pi to a version with isolated RPC support, then detect again in Agent connections.',
     );
   return {
     supportsNativeSession: ['--session-dir', '--session-id'].every((flag) =>
-      new RegExp(`(?:^|\\s)${flag}(?=\\s|[,=]|$)`).test(stdout),
+      advertisesFlag(usage, flag),
     ),
   };
 }

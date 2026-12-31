@@ -1,26 +1,64 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type SVGProps } from 'react';
-import { Maximize, Minus, Plus } from 'lucide-react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type SVGProps,
+} from 'react';
+import type { EditorPane } from '../editor-panes';
+import type { Point } from '@/lib/circuit';
+import type { Project } from '@/lib/project/model';
+import type { HistoryMotion } from './history-playback';
+
+export type ComparisonProps = {
+  active: boolean;
+  split: boolean;
+  before: Project;
+  after: Project;
+  beforeLabel: string;
+  afterLabel: string;
+  motion?: HistoryMotion;
+  onReady?: (ready: boolean) => void;
+};
+
+// The pair shares one camera and diff. Workbench supplies the editor chrome
+// around each drawing only while the project is in split view.
+export const ComparisonFrame = createContext<
+  ((side: EditorPane, drawing: ReactNode) => ReactNode) | null
+>(null);
+
+export function ComparisonPane({ side, children }: { side: EditorPane; children: ReactNode }) {
+  const frame = useContext(ComparisonFrame);
+  return frame ? frame(side, children) : children;
+}
 
 type View = { x: number; y: number; width: number; height: number };
 
 export function useComparisonView({
   active,
+  split,
   before,
   after,
   initialView,
   emptyView,
   padding,
+  drawingId,
   focusOnPointerDown = false,
   stopArrowPropagation = false,
 }: {
   active: boolean;
+  split: boolean;
   before: object | undefined;
   after: object | undefined;
   initialView: View;
   emptyView: View;
   padding: number;
+  drawingId?: string;
   focusOnPointerDown?: boolean;
   stopArrowPropagation?: boolean;
 }) {
@@ -28,7 +66,12 @@ export function useComparisonView({
     rightRef = useRef<SVGGElement>(null);
   const [view, setView] = useState(initialView);
   const fittedView = useRef(initialView);
-  const fittedPair = useRef<{ before?: object; after?: object } | null>(null);
+  const fittedPair = useRef<{
+    before?: object;
+    after?: object;
+    split: boolean;
+    drawingId?: string;
+  } | null>(null);
   const drag = useRef<{
     id: number;
     x: number;
@@ -44,12 +87,13 @@ export function useComparisonView({
       current.target.releasePointerCapture(current.id);
   }, []);
 
-  // History dialogs mount before becoming visible. Fit only after reveal and
-  // retain the current camera when reopening the same comparison pair.
+  // Only entering a different drawing changes the camera. Fit always uses the latest extents.
   useEffect(() => {
     cancelDrag();
-    if (!active || (fittedPair.current?.before === before && fittedPair.current?.after === after))
-      return;
+    const pair = fittedPair.current;
+    const same =
+      pair && pair.drawingId === drawingId && pair.before === before && pair.after === after;
+    if (!active || (same && pair.split === split)) return;
     const boxes = [leftRef.current, rightRef.current]
       .filter((group) => group?.childElementCount)
       .map((group) => group!.getBBox());
@@ -65,20 +109,20 @@ export function useComparisonView({
       };
     }
     fittedView.current = next;
-    fittedPair.current = { before, after };
-    setView(next);
+    fittedPair.current = { before, after, split, drawingId };
+    if (!pair || pair.drawingId !== drawingId) setView(next);
     return cancelDrag;
-  }, [active, before, after, cancelDrag, emptyView, padding]);
+  }, [active, split, before, after, cancelDrag, emptyView, padding, drawingId]);
 
   const zoom = useCallback(
-    (factor: number) => {
+    (factor: number, anchor?: Point) => {
       cancelDrag();
       setView((current) => {
         const ratio = (current.width / fittedView.current.width) * factor;
         if (ratio < 0.02 || ratio > 20) return current;
         return {
-          x: current.x + (current.width * (1 - factor)) / 2,
-          y: current.y + (current.height * (1 - factor)) / 2,
+          x: current.x + (anchor ? anchor.x - current.x : current.width / 2) * (1 - factor),
+          y: current.y + (anchor ? anchor.y - current.y : current.height / 2) * (1 - factor),
           width: current.width * factor,
           height: current.height * factor,
         };
@@ -86,10 +130,6 @@ export function useComparisonView({
     },
     [cancelDrag],
   );
-  const fit = useCallback(() => {
-    cancelDrag();
-    setView(fittedView.current);
-  }, [cancelDrag]);
 
   useEffect(() => {
     if (!active) return;
@@ -98,7 +138,10 @@ export function useComparisonView({
       .filter((svg): svg is SVGSVGElement => Boolean(svg));
     const wheel = (event: WheelEvent) => {
       event.preventDefault();
-      if (event.deltaY) zoom(event.deltaY < 0 ? 0.8 : 1.25);
+      const matrix = (event.currentTarget as SVGSVGElement).getScreenCTM();
+      if (!event.deltaY || !matrix?.a) return;
+      const anchor = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+      zoom(event.deltaY < 0 ? 0.8 : 1.25, anchor);
     };
     const observer = new ResizeObserver(cancelDrag);
     for (const svg of surfaces) {
@@ -110,12 +153,30 @@ export function useComparisonView({
       for (const svg of surfaces) svg.removeEventListener('wheel', wheel);
       cancelDrag();
     };
-  }, [active, before, after, zoom, cancelDrag]);
+  }, [active, split, before, after, zoom, cancelDrag]);
 
   const svgProps: SVGProps<SVGSVGElement> = {
     viewBox: `${view.x} ${view.y} ${view.width} ${view.height}`,
+    'aria-keyshortcuts': 'Space Home Plus -',
     onKeyDown(event) {
-      if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+      if (
+        event.defaultPrevented ||
+        event.nativeEvent.isComposing ||
+        event.nativeEvent.keyCode === 229 ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey
+      )
+        return;
+      if ([' ', 'Home', '+', '=', '-'].includes(event.key)) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.key === ' ' || event.key === 'Home') {
+          cancelDrag();
+          setView(fittedView.current);
+        } else zoom(event.key === '-' ? 1.25 : 0.8);
+        return;
+      }
       if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
       event.preventDefault();
       if (stopArrowPropagation) event.stopPropagation();
@@ -133,7 +194,8 @@ export function useComparisonView({
       }));
     },
     onPointerDown(event) {
-      if (event.button !== 0) return;
+      if (event.button !== 0 && event.button !== 1) return;
+      if (event.button === 1) event.preventDefault();
       const matrix = event.currentTarget.getScreenCTM();
       if (!matrix) return;
       if (focusOnPointerDown) event.currentTarget.focus({ preventScroll: true });
@@ -160,37 +222,5 @@ export function useComparisonView({
     onPointerCancel: cancelDrag,
     onLostPointerCapture: cancelDrag,
   };
-  return { leftRef, rightRef, svgProps, zoom, fit };
-}
-
-export function ComparisonViewActions({
-  zoom,
-  fit,
-}: {
-  zoom: (factor: number) => void;
-  fit: () => void;
-}) {
-  return (
-    <div className="compare-view-actions">
-      <button
-        className="tool-button"
-        aria-label="Zoom out comparison"
-        title="Zoom out"
-        onClick={() => zoom(1.25)}
-      >
-        <Minus size={17} />
-      </button>
-      <button
-        className="tool-button"
-        aria-label="Zoom in comparison"
-        title="Zoom in"
-        onClick={() => zoom(0.8)}
-      >
-        <Plus size={17} />
-      </button>
-      <button className="tool-button" aria-label="Fit comparison" title="Fit view" onClick={fit}>
-        <Maximize size={17} />
-      </button>
-    </div>
-  );
+  return { leftRef, rightRef, svgProps };
 }

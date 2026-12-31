@@ -170,6 +170,32 @@ function configOptions(currentValue) {
       ],
     },
   ];
+  if (mode === 'reasoning-grouped') {
+    config[0].options.push(
+      {
+        name: 'Other',
+        options: Array.from({ length: 1200 }, (_, index) => ({
+          value: 'extra-' + index,
+          name: 'Extra ' + index,
+        })),
+      },
+      { value: 'last', name: 'Last' },
+    );
+  }
+  if (mode === 'oversized-group')
+    config[0].options.push({
+      name: 'Large',
+      options: Array(4097).fill({ value: 'extra', name: 'Extra' }),
+    });
+  if (mode === 'duplicate-controls') config.push(config[0]);
+  if (mode === 'unlisted-default') config[0].currentValue = 'retired';
+  if (mode === 'reasoning-expanded' && currentValue === secondModel)
+    config[0].options.push({ value: 'extra', name: 'Newly advertised' });
+  if (mode === 'reasoning-union-overflow' && currentValue === secondModel)
+    config[0].options = [
+      { value: secondModel, name: 'Second' },
+      ...Array.from({ length: 4095 }, (_, i) => ({ value: 'other-' + i, name: 'Extra' })),
+    ];
   if (
     mode.startsWith('reasoning-') &&
     !(mode === 'reasoning-no-second' && currentValue === secondModel)
@@ -186,6 +212,8 @@ function configOptions(currentValue) {
             { value: 'fast', name: 'Fast' },
           ];
     if (mode === 'reasoning-malformed') options.push(options[0]);
+    if (mode === 'reasoning-grouped')
+      options.splice(1, 1, { name: 'Group', options: [options[1]] });
     config.push({
       id: 'reasoning_effort',
       type: 'select',
@@ -366,8 +394,19 @@ input.on('line', async (line) => {
       agentCapabilities: {
         promptCapabilities: { image: mode !== 'no-images' },
         ...(native && { sessionCapabilities: { resume: {} } }),
+        ...(mode.startsWith('session-options') && { sessionCapabilities: { options: {} } }),
       },
     });
+  }
+  if (request.method === 'session/options') {
+    assert.equal(initialized, true);
+    assert.ok(mode.startsWith('session-options'));
+    assert.deepEqual(Object.keys(request.params), ['cwd']);
+    assert.equal(realpathSync(request.params.cwd), realpathSync(process.cwd()));
+    return reply(
+      request,
+      mode === 'session-options-invalid' ? {} : { configOptions: configOptions(firstModel) },
+    );
   }
   if (request.method === 'session/new') {
     assert.equal(initialized, true);
@@ -395,6 +434,7 @@ input.on('line', async (line) => {
     assert.equal(request.params.sessionId, sessionId);
     if (configId === 'model') {
       assert.equal(value, secondModel);
+      if (mode === 'reasoning-delayed') await new Promise((resolve) => setTimeout(resolve, 2200));
       selectedModel = mode === 'rejected-model' ? firstModel : secondModel;
       selectedEffort = undefined;
       modelSet = true;

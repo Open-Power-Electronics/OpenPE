@@ -1,8 +1,7 @@
-import { spawn, execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import { StringDecoder } from 'node:string_decoder';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
@@ -35,9 +34,10 @@ import {
 } from '../generated/agent-provider-format.mjs';
 import {
   codexIsolationArgs,
+  probeCapabilities,
+  probeCli,
   rawCodexIsolationArgs,
   verifyPiIsolation,
-  verifyAntigravity,
 } from './provider-runtime.mjs';
 import { runPiAgent } from './pi.mjs';
 import { agentPromptContext } from '../generated/agent-context-format.mjs';
@@ -45,7 +45,6 @@ import { schematicDraftingInstructions } from './schematic-drafting.mjs';
 import { stopOwnedProcess } from '../owned-process.mjs';
 import { resolveAgent } from './discovery.mjs';
 export { resolveAgent };
-const exec = promisify(execFile);
 const agentEventLimit = 2_000_000;
 const agentQuestionTools = {
   codex: 'request_user_input',
@@ -195,7 +194,13 @@ function createAgentProcess(launch, args, cwd, env) {
 }
 
 export async function detectAgents(options = {}) {
-  return Promise.all(agentProviderIds.map((id) => detectAgent(id, options)));
+  return Promise.all(
+    agentProviderIds.map(async (id) => {
+      const agent = await detectAgent(id, options);
+      if (!options.signal?.aborted) options.onAgent?.(agent);
+      return agent;
+    }),
+  );
 }
 
 export async function detectAgent(id, options = {}) {
@@ -206,42 +211,22 @@ export async function detectAgent(id, options = {}) {
   const custom = selectedPath !== undefined;
   let agentPath = selectedPath;
   try {
-    const launch = await (options.resolve || resolveAgent)(id);
+    const launch = await (options.resolve || resolveAgent)(id, { signal: options.signal });
     installed = true;
     agentPath = selectedPath ?? launch.selectedPath ?? launch.args[0] ?? launch.file;
-    const { stdout } = await (options.exec || exec)(launch.file, [...launch.args, '--version'], {
-      env: launch.env,
-      windowsHide: true,
-      timeout: 10000,
-    });
-    version = stdout.trim().slice(0, 400);
-    if (id === 'pi') await verifyPiIsolation(launch, options);
-    if (id === 'antigravity') await verifyAntigravity(launch, options);
-    if (id === 'deepseek') {
-      const help = await (options.exec || exec)(launch.file, [...launch.args, '--help'], {
-        env: launch.env,
-        windowsHide: true,
-        timeout: 10000,
-        maxBuffer: 1024 * 1024,
-      });
-      if (!/--patch\b/.test(help.stdout) || !/--profile\b/.test(help.stdout))
-        throw new Error(
-          'Update DeepSeek Harness to a version with profile patch support, then detect again in Agent connections.',
-        );
-    }
-    let supportsEffort = id === 'deepseek' ? undefined : id !== 'claude';
-    if (id === 'claude') {
-      try {
-        const help = await (options.exec || exec)(launch.file, [...launch.args, '--help'], {
-          env: launch.env,
-          windowsHide: true,
-          timeout: 10000,
-        });
-        supportsEffort = /--effort\b/.test(help.stdout);
-      } catch {
-        /* Detection does not imply support for optional flags. */
-      }
-    }
+    // Five versions and four capability checks. Only overlap both processes
+    // per CLI on hosts with capacity for the entire scan.
+    const parallel =
+      (options.parallelism ?? os.availableParallelism()) >= 2 * agentProviderIds.length - 1;
+    const check = () => probeCapabilities(id, launch, options);
+    const readVersion = probeCli(launch, ['--version'], options);
+    const [reported, capabilities] = await Promise.allSettled([
+      readVersion,
+      parallel ? check() : readVersion.then(check),
+    ]);
+    if (reported.status === 'rejected') throw reported.reason;
+    version = reported.value.split(/\r?\n/, 1)[0].slice(0, 400);
+    if (capabilities.status === 'rejected') throw capabilities.reason;
     return {
       id,
       custom,
@@ -250,7 +235,7 @@ export async function detectAgent(id, options = {}) {
       version,
       path: agentPath,
       auth: 'unknown',
-      supportsEffort,
+      supportsEffort: capabilities.value,
       supportsCapabilities: true,
     };
   } catch (e) {
@@ -360,7 +345,7 @@ export async function runRawAgent(
   { resolve, timeoutMs, questions },
 ) {
   signal.throwIfAborted();
-  if (!questions) throw new Error('Raw KiCad requires the OpenPE question bridge.');
+  if (!questions) throw new Error('Direct Mode requires the OpenPE question bridge.');
   const directory = await mkdtemp(path.join(os.tmpdir(), 'openpe-raw-agent-'));
   try {
     return await runAgentTransport(
@@ -395,7 +380,7 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
   validateAnnotations(request.annotations);
   validateAgentFiles(request.files);
   if (raw && request.files !== undefined)
-    throw new Error('Raw KiCad does not accept file attachments.');
+    throw new Error('Direct Mode does not accept file attachments.');
   const annotations = request.annotations || [];
   const capabilities = raw ? undefined : options.capabilities;
   const capabilityEnabled = typeof capabilities?.call === 'function';
@@ -469,7 +454,7 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
   if (provider === 'deepseek' || provider === 'antigravity') {
     const launch = options.nativeSession?.continuing
       ? undefined
-      : await (options.resolve || resolveAgent)(provider);
+      : await (options.resolve || resolveAgent)(provider, { signal });
     if (signal.aborted) return { outcome: 'cancelled' };
     const { runACPAgent } = await import('./acp.mjs');
     return runACPAgent(
@@ -494,10 +479,11 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
     const nativeSession = raw ? undefined : options.nativeSession;
     const launch = nativeSession?.continuing
       ? undefined
-      : await (options.resolve || resolveAgent)(provider);
+      : await (options.resolve || resolveAgent)(provider, { signal });
     if (signal.aborted) return { outcome: 'cancelled' };
     const supportsNativeSession =
-      nativeSession?.continuing || (await verifyPiIsolation(launch, options)).supportsNativeSession;
+      nativeSession?.continuing ||
+      (await verifyPiIsolation(launch, { ...options, signal })).supportsNativeSession;
     return runPiAgent(request, providerPrompt, launch, cwd, emit, signal, {
       ...options,
       capabilities: capabilityEnabled ? capabilities : undefined,
@@ -522,7 +508,7 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
   let launch;
   if (!retainedCodex && !retainedClaude) {
     status('locating', 'Locating local agent…');
-    launch = await (options.resolve || resolveAgent)(provider);
+    launch = await (options.resolve || resolveAgent)(provider, { signal });
     mark('resolvedMs');
   }
   if (signal.aborted) return { outcome: 'cancelled' };

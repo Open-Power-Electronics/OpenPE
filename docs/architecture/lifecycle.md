@@ -65,13 +65,13 @@ Up to 12 projects remain mounted with independent Core/undo/Source/sessions; ina
 
 Each mounted Workbench owns the shared [canvas mode](../design/panels.md#annotations) through `useCanvasModes`. Schematic, Layout and editable Assembly show both mode buttons in the status bar before the check indicators, outside the drawing transform and exported artwork. The active editor owns tool handlers and availability checks. Source and read-only previews have no switch.
 
-Workbench retains pending component drawings while switching views. Its project
+Workbench retains pending component drawings while switching views. Component drawing uses its own pane assignments and a single local draft session. Only the active pane exposes the drawing command handle to Workbench. Its project
 Save prepares them through the drawing capabilities before native writes. Close
 review tracks their revisions until the drafts are applied or discarded.
 
 Retained presentation is separate from document ownership. Pointer/camera readouts, conversations and recovery status avoid unrelated renders. Workspace presentation subscriptions retain immutable navigation snapshots, including project and conversation pin flags. When development refresh replaces the presentation implementation, DesktopWorkspace rebuilds only that cache and republishes current projects/status before paint; project, draft and mounted editor state remain intact.
 
-Hidden Layout/Assembly and clean Source defer presentation, then consume current documents/revision guards on reveal. Library selection, version history, Plugins and About load their modules on first use. DesktopWorkspace loads [appearance preferences](../../components/useAppearance.ts) independently of the Settings controls. The Settings rail button starts loading the dialog module on pointer entry or focus. Opening Settings also requests it directly. [Settings categories and tabs](../design/shell.md#settings-and-appearance) mount on first visit and stay mounted until close. Deferred modal dialogs keep background input blocked and remain cancellable during loading. Native contexts and Send read current state. Internally owned immutable inputs support bounded caches; caller freezing never grants reuse. [Core](../CORE.md#immutable-data-and-bounded-caches) owns cache correctness.
+After [project opening](#project-opening), hidden Layout, Assembly and clean Source retain their presentation and read current documents and revision guards on reveal. Library selection, version history, Plugins and About load their modules on first use. DesktopWorkspace loads [appearance preferences](../../components/useAppearance.ts) independently of the Settings controls. The Settings rail button starts loading the dialog module on pointer entry or focus. Opening Settings also requests it directly. [Settings categories and tabs](../design/shell.md#settings-and-appearance) mount on first visit and stay mounted until close. Deferred modal dialogs keep background input blocked and remain cancellable during loading. Native contexts and Send read current state. Internally owned immutable inputs support bounded caches; caller freezing never grants reuse. [Core](../CORE.md#immutable-data-and-bounded-caches) owns cache correctness.
 
 `PanelFindController` routes presentation searches to the active pane, including
 Assembly's bounded scene metadata adapter. `components/parts/component-highlight.ts`
@@ -147,8 +147,12 @@ an external edit uses the normal validated import path.
 
 Desktop and example opens call `serializeNativeProject` in the shared project
 bundle. The native packet stays private through validation and serialization.
+The [native comparison](../CORE.md#immutable-data-and-bounded-caches) preserves
+unchanged bytes while the parse stays private.
 Only the validated snapshot crosses to the renderer, which checks it again
 before Core admission. File grants and destination checks remain with the host.
+
+### Project opening
 
 The initiating Workbench owns a cancellable opening request through
 `components/project/useProjectOpening.ts`. DesktopWorkspace checks it before importing
@@ -157,6 +161,40 @@ of the same example can reuse its pending read. Only the latest consumer
 can release the returned grant, and only if no mounted document owns it.
 Pending requests never enter recovery. The [opening controls](../projects/home.md)
 remain local to the initiating surface.
+
+For native Open and Recent, Workbench starts the validation frame on the
+host's [progress event](../projects/desktop.md#recent-projects-and-progress).
+The renderer can reuse that frame to check the returned snapshot. It still
+checks cancellation and any intervening Settings dialog before admission.
+
+`components/project/useProjectEditors.ts` loads the three additional editor
+modules during an open, after native file selection. Home alone loads none
+of them. An opening request can reserve empty geometry workers and a detached
+WebGPU viewport. Only an internally owned, validated project starts board,
+saved copper and local model preparation. The request keeps ownership through
+grant checks and conversation loading. Cancellation releases unclaimed work.
+DesktopWorkspace hands the jobs to the Workbench for that exact admission.
+The jobs stay outside Core, undo and recovery.
+
+For a native Open or Recent selection, DesktopWorkspace encodes the validated
+project while the host accepts the file and updates Recent. Staging reuses
+the encoding only for that same immutable project. If encoding fails or
+the request is cancelled, DesktopWorkspace still awaits the grant so it can
+release it without publishing the project.
+
+For an explicit desktop example, the current consumer of a shared read can
+validate and encode the [early snapshot](../projects/desktop.md#opening-examples)
+while private history is being prepared. Only the exact source string in
+the final result can reuse that work. A different result goes through full
+admission. Cancellation or host failure publishes nothing.
+
+The selected Workbench mounts the retained editors without selecting their
+tabs. Hidden editors have no input or export ownership. A recovered project
+can load the same modules while the recovery queue runs. Only the selected
+project prepares its views. Pending Source and close gates still apply.
+See [Layout workers](../layout/rendering.md#saved-copper-and-display-workers),
+[Assembly](../assembly/scene.md#retained-scenes-and-requests) and
+[Source](../projects/source.md) for individual readiness and resource limits.
 
 After hydration, the Home Workbench owns the interactive shell during startup.
 DesktopWorkspace validates the full recovery set before requesting grants.

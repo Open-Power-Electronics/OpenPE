@@ -12,6 +12,7 @@ import {
   bevelStock,
   caseFinish,
   edgeBay,
+  insetWindow,
   round,
   roundedStock,
   place,
@@ -92,8 +93,9 @@ export function converterCase(
     );
   const pan = [inner(w + 12, d + 12 - shoulder, cx, cy - shoulder / 2)];
   const lid: MachiningCut[] = [];
+  const panelCuts: MachiningCut[] = code === 'SEPIC' ? [] : lid;
   const vent = (x: number, y: number, length: number, angle: number) =>
-    lid.push(...roundSlotCuts(vec(x, y, z), length, 2.4, 6, angle));
+    panelCuts.push(...roundSlotCuts(vec(x, y, z), length, 2.4, 6, angle));
   const open = (bay: ReturnType<typeof edgeBay>) => {
     pan.push(bay(-1, top + 1));
     lid.push(bay(z - 3, z + 3));
@@ -153,10 +155,12 @@ export function converterCase(
     for (const j of [j1, j2]) assert.equal(Math.abs(j.angle), 180);
     // Both wire faces point toward -Y. Expose the inboard approach as
     // well as the screws and make a single cable shelf along the front.
-    open(edgeBay(8, 28, 47, d + 13, 4));
+    const terminalBay = edgeBay(8, 28, 47, d + 13, 4);
+    open(terminalBay);
+    panelCuts.push(terminalBay(z - 3, z + 3));
     for (const key of ['RV1', 'RV2', 'RV3']) {
       const p = anchor(key);
-      lid.push(place(round(4.6, 6), p.x, p.y, z));
+      panelCuts.push(place(round(4.6, 6), p.x, p.y, z));
     }
     // Sink the rear wall behind three independent banks of inlet windows.
     for (const x of [18, 50, 82])
@@ -188,6 +192,9 @@ export function converterCase(
     pan,
     finish.body,
   );
+  // Keep the four screw seats on the frame. The insert extends from
+  // F1 and the silk mark on the left across L1 to the trim controls.
+  const window = code === 'SEPIC' ? insetWindow(lid, 48, 25, z, 102, 50) : undefined;
   part(
     code === 'BUCK' ? 'Clear service cover' : forward ? 'Stepped cover' : 'Adjustment cover',
     place(stock(w + 18, d + 18, 3, corner), cx, cy, z),
@@ -197,7 +204,8 @@ export function converterCase(
     undefined,
     'Clear service cover',
   );
-  if (code === 'SEPIC') {
+  if (window) {
+    part('Power stage window', window, panelCuts, caseFinish.window, 'pmma', undefined, 'Fuse window');
     // A contrasting raised instrument panel groups the three adjustments.
     const bezel = ['RV1', 'RV2', 'RV3'].map((ref) => {
       const { x, y } = anchor(ref);

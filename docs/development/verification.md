@@ -64,7 +64,8 @@ include `tests/assembly/resource-capabilities.test.ts`,
 | --- | --- |
 | Agent adapters | `tests/agent/acp.test.ts` (DeepSeek), `tests/chat/antigravity.test.ts`, `tests/agent/provider-runtime.test.ts` |
 | Context usage by model, Codex rerouting, Claude Code model changes, tool calls, Pi retries, compaction and focus when usage clears | `tests/agent/context-usage.test.ts`, `tests/agent/codex-native.test.ts`, `tests/agent/claude-native.test.ts`, `tests/agent/provider-runtime.test.ts`, `scripts/ui/agent/usage.mjs`, `scripts/ui/agent/tools.mjs` |
-| Agent CLI discovery and selection | `tests/agent/discovery.test.ts`, `tests/agent/cli-settings.test.ts`, `scripts/ui/agent/providers.mjs` (mocked browser) |
+| Agent CLI discovery, streamed startup, cancellation and selection | `tests/agent/discovery.test.ts`, `tests/agent/detection.test.ts`, `tests/agent/cli-settings.test.ts`, `tests/host/browser-previews-bridge.test.ts`, `scripts/ui/agent/providers.mjs` (mocked browser) |
+| Model catalog limits, sharing, effort reads and retries | `tests/agent/catalog.test.ts`, `tests/agent/model-catalog.test.ts`, `tests/agent/providers.test.ts`, `tests/chat/transport.test.ts`, `scripts/ui/agent/effort.mjs` (mocked browser) |
 | Agent turn notifications and settings | `tests/agent/notifications.test.ts`, `tests/agent/follow-ups.test.ts`, `tests/desktop/identity.test.ts`, `tests/desktop/startup.test.ts`, `scripts/ui/agent/notifications.mjs` (design references across `/new` and Retry, queued turns, recovery validation, host delivery, modal drafts and project isolation with simulated streams and native notifications) |
 | Questions and answer delivery | `tests/agent/questions.test.ts`, `scripts/ui/agent/questions.mjs`, `scripts/ui/agent/reading.mjs` |
 | Conversations through project close, Save, Discard, quit, restart, files changed in another editor, interrupted writes, failures, damaged files and moved examples | `tests/project/conversations.test.ts`, `tests/chat/sessions.test.ts`, `tests/workspace/state.test.ts`, `tests/desktop/recent.test.ts`, `scripts/ui/agent/project-conversations.mjs` (the real main script, preload and workspace with temporary files, controlled dialogs and Agents, no Electron) |
@@ -93,12 +94,13 @@ include `tests/assembly/resource-capabilities.test.ts`,
 | --- | --- |
 | Architecture/Core/API | `npm run check:architecture`; Core, capabilities, lifecycle and Agent-capability tests |
 | Native Source/save/recovery | Native-save/materialization, workspace-state/storage/recovery-store/recovery-ipc/bridge/close tests; `scripts/ui/project/native-source.mjs` |
+| [History playback and comparison](../projects/version-history.md#verification) | `tests/project/history-playback.test.ts`, `tests/project/history-session.test.ts`, `tests/project/history.test.ts`, `tests/project/file-comparison.test.ts`, `scripts/ui/project/history.mjs`, `scripts/ui/project/history-previews.mjs` and opt-in `scripts/e2e/history-playback.mjs` |
 | Home catalog, discovery and recovery | `tests/examples/reference-home.test.ts`, `tests/examples/home-distribution.test.ts`, `tests/kicad/sexpr-kernel.test.ts`, `tests/examples/power.test.ts`, `tests/examples/projects.test.ts`, `tests/examples/preparation.test.ts`, [fixture index](../../tests/fixtures/README.md) |
 | Home cards, Recent and starred projects | `tests/workspace/home-stars.test.ts`, `tests/workspace/appearance.test.ts`, `tests/workspace/recent-projects.test.ts`, `tests/desktop/recent.test.ts`, `scripts/ui/project/recent.mjs` |
 | Desktop update checks | `tests/desktop/update.test.ts`, `tests/desktop/update-install.test.ts`, `tests/desktop/update-macos.test.ts`, `tests/desktop/update-debian.test.ts`, `tests/desktop/update-relaunch.test.ts`, `tests/desktop/startup.test.ts`, `tests/desktop/identity.test.ts`, `tests/workspace/close.test.ts` |
 | Full editing workflows | `scripts/ui/examples/home-editing.mjs`; `scripts/ui/examples/emc-editing-workflow.mjs` |
 | Board inclusion and canvas modes | `tests/schematic/section.test.ts`, `tests/parts/part-properties-presentation.test.ts`, `scripts/ui/drawing/annotations.mjs` and `scripts/ui/layout/priority.mjs` |
-| Deferred loading/retention | `scripts/ui/workspace/startup.mjs`; `scripts/ui/drawing/render-isolation.mjs`; `scripts/ui/project/source-retention.mjs` |
+| Project opening and view retention | `scripts/ui/workspace/startup.mjs`, `scripts/ui/project/admission.mjs`, `scripts/ui/workspace/object-retention.mjs` (also `--local-packages`), `scripts/ui/drawing/render-isolation.mjs`, `scripts/ui/project/source-retention.mjs` |
 | [Split editor](../design/shell.md#split-editor) | `tests/workspace/editor-panes.test.ts` and `scripts/ui/workspace/editor-panes.mjs` cover tab assignment, focus, resizing, dock visibility, collapsing the Source file list, Source validation and shared undo. |
 | [Fitting highlights](../design/panels.md#fitting-highlights) | `scripts/ui/workspace/highlight-fit.mjs` checks Space on net and tag highlights, pane isolation, input composition and board Fit fallback across the three drawing editors. |
 | Presentation work | `scripts/ui/drawing/canvas-render-performance.mjs`; `scripts/ui/layout/render-performance.mjs`; `scripts/ui/assembly/render-performance.mjs`; `scripts/ui/workspace/analysis-sidebar-resize.mjs` (SPICE and Layout Thermal grips, shared widths and camera/native retention) |
@@ -120,8 +122,16 @@ desktop dispatch and GPU presentation, CAD kernel execution and provider
 authentication require their own checks. Assembly benchmarks use pinned offline
 STEP assets.
 
-`node scripts/ui/workspace/brand.mjs` covers Home, the reference project views and
-About in an isolated renderer. Pass `--about-only` for the About dialog checks
+[Signal E asset tests](../../tests/brand-assets.test.ts) sample the body,
+outline and waveform in the SVG master, app icon, README lockups and both
+workspace captures. `node scripts/ui/workspace/appearance-escape.mjs` checks
+the Green swatch, theme previews and custom accents.
+
+`node scripts/ui/workspace/brand.mjs` checks the Home mark in light, dark and
+forced colours and opens the example projects in an isolated renderer.
+The fixture identifies [local Assembly preview reads](../components/models.md)
+separately so replacement package requests still fail the check.
+Pass `--about-only` for the About dialog checks
 or `--update-notice` to verify the current version's Home highlights and dismissal.
 
 Desktop benchmarks require explicit authorization and their own isolated profiles; use `npm run dev:web` for a dev renderer, since `npm run dev` already opens Electron. Run graphical checks serially, retain bounded input/overload guards and partial evidence, and stop on desktop overload. `OPENPE_EXPERIENCE_OPERATIONS` selects experience cases; `OPENPE_EXPERIENCE_NATIVE_AX=1` enables accessibility only in that benchmark's process (unset/`0` keeps the natural environment; other values fail). Detailed protocol and measurement assumptions are in the scripts; a frame marker is not a GPU fence.

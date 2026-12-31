@@ -2,7 +2,7 @@ import { libraryAssetFailure } from './asset-error.mjs';
 
 // Keep ordinary JSON and original PDF downloads intact. Start a stream only
 // for clients requesting progress and only when a file length is available.
-export async function sendLibraryPreview(req, res, read, download = false) {
+export async function sendLibraryPreview(req, res, read, { download = false, localModel = false } = {}) {
   res.setHeader('Cache-Control', 'no-store');
   const control = new AbortController();
   res.once('close', () => control.abort());
@@ -19,6 +19,9 @@ export async function sendLibraryPreview(req, res, read, download = false) {
   try {
     const result = await read(control.signal, progress ? report : undefined);
     if (res.destroyed) return;
+    // Datasheets use JSON null for an unavailable page. Only the local
+    // model route can defer a download until the user shows Assembly.
+    if (localModel && result === null) return res.status(204).end();
     if (res.headersSent) {
       // STEP already arrives as encoded JSON from the parser worker.
       res.write('{"type":"result","result":');

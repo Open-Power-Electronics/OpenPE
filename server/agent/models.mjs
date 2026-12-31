@@ -1,10 +1,11 @@
 import { spawn } from 'node:child_process';
-import { StringDecoder } from 'node:string_decoder';
+import { includeModel, modelLines, optionalModelWaitMs } from './catalog.mjs';
 import { resolveAgent } from './service.mjs';
 import {
+  agentModelLimit,
   isAgentProvider,
   isProviderReasoningEffort,
-  validAgentModelId,
+  validModelDiscovery,
   validModelId,
 } from '../generated/agent-provider-format.mjs';
 import { rawCodexIsolationArgs, verifyPiIsolation } from './provider-runtime.mjs';
@@ -17,25 +18,22 @@ const claudeModelAlias = /^(?:default|best|opus|sonnet|haiku|fable|opusplan)(?:\
 // Each session closes without submitting a prompt.
 export async function listAgentModels(provider, cwd, signal, options = {}) {
   if (!isAgentProvider(provider)) throw new Error('Unknown agent.');
-  if (
-    options.model !== undefined &&
-    (!['deepseek', 'antigravity'].includes(provider) || !validAgentModelId(provider, options.model))
-  )
+  if (!validModelDiscovery(provider, options.model, options.preferredModel))
     throw new Error('Invalid model discovery request.');
+  if (signal.aborted) throw new Error('Model loading cancelled.');
+  const launch = await (options.resolve || resolveAgent)(provider, { signal });
+  if (signal.aborted) throw new Error('Model loading cancelled.');
   if (provider === 'deepseek' || provider === 'antigravity') {
-    const launch = await (options.resolve || resolveAgent)(provider);
-    if (signal.aborted) throw new Error('Model loading cancelled.');
     const { listACPModels } = await import('./acp.mjs');
     return listACPModels(provider, signal, {
       launch,
       timeoutMs: options.timeoutMs,
       model: options.model,
+      preferredModel: options.preferredModel,
     });
   }
-  const launch = await (options.resolve || resolveAgent)(provider);
-  if (signal.aborted) throw new Error('Model loading cancelled.');
   if (provider === 'pi') {
-    await verifyPiIsolation(launch, options);
+    await verifyPiIsolation(launch, { ...options, signal });
     return listPiModels(launch, cwd, signal, options);
   }
   return new Promise((resolve, reject) => {
@@ -65,16 +63,18 @@ export async function listAgentModels(provider, cwd, signal, options = {}) {
       detached: process.platform !== 'win32',
       stdio: ['pipe', 'pipe', 'pipe'],
     });
-    const decoder = new StringDecoder('utf8');
-    let buffer = '',
-      closed = false,
+    let closed = false,
       settled = false,
       stopping = false,
-      stopTimer;
-    let nextId = 2,
+      stopTimer,
+      configTimer;
+    const configId = 2;
+    let nextId = 3,
       pendingId = 1,
-      pages = 0;
-    let readingConfig = false;
+      inspected = 0;
+    let catalogDone = false,
+      configDone = false,
+      useRecommendation = false;
     let defaultModel = null;
     let recommendedModel = null;
     const models = new Map();
@@ -94,11 +94,20 @@ export async function listAgentModels(provider, cwd, signal, options = {}) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      clearTimeout(configTimer);
       signal.removeEventListener('abort', abort);
       proc.stdin.end();
       if (!closed) stopTimer = setTimeout(kill, 300);
       if (error) reject(error);
-      else resolve({ models: [...models.values()], defaultModel });
+      else
+        resolve({
+          models: [...models.values()],
+          defaultModel: useRecommendation
+            ? models.get(recommendedModel)?.textInput === false
+              ? null
+              : recommendedModel
+            : defaultModel,
+        });
     };
     const abort = () => {
       kill();
@@ -106,7 +115,7 @@ export async function listAgentModels(provider, cwd, signal, options = {}) {
     };
     const timer = setTimeout(() => {
       kill();
-      finish(new Error('Model list timed out. Detect agents in Settings to try again.'));
+      finish(catalogDone ? undefined : new Error('Model list timed out. Retry loading models.'));
     }, options.timeoutMs || 15000);
     const send = (value) => {
       if (!proc.stdin.destroyed) proc.stdin.write(JSON.stringify(value) + '\n');
@@ -140,12 +149,16 @@ export async function listAgentModels(provider, cwd, signal, options = {}) {
         if (e.response.subtype !== 'success')
           return finish(new Error('Could not load Claude models. Update Claude Code and retry.'));
         const catalog = e.response.response?.models;
-        if (!Array.isArray(catalog) || catalog.length > 500)
+        if (!Array.isArray(catalog) || catalog.length > agentModelLimit)
           return finish(
             new Error('Claude Code returned an invalid model list. Update Claude Code and retry.'),
           );
+        // Default can be the only row resolving to a concrete model. Its
+        // controls describe the automatic choice. Prefer the model's own
+        // declaration whenever both rows resolve to the same ID.
+        const defaults = new Map();
         for (const item of catalog) {
-          if (!item || !validModelId(item.value) || item.value === 'default') continue;
+          if (!item || !validModelId(item.value)) continue;
           if (item.resolvedModel !== undefined && !validModelId(item.resolvedModel))
             return finish(new Error('Claude Code returned an invalid resolved model ID.'));
           const id = item.resolvedModel ?? item.value;
@@ -168,15 +181,17 @@ export async function listAgentModels(provider, cwd, signal, options = {}) {
                   }
                 : {}),
           };
-          const existing = models.get(id);
+          const target = item.value === 'default' ? defaults : models;
+          const existing = target.get(id);
           if (existing) {
             if (
               JSON.stringify(existing.efforts?.slice().sort()) !==
               JSON.stringify(model.efforts?.slice().sort())
             )
               return finish(new Error('Claude Code returned conflicting model effort metadata.'));
-          } else models.set(id, model);
+          } else target.set(id, model);
         }
+        for (const [id, model] of defaults) if (!models.has(id)) models.set(id, model);
         if (!models.size)
           return finish(
             new Error('Claude Code returned no concrete model IDs. Update Claude Code and retry.'),
@@ -192,58 +207,67 @@ export async function listAgentModels(provider, cwd, signal, options = {}) {
           new Error('Model discovery requested an interactive action. Use your CLI to resolve it.'),
         );
       }
-      if (e.id !== pendingId) return;
-      if (readingConfig) {
+      if (e.id === configId && pendingId !== 1 && !configDone) {
         const config = e.result?.config;
         if (!e.error && config && typeof config === 'object' && !Array.isArray(config)) {
           if (validModelId(config.model)) defaultModel = config.model;
-          else if (config.model === null) defaultModel = recommendedModel;
+          else if (config.model === null) useRecommendation = true;
         }
-        return finish();
+        configDone = true;
+        if (catalogDone) finish();
+        return;
       }
+      if (e.id !== pendingId || catalogDone) return;
       if (e.error)
-        return finish(
-          new Error(
-            `Could not load models: ${String(e.error.message || 'CLI request failed').slice(0, 300)}`,
-          ),
-        );
+        return finish(new Error('Could not load Codex models. Check the CLI and retry.'));
       if (e.id === 1) {
         send({ method: 'initialized', params: {} });
         list();
+        send({ id: configId, method: 'config/read', params: { includeLayers: false, cwd } });
         return;
       }
       if (!Array.isArray(e.result?.data))
         return finish(new Error('The CLI returned an invalid model list. Update Codex and retry.'));
+      inspected += e.result.data.length;
+      if (inspected > 2 * agentModelLimit)
+        return finish(new Error('The CLI returned too many model records.'));
       for (const item of e.result.data) {
         if (!item || typeof item !== 'object' || !validModelId(item.model)) continue;
         const textInput =
           !Array.isArray(item.inputModalities) || item.inputModalities.includes('text');
         if (item.isDefault === true && textInput && recommendedModel === null)
           recommendedModel = item.model;
-        models.set(item.model, {
+        includeModel(models, {
           id: item.model,
-          label: typeof item.displayName === 'string' ? item.displayName.slice(0, 100) : item.model,
+          label:
+            typeof item.displayName === 'string' && item.displayName.trim()
+              ? item.displayName.trim().slice(0, 100)
+              : item.model,
           description: item.model,
           ...(!textInput && { textInput: false }),
           ...(Array.isArray(item.supportedReasoningEfforts)
             ? {
-                efforts: item.supportedReasoningEfforts
-                  .map((e) => e?.reasoningEffort)
-                  .filter((effort) => isProviderReasoningEffort('codex', effort)),
+                efforts: [
+                  ...new Set(
+                    item.supportedReasoningEfforts
+                      .map((e) => e?.reasoningEffort)
+                      .filter((effort) => isProviderReasoningEffort('codex', effort)),
+                  ),
+                ],
               }
             : {}),
         });
       }
-      if (models.size > 500)
+      if (models.size > agentModelLimit)
         return finish(new Error('The CLI returned too many models. Check your CLI configuration.'));
       const cursor = e.result.nextCursor;
-      if (cursor) {
+      if (cursor != null) {
         if (
           typeof cursor !== 'string' ||
+          !cursor.length ||
           cursor.length > 2000 ||
           cursors.has(cursor) ||
-          ++pages >= 10 ||
-          models.size > 500
+          cursors.size >= 63
         )
           return finish(
             new Error(
@@ -253,9 +277,11 @@ export async function listAgentModels(provider, cwd, signal, options = {}) {
         cursors.add(cursor);
         list(cursor);
       } else {
-        readingConfig = true;
-        pendingId = nextId++;
-        send({ id: pendingId, method: 'config/read', params: { includeLayers: false, cwd } });
+        catalogDone = true;
+        // The effective default is optional. Never discard a complete list
+        // or guess the user's choice if config/read stalls or is unavailable.
+        if (configDone) return finish();
+        configTimer = setTimeout(() => finish(), optionalModelWaitMs);
       }
     };
     proc.on('spawn', () => {
@@ -274,24 +300,21 @@ export async function listAgentModels(provider, cwd, signal, options = {}) {
         params: { clientInfo: { name: 'openpe', version: '0.1.0' } },
       });
     });
+    const lines = modelLines(consume, finish);
     proc.stdout.on('data', (data) => {
-      buffer += decoder.write(data);
-      if (buffer.length > 2_000_000)
-        return finish(new Error('The CLI model response exceeded 2 MB.'));
-      let end;
-      while ((end = buffer.indexOf('\n')) >= 0) {
-        consume(buffer.slice(0, end));
-        buffer = buffer.slice(end + 1);
-      }
+      if (!settled) lines.write(data);
     });
     proc.stderr.resume();
     proc.stdin.on('error', () => finish(new Error('The model discovery connection closed.')));
-    proc.on('error', (e) => finish(new Error(`Could not start model discovery: ${e.message}`)));
-    proc.on('close', () => {
+    proc.on('error', () =>
+      finish(new Error('Could not start model discovery. Check the selected CLI.')),
+    );
+    proc.on('close', (code) => {
       closed = true;
       clearTimeout(stopTimer);
-      buffer += decoder.end();
-      if (buffer.trim()) consume(buffer);
+      if (!settled) lines.end();
+      if (catalogDone)
+        finish(code === 0 ? undefined : new Error('The CLI stopped during model discovery.'));
       if (!settled)
         finish(
           new Error(

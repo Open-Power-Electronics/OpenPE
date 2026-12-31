@@ -3,264 +3,21 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type CSSProperties,
   type KeyboardEvent,
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { api } from '@/lib/bridge';
-import Select, { type SelectOption } from '../Select';
+import Select from '../Select';
 import { AlertCircle, ChevronDown } from 'lucide-react';
+import { guardButtonActivation } from '../button-activation';
 import { scrollMovesAnchor } from '@/lib/popup-scroll';
-import type { ReasoningEffort } from '@/lib/agent/chat-stream';
-import {
-  isProviderReasoningEffort,
-  validAgentModelId,
-  validDeepSeekReasoningEffort,
-} from '@/lib/agent/providers';
-const hiddenCodexModelIds = new Set(['gpt-reserve', 'codex-auto-review']);
+import { modelChoices, type ModelOption } from './model-catalog';
+
 const settingsLabel = 'Model and reasoning effort';
-const modelFields = new Set([
-  'id',
-  'label',
-  'description',
-  'textInput',
-  'efforts',
-  'deepseekReasoning',
-]);
-
-type DeepSeekReasoning = {
-  options: { value: string; label: string; description?: string }[];
-  currentValue: string;
-};
-
-type ModelOption = {
-  id: string;
-  label: string;
-  description?: string;
-  textInput?: false;
-  efforts?: ReasoningEffort[];
-  deepseekReasoning?: DeepSeekReasoning | null;
-};
-type ModelCatalog = {
-  models: ModelOption[];
-  defaultModel?: string | null;
-};
-type CatalogRequest = {
-  control: AbortController;
-  catalog?: ModelCatalog;
-  error?: string;
-};
-type ModelReasoningRequest = {
-  control: AbortController;
-  model?: ModelOption;
-  error?: string;
-};
-
-const catalogRequests = new Map<string, CatalogRequest>();
-const modelReasoningRequests = new Map<string, ModelReasoningRequest>();
-const catalogListeners = new Set<() => void>();
-
-function subscribeToCatalogs(listener: () => void) {
-  catalogListeners.add(listener);
-  return () => {
-    catalogListeners.delete(listener);
-  };
-}
-
-function notifyCatalogListeners() {
-  for (const listener of catalogListeners) listener();
-}
-
-function validDeepSeekReasoning(reasoning: DeepSeekReasoning | null) {
-  if (reasoning === null) return true;
-  if (
-    typeof reasoning !== 'object' ||
-    Object.keys(reasoning).length !== 2 ||
-    !validDeepSeekReasoningEffort(reasoning.currentValue) ||
-    !Array.isArray(reasoning.options) ||
-    !reasoning.options.length ||
-    reasoning.options.length > 64 ||
-    reasoning.options.some(
-      (option) =>
-        !option ||
-        !validDeepSeekReasoningEffort(option.value) ||
-        typeof option.label !== 'string' ||
-        !option.label.trim() ||
-        option.label.length > 100 ||
-        (option.description !== undefined &&
-          (typeof option.description !== 'string' || option.description.length > 300)) ||
-        Object.keys(option).some((key) => !['value', 'label', 'description'].includes(key)),
-    )
-  )
-    return false;
-  const values = new Set(reasoning.options.map((option) => option.value));
-  return values.size === reasoning.options.length && values.has(reasoning.currentValue);
-}
-
-function validModelOption(provider: string, item: ModelOption) {
-  if (!item || !validAgentModelId(provider, item.id) || typeof item.label !== 'string')
-    return false;
-  if (
-    item.textInput !== undefined &&
-    (!['codex', 'pi'].includes(provider) || item.textInput !== false)
-  )
-    return false;
-  if (
-    item.efforts !== undefined &&
-    (!Array.isArray(item.efforts) ||
-      item.efforts.some((effort) => !isProviderReasoningEffort(provider, effort)))
-  )
-    return false;
-  if (
-    item.deepseekReasoning !== undefined &&
-    (provider !== 'deepseek' || !validDeepSeekReasoning(item.deepseekReasoning))
-  )
-    return false;
-  return Object.keys(item).every((key) => modelFields.has(key));
-}
-
-export function loadAgentModelCatalog(provider: string) {
-  if (catalogRequests.has(provider)) return;
-  const control = new AbortController();
-  const request: CatalogRequest = { control };
-  catalogRequests.set(provider, request);
-  notifyCatalogListeners();
-  function settle(result: Omit<CatalogRequest, 'control'>) {
-    if (control.signal.aborted) return;
-    catalogRequests.set(provider, { control, ...result });
-    notifyCatalogListeners();
-  }
-  void api(`models?provider=${encodeURIComponent(provider)}`, {
-    signal: control.signal,
-    cache: 'no-store',
-  })
-    .then((response) => response.json())
-    .then((result) => {
-      if (
-        !Array.isArray(result.models) ||
-        result.models.some((item: ModelOption) => !validModelOption(provider, item))
-      )
-        throw new Error('The agent returned an invalid model catalog.');
-      settle({
-        catalog: {
-          models:
-            provider === 'codex'
-              ? result.models.filter((model: ModelOption) => !hiddenCodexModelIds.has(model.id))
-              : result.models,
-          defaultModel: result.defaultModel,
-        },
-      });
-    })
-    .catch((error) => settle({ error: error.message || 'Model discovery failed.' }));
-}
-
-function loadModelReasoning(provider: string, model: string) {
-  const key = provider + ':' + model;
-  if (modelReasoningRequests.has(key)) return;
-  const control = new AbortController();
-  modelReasoningRequests.set(key, { control });
-  notifyCatalogListeners();
-  const query = new URLSearchParams({ provider, model });
-  function settle(result: Omit<ModelReasoningRequest, 'control'>) {
-    if (control.signal.aborted) return;
-    modelReasoningRequests.set(key, { control, ...result });
-    notifyCatalogListeners();
-  }
-  void api(`models?${query}`, { signal: control.signal, cache: 'no-store' })
-    .then((response) => response.json())
-    .then((catalog) => {
-      const item = Array.isArray(catalog.models)
-        ? catalog.models.find((entry: ModelOption) => entry?.id === model)
-        : undefined;
-      if (
-        !validModelOption(provider, item) ||
-        (provider === 'deepseek' ? item.deepseekReasoning : item.efforts) === undefined
-      )
-        throw new Error('The Agent returned invalid reasoning options.');
-      settle({ model: item });
-    })
-    .catch((error) => settle({ error: error.message || 'Reasoning discovery failed.' }));
-}
-
-export function resetAgentModelCatalogs() {
-  for (const request of catalogRequests.values()) request.control.abort();
-  for (const request of modelReasoningRequests.values()) request.control.abort();
-  catalogRequests.clear();
-  modelReasoningRequests.clear();
-  notifyCatalogListeners();
-}
-
-export function cachedAgentModel(provider: string, value: string) {
-  const catalog = catalogRequests.get(provider)?.catalog;
-  const selected = catalog?.models.find(({ id }) => id === (value || catalog.defaultModel));
-  return selected && (modelReasoningRequests.get(provider + ':' + selected.id)?.model ?? selected);
-}
-
-export function useAgentModelCatalog({
-  provider,
-  available,
-  value,
-  observedModel = '',
-}: {
-  provider: string;
-  available: boolean;
-  value: string;
-  observedModel?: string;
-}) {
-  const current = useSyncExternalStore(
-    subscribeToCatalogs,
-    () => (available ? catalogRequests.get(provider) : undefined),
-    () => undefined,
-  );
-  useEffect(() => {
-    if (available && !current) loadAgentModelCatalog(provider);
-  }, [provider, available, current]);
-  const loading = available && !current?.catalog && !current?.error;
-  const models = current?.catalog?.models ?? [];
-  const currentModel = value || current?.catalog?.defaultModel || observedModel;
-  const selected = models.find((model) => model.id === currentModel);
-  const reasoningKey =
-    selected &&
-    ((provider === 'deepseek' && selected.deepseekReasoning === undefined) ||
-      (provider === 'antigravity' && selected.efforts === undefined))
-      ? provider + ':' + selected.id
-      : undefined;
-  const reasoningRequest = useSyncExternalStore(
-    subscribeToCatalogs,
-    () => (available && reasoningKey ? modelReasoningRequests.get(reasoningKey) : undefined),
-    () => undefined,
-  );
-  useEffect(() => {
-    if (available && reasoningKey && selected && !reasoningRequest)
-      loadModelReasoning(provider, selected.id);
-  }, [available, reasoningKey, reasoningRequest, provider, selected]);
-  return {
-    models,
-    currentModel,
-    selected: reasoningRequest?.model ?? selected,
-    reasoningLoading: Boolean(
-      available && reasoningKey && !reasoningRequest?.model && !reasoningRequest?.error,
-    ),
-    reasoningError: reasoningRequest?.error,
-    retryReasoning() {
-      if (
-        !available ||
-        !reasoningKey ||
-        !reasoningRequest?.error ||
-        modelReasoningRequests.get(reasoningKey) !== reasoningRequest
-      )
-        return;
-      modelReasoningRequests.delete(reasoningKey);
-      loadModelReasoning(provider, currentModel);
-    },
-    loading,
-    error: current?.error,
-  };
-}
 
 export default function ModelSelect({
   models,
@@ -269,6 +26,7 @@ export default function ModelSelect({
   placeholder,
   error,
   showErrorIcon,
+  retryCatalog,
   composing,
   active,
   onModelChange,
@@ -283,6 +41,7 @@ export default function ModelSelect({
   placeholder: string;
   error?: string;
   showErrorIcon: boolean;
+  retryCatalog: () => void;
   composing: RefObject<boolean>;
   active: boolean;
   onModelChange: (value: string) => void;
@@ -299,7 +58,11 @@ export default function ModelSelect({
   const slider = useRef<HTMLInputElement>(null);
   const restoreFocus = useRef(false);
   const [open, setOpen] = useState(false);
-  const selectedModel = models.find(({ id }) => id === currentModel);
+  const modelOptions = useMemo(() => modelChoices(models), [models]);
+  const selectedModel = useMemo(
+    () => modelOptions.find(({ value }) => value === currentModel),
+    [modelOptions, currentModel],
+  );
   const modelLabel = selectedModel?.label ?? placeholder;
   const effortIndex = effortOptions.findIndex(({ value }) => value === effortValue);
   const effortLabel = effortOptions[effortIndex]?.label;
@@ -313,14 +76,6 @@ export default function ModelSelect({
       : !models.length
         ? 'No models available.'
         : undefined;
-  const modelOptions: SelectOption[] = models.map((model) => ({
-    value: model.id,
-    label: model.label,
-    ...(model.textInput === false && {
-      disabled: true,
-      description: 'This model does not accept text input.',
-    }),
-  }));
   function closeAndFocus() {
     restoreFocus.current = true;
     setOpen(false);
@@ -604,9 +359,21 @@ export default function ModelSelect({
           role="status"
           aria-label="Model list unavailable"
           aria-description={error}
-          title="Models unavailable"
         >
-          <AlertCircle size={13} />
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Retry models"
+            title="Retry models"
+            disabled={!active || disabled}
+            onKeyDown={(event) => guardButtonActivation(event, composing.current)}
+            onKeyUp={(event) => guardButtonActivation(event, composing.current)}
+            onClick={() => {
+              if (!composing.current) retryCatalog();
+            }}
+          >
+            <AlertCircle size={13} />
+          </button>
         </span>
       )}
     </div>

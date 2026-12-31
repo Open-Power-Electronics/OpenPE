@@ -54,9 +54,13 @@ export function useModelPreviewBudget() {
   return useMemo(() => parseBudget(source), [source]);
 }
 
+export function readModelPreviewBudget() {
+  return parseBudget(readStorage());
+}
+
 export function setModelPreviewBudget(field: ModelPreviewBudgetField, value: number) {
   if (!isModelPreviewBudgetValue(field, value)) throw new Error('Unsupported budget value.');
-  const current = parseBudget(readStorage());
+  const current = readModelPreviewBudget();
   if (current[field] === value) return;
   window.localStorage.setItem(storageKey, JSON.stringify({ ...current, [field]: value }));
   window.dispatchEvent(new Event(changeEvent));

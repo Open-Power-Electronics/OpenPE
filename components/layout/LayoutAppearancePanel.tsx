@@ -20,7 +20,7 @@ const selectionCategories = [
   ['pad', 'Pads'],
   ['graphic', 'Graphics'],
   ['zone', 'Zones'],
-  ['ruleArea', 'Rule areas'],
+  ['ruleArea', 'Rules'],
 ] as const;
 const selectionRows = [
   ['all', 'All items'],

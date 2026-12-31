@@ -96,7 +96,7 @@ try {
       theme,
     );
     await page.locator(`[data-layout-editor][data-pcb-theme="${theme}"]`).waitFor();
-    await runCanvasAction(page, 'Fit board to canvas');
+    await runCanvasAction(page, 'Fit board');
     await page.screenshot({ path: `${uiOutput}/openpe-layout-components-${theme}.png` });
   }
   await setLayoutVisibility(page, 'Pad numbers', false);
@@ -117,7 +117,7 @@ try {
   assert.equal(await canvas.locator('[data-pad-id], [data-footprint-captions]').count(), 0);
   await setLayoutVisibility(page, 'Footprints', true);
   const beforeZoom = await canvas.locator('[data-pad-label]').allTextContents();
-  await runCanvasAction(page, 'Actual size (100%)');
+  await runCanvasAction(page, 'Actual size');
   await page.setViewportSize({ width: 1100, height: 760 });
   assert.deepEqual(await canvas.locator('[data-pad-label]').allTextContents(), beforeZoom);
   assert.equal(await page.evaluate(() => window.commits), 0);

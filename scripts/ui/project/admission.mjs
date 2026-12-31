@@ -76,8 +76,16 @@ const bundle = await build({
               );
             } else if (file.endsWith('DesktopWorkspace.tsx')) {
               replace(
-                'project = importDocumentForAdmission(local.source);',
-                'window.admissionMetrics.imports++; project = importDocumentForAdmission(local.source);',
+                'serializeProject(input);',
+                `{
+                  if (window.failNativeEncoding) throw new Error('Native encoding failed.');
+                  serializeProject(input);
+                  window.nativeEncoded = true;
+                }`,
+              );
+              replace(
+                'const checked = importDocumentForAdmission(source);',
+                'window.admissionMetrics.imports++; const checked = importDocumentForAdmission(source);',
               );
             } else {
               replace(
@@ -154,7 +162,11 @@ async function mount(recover, chrome = 'overlay') {
         projectDirectory: async () => ({ entries: [], truncated: false }),
         releaseFile: async (fileId) => { window.releasedFiles.push(fileId); },
         acceptOpen: () => new Promise((resolve) => {
-          window.finishAccept = () => resolve('accepted-after-close');
+          window.nativeEncoded = false;
+          window.finishAccept = (fileId = 'accepted-after-close') => {
+            delete window.finishAccept;
+            resolve(fileId);
+          };
         }),
         setDirty: async () => {},
         onCloseRequested: () => () => {},
@@ -167,12 +179,14 @@ async function mount(recover, chrome = 'overlay') {
               resolve(accept ? { name: 'power-stage.kicad_pro', source, openId: 7 } : null);
             };
           }),
-        openDefaultExample: async (key, onProgress) => {
+        openDefaultExample: async (key, onProgress, onSnapshot) => {
           if (key !== 'example:emc-flyback-demo') throw new Error('Unexpected example.');
           await new Promise((resolve, reject) => {
             window.reportExampleRead = onProgress;
+            window.reportExampleSnapshot = () => onSnapshot(source);
             window.finishExampleOpen = (failure) => {
               delete window.reportExampleRead;
+              delete window.reportExampleSnapshot;
               delete window.finishExampleOpen;
               if (failure) reject(new Error(failure));
               else resolve();
@@ -726,11 +740,31 @@ try {
   await page.evaluate(() => window.cancelNativeOpen(true));
   await page.waitForFunction(() => typeof window.finishAccept === 'function');
   await expectOpeningBackdrop('Opening project', projectName);
+  assert.equal(await page.evaluate(() => window.nativeEncoded), true);
+  assert.equal(await page.evaluate(() => window.admissionMetrics.stages), 0);
   await closePending.click();
   await expectCompactHome();
   await page.evaluate(() => window.finishAccept());
   await page.waitForFunction(() => window.releasedFiles.includes('accepted-after-close'));
   assert.equal(await page.evaluate(() => window.admissionMetrics.stages), 0);
+  await beginRailOpen();
+  await page.evaluate(() => {
+    window.failNativeEncoding = true;
+    window.cancelNativeOpen(true);
+  });
+  await page.waitForFunction(() => typeof window.finishAccept === 'function');
+  assert.equal(await page.evaluate(() => window.nativeEncoded), false);
+  await page.evaluate(() => {
+    window.failNativeEncoding = false;
+    window.finishAccept('accepted-after-failure');
+  });
+  await page.getByText('Native encoding failed.', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.admissionMetrics.stages), 0);
+  assert.equal(await canvas.isVisible(), false);
+  assert.deepEqual(await page.evaluate(() => window.releasedFiles), [
+    'accepted-after-close',
+    'accepted-after-failure',
+  ]);
   await beginRailOpen();
   await page.locator('.home-sidebar [aria-label="Home"]').click();
   await expectCompactHome();
@@ -754,6 +788,7 @@ try {
   await beginExampleOpen();
   await fileMenuAction(page, 'Close project');
   await expectCompactHome();
+  await page.evaluate(() => window.reportExampleSnapshot());
   await page.evaluate(() => window.finishExampleOpen());
   await page.waitForFunction(() => window.releasedFiles.includes('native-admission-emc'));
   assert.equal(await page.evaluate(() => window.admissionMetrics.imports), 0);
@@ -821,15 +856,27 @@ try {
   await expectOpeningBackdrop('Opening project', 'EMC Flyback');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await settings.waitFor();
-  await page.evaluate(() => window.finishExampleOpen());
+  await page.evaluate(() => window.reportExampleSnapshot());
   await page.getByRole('status', { name: 'Validating project', includeHidden: true }).waitFor({ state: 'attached' });
   assert.ok(await settings.isVisible());
+  assert.equal(await page.evaluate(() => window.admissionMetrics.imports), 0);
+  assert.equal(await page.evaluate(() => window.admissionMetrics.stages), 0);
+  await settings.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.waitForFunction(() => window.admissionMetrics.imports === 1);
+  await expectOpeningBackdrop('Opening project', 'EMC Flyback');
+  assert.equal(await page.evaluate(() => window.admissionMetrics.stages), 0);
+  assert.equal(await canvas.isVisible(), false, 'History must settle before publication.');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await settings.waitFor();
+  await page.evaluate(() => window.finishExampleOpen());
+  await page.waitForFunction(() => !window.finishExampleOpen);
   assert.equal(await page.evaluate(() => window.admissionMetrics.stages), 0);
   await settings.getByRole('button', { name: 'Done', exact: true }).click();
   await canvas.waitFor();
   await loading.waitFor({ state: 'hidden' });
   assert.deepEqual(await page.evaluate(() => window.releasedFiles), [
     'accepted-after-close',
+    'accepted-after-failure',
     'native-admission-emc',
   ]);
   await page.locator('.desktop-titlebar').waitFor();
@@ -845,8 +892,10 @@ try {
   assert.deepEqual(admitted, {
     imports: 1,
     stages: 1,
-    reads: 2,
-    hits: 2,
+    // The opening jobs and both Strict Mode initializers take the same
+    // validated, Source-bound object. None needs another parse.
+    reads: 3,
+    hits: 3,
     releases: 1,
     fallbacks: 0,
   });
@@ -910,12 +959,11 @@ try {
   assert.ok(await toggleChat.evaluate((el) => el === document.activeElement));
   const editorMode = (name) =>
     page.locator('.editor-mode-bar').getByRole('button', { name, exact: true });
-  await editorMode('Layout').click();
-  await page.getByTestId('layout-canvas').waitFor();
-  await editorMode('Schematic').click();
-  await canvas.waitFor();
+  await page.locator('[data-layout-drawing]').waitFor({ state: 'attached' });
+  await page.locator('.cm-editor').waitFor({ state: 'attached' });
+  await page.locator('.pcb-model-canvas').waitFor({ state: 'attached' });
   const stageSelector = '.editor-body [data-editor-mode-loading]';
-  const expectModeLoading = async (mode, view) => {
+  const switchEditor = async (mode, view, validate = false) => {
     const capture = await page.evaluateHandle((selector) => {
       const stages = [];
       const observer = new MutationObserver(() => {
@@ -942,27 +990,33 @@ try {
       await page.locator(`.editor-body[data-view="${view}"]`).waitFor();
       await page.locator(stageSelector).waitFor({ state: 'hidden' });
       const stages = await capture.evaluate(({ stages }) => stages);
+      if (!validate) {
+        assert.deepEqual(stages.filter((stage) => stage.visible), [], mode + ' reuses the prepared editor.');
+        return;
+      }
       assert.ok(
         stages.some(
           ({ status, detail, mask, visible }) =>
             visible &&
-            status === `Preparing the ${mode} editor` &&
+            status === `Validating Source edits before opening ${mode}` &&
             detail === projectName &&
             mask === homeBackdrop.mask,
         ),
-        `Switching to the ${mode} editor shows the named circuit-texture loader.`,
+        'Pending Source validation still shows the named circuit-texture loader.',
       );
     } finally {
       await capture.evaluate(({ observer }) => observer.disconnect());
       await capture.dispose();
     }
   };
-  await expectModeLoading('Layout', 'layout');
-  await expectModeLoading('Schematic', 'canvas');
-  await expectModeLoading('Assembly', '3d');
-  await expectModeLoading('Schematic', 'canvas');
+  await switchEditor('Layout', 'layout');
+  await switchEditor('Schematic', 'canvas');
+  await editorMode('Assembly').click();
+  await page.locator('.editor-body[data-view="3d"]').waitFor();
+  await page.locator(stageSelector).waitFor({ state: 'hidden' });
+  await switchEditor('Schematic', 'canvas');
   await checkImeEnter(editorMode('Layout'));
-  await page.getByRole('button', { name: 'Source', exact: true }).click();
+  await switchEditor('Source', 'source');
   const opened = await readNativeFiles(page);
   assert.deepEqual(byName(opened), byName(native));
   await page.getByRole('button', { name: 'Schematic', exact: true }).click();
@@ -980,6 +1034,8 @@ try {
   const pendingSource = '{unfinished project settings';
   await fillSource(page, pendingSource);
   await page.locator('.project-navigation .dirty-dot').first().waitFor();
+  await switchEditor('Assembly', 'source', true);
+  assert.equal(await readSource(page), pendingSource, 'An already prepared Assembly cannot bypass Source.');
   await nativeSource.evaluate((element) => {
     window.sourceBeforeOpen = element;
   });

@@ -156,6 +156,33 @@ export function createModelPipelines(device: GPUDevice, format: GPUTextureFormat
     records,
     maps,
     shadows,
+    // PCB faces, package bodies, mask, print and line work use these edit
+    // states. Link them while the worker computes the actual board. The
+    // ordinary scene traversal still checks every material before drawing.
+    async prepareEditor() {
+      const state = new THREE.MeshBasicMaterial();
+      const triangles = () => select('edit', 'triangles', state, false, true);
+      try {
+        const jobs = [triangles()];
+        state.transparent = true;
+        jobs.push(triangles());
+        state.side = THREE.DoubleSide;
+        state.transparent = false;
+        jobs.push(triangles());
+        state.transparent = true;
+        state.depthWrite = false;
+        jobs.push(triangles(), select('edit', 'lines', state, false, true));
+        state.blending = THREE.MultiplyBlending;
+        jobs.push(triangles());
+        state.blending = THREE.NormalBlending;
+        state.polygonOffset = true;
+        state.polygonOffsetFactor = state.polygonOffsetUnits = -1;
+        jobs.push(triangles());
+        await Promise.all(jobs);
+      } finally {
+        state.dispose();
+      }
+    },
     // Link the common studio states without retaining meshes, compiling a
     // tracer or allocating shadow maps. Unusual sides, winding and offsets
     // still go through the actual physical scene's prepare() call.

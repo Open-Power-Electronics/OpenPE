@@ -1,7 +1,7 @@
 'use client';
 import { useLayoutEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { X } from 'lucide-react';
+import { Maximize2, Minimize2, X } from 'lucide-react';
 import type { InspectorSize } from './InspectorResize';
 import DialogResize, { type DialogWindowFrame } from './DialogResize';
 
@@ -11,6 +11,16 @@ export type DialogSizeProps = {
 };
 
 export { hasOpenOverlay } from './open-overlay';
+
+const fullscreenStyle = {
+  inset: 'var(--desktop-titlebar-height, 0px) 0 0',
+  margin: 0,
+  width: '100vw',
+  height: 'calc(100dvh - var(--desktop-titlebar-height, 0px))',
+  maxWidth: 'none',
+  maxHeight: 'none',
+  borderRadius: 0,
+};
 
 export function DialogSummary({ children, details }: { children: string; details?: string }) {
   return details ? (
@@ -36,6 +46,7 @@ export default function Dialog({
   footer,
   onClose,
   busy = false,
+  allowFullscreen = false,
   compact = false,
   wide = false,
   className = '',
@@ -56,6 +67,7 @@ export default function Dialog({
   footer?: ReactNode;
   onClose: () => void;
   busy?: boolean;
+  allowFullscreen?: boolean;
   compact?: boolean;
   wide?: boolean;
   className?: string;
@@ -78,6 +90,9 @@ export default function Dialog({
       : 'var(--dialog-compact-width)'
     : 'var(--dialog-width)';
   const hasContent = children !== undefined;
+  const [fullscreen, setFullscreen] = useState(false);
+  const fullscreenLabel = fullscreen ? 'Exit full screen' : 'Full screen';
+  const FullscreenIcon = fullscreen ? Minimize2 : Maximize2;
   const [placementRevision, setPlacementRevision] = useState(0);
   const [localSize, setLocalSize] = useState<InspectorSize>({});
   const windowOrigin = useRef<{ left: number; top: number } | null>(null);
@@ -186,12 +201,14 @@ export default function Dialog({
       current.header.releasePointerCapture(current.id);
   }
   useLayoutEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setFullscreen(false);
+      return;
+    }
     const dialog = ref.current!;
     const previous = document.activeElement as HTMLElement | null;
     if (modal) dialog.showModal();
     else dialog.show();
-    placeWindowOrigin(true);
     (
       dialog.querySelector<HTMLElement>('[data-autofocus]') ??
       dialog.querySelector<HTMLElement>('input') ??
@@ -205,10 +222,12 @@ export default function Dialog({
     };
   }, [modal, open]);
   useLayoutEffect(() => {
+    if (!open || fullscreen) return;
     const place = () => placeWindowOrigin(true);
+    place();
     window.addEventListener('resize', place);
     return () => window.removeEventListener('resize', place);
-  }, [margin]);
+  }, [margin, modal, open, fullscreen]);
   useLayoutEffect(() => {
     if (!open) return;
     const escape = (event: KeyboardEvent) => {
@@ -302,14 +321,16 @@ export default function Dialog({
       ref={ref}
       className={`surface-dialog surface-dialog-resizable ${compact ? 'surface-dialog-compact' : ''} ${wide ? 'surface-dialog-wide' : ''} ${anchorRef ? 'surface-dialog-anchored' : ''} ${!modal ? 'surface-dialog-nonmodal' : ''} ${className}`}
       style={
-        centered
-          ? {
-              width: size.width ?? defaultWidth,
-              height: size.height ?? (settingsWindow ? 'var(--dialog-height)' : undefined),
-              maxWidth: 'calc(100vw - 48px)',
-              maxHeight: 'calc(100dvh - var(--desktop-titlebar-height, 0px) - 48px)',
-            }
-          : { width: size.width, height: size.height }
+        fullscreen
+          ? fullscreenStyle
+          : centered
+            ? {
+                width: size.width ?? defaultWidth,
+                height: size.height ?? (settingsWindow ? 'var(--dialog-height)' : undefined),
+                maxWidth: 'calc(100vw - 48px)',
+                maxHeight: 'calc(100dvh - var(--desktop-titlebar-height, 0px) - 48px)',
+              }
+            : { width: size.width, height: size.height }
       }
       data-resized-height={settingsWindow || size.height !== undefined ? true : undefined}
       aria-label={label}
@@ -324,7 +345,9 @@ export default function Dialog({
       onCancel={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        if (!busy && !composing.current) onClose();
+        if (composing.current) return;
+        if (fullscreen) setFullscreen(false);
+        else if (!busy) onClose();
       }}
       onKeyDown={(e) => {
         e.stopPropagation();
@@ -360,8 +383,10 @@ export default function Dialog({
     >
       <header
         className="dialog-header"
+        style={fullscreen ? { cursor: 'default' } : undefined}
         onPointerDown={(event) => {
           if (
+            fullscreen ||
             event.button !== 0 ||
             move.current ||
             resizeSession.current ||
@@ -434,6 +459,20 @@ export default function Dialog({
           {eyebrow && <p className="dialog-eyebrow">{eyebrow}</p>}
           <h2>{title}</h2>
         </div>
+        {allowFullscreen && (
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={fullscreenLabel}
+            title={fullscreenLabel}
+            onClick={() => {
+              if (!composing.current && !move.current && !resizeSession.current)
+                setFullscreen(!fullscreen);
+            }}
+          >
+            <FullscreenIcon size={16} aria-hidden="true" />
+          </button>
+        )}
         <button
           type="button"
           className="icon-button"
@@ -455,7 +494,7 @@ export default function Dialog({
           <div className="dialog-footer-actions">{footer}</div>
         </footer>
       )}
-      {open && (
+      {open && !fullscreen && (
         <DialogResize
           target={ref}
           label={title.toLowerCase()}

@@ -1,36 +1,44 @@
-/** Give the first pending paint an opportunity to render, then keep making
- * progress in small tasks. No background timer or full idle period per step. */
+/** Edits continue in short tasks once the first pending paint can run.
+ * Optional preparation yields to input and rendering between idle slices. */
 export function scheduleProjectSteps(
   advance: () => boolean,
   settled: (error?: Error) => void,
-  startInNextTask = false,
+  scheduling: 'after-paint' | 'next-task' | 'background' = 'after-paint',
 ) {
-  const { port1, port2 } = new MessageChannel();
+  const channel = scheduling === 'background' ? null : new MessageChannel();
   let idle: number | undefined;
   let closed = false;
   function close(error?: Error) {
     if (closed) return;
     closed = true;
     if (idle !== undefined) window.cancelIdleCallback(idle);
-    port1.close();
-    port2.close();
+    channel?.port1.close();
+    channel?.port2.close();
     settled(error);
   }
-  function run(immediate = false) {
+  function schedule() {
+    if (channel) channel.port2.postMessage(null);
+    else idle = window.requestIdleCallback((deadline) => run(false, deadline), { timeout: 500 });
+  }
+  function run(immediate = false, deadline?: IdleDeadline) {
     if (closed) return;
     const start = performance.now();
     try {
       do {
         if (advance()) return close();
-      } while (!closed && (immediate || performance.now() - start < 6));
-      if (!closed) port2.postMessage(null);
+      } while (
+        !closed &&
+        (immediate ||
+          (performance.now() - start < 6 && (!deadline || deadline.timeRemaining() > 1)))
+      );
+      if (!closed) schedule();
     } catch (error) {
       close(error instanceof Error ? error : new Error(String(error)));
     }
   }
-  port1.onmessage = () => run();
-  if (startInNextTask) port2.postMessage(null);
-  else idle = window.requestIdleCallback(() => run(), { timeout: 16 });
+  if (channel) channel.port1.onmessage = () => run();
+  if (scheduling === 'after-paint') idle = window.requestIdleCallback(() => run(), { timeout: 16 });
+  else schedule();
   return { finish: () => run(true), cancel: () => close() };
 }
 
@@ -96,7 +104,7 @@ export function prepareBoardSource(
         else resolve();
       },
       // A position is already drawn. Don't wait for an idle frame on click.
-      !!afterValidation,
+      afterValidation ? 'next-task' : 'after-paint',
     );
     signal.addEventListener('abort', job.cancel, { once: true });
   });

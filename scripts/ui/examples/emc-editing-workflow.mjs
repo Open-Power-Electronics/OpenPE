@@ -393,17 +393,17 @@ try {
   assert.ok(Math.abs((await partsList.boundingBox()).width - 340) < 1);
   const partsHeader = partsList.locator('.parts-panel-navigation');
   const headerBeforeScroll = await partsHeader.boundingBox();
-  await partsList.locator('.dialog-content').evaluate((node) => {
+  await partsList.locator('.parts-panel-list').evaluate((node) => {
     node.scrollTop = node.scrollHeight;
   });
   const compactList = await partsList.evaluate((dialog) => {
     const content = dialog.querySelector('.dialog-content');
     const search = dialog.querySelector('input');
     const heading = dialog.querySelector('.parts-panel-navigation');
-    const lastLocate = [...dialog.querySelectorAll('.parts-panel-locate')].at(-1);
+    const lastLocate = dialog.querySelector('.parts-panel-row:last-child .parts-panel-ref');
     const bounds = dialog.getBoundingClientRect();
     return {
-      scrolled: content.scrollTop > 0,
+      scrolled: dialog.querySelector('.parts-panel-list').scrollTop > 0,
       horizontalOverflow: content.scrollWidth - content.clientWidth,
       searchRight: search.getBoundingClientRect().right,
       locateRight: lastLocate.getBoundingClientRect().right,
@@ -425,7 +425,7 @@ try {
   );
   await page.screenshot({ path: path.join(output, 'parts-search-compact.png') });
   await partsWidth.press('Home');
-  await partsList.locator('.dialog-content').evaluate((node) => {
+  await partsList.locator('.parts-panel-list').evaluate((node) => {
     node.scrollTop = 0;
   });
   await partsSearch.fill('no such EMC component');
@@ -436,13 +436,14 @@ try {
   assert.equal(await partsSearch.evaluate((node) => document.activeElement === node), true);
   assert.equal(await partsList.locator('.parts-panel-row').count(), listedParts.length);
   await partsSearch.fill('r1');
-  const matchingParts = await partsList.locator('.parts-panel-edit strong').allTextContents();
+  const matchingParts = await partsList.locator('.parts-panel-ref strong').allTextContents();
   assert.ok(matchingParts.length > 1 && matchingParts.length < listedParts.length);
   assert.ok(matchingParts.includes('R1'));
   await partsSearch.press('Enter');
   assert.equal(await partsList.isVisible(), true, 'Ambiguous searches never locate the first row.');
   await page.screenshot({ path: path.join(output, 'parts-search.png') });
   await partsList.getByRole('button', { name: 'Locate R1', exact: true }).click();
+  await partsList.getByRole('button', { name: 'Locate R1 in Schematic', exact: true }).click();
   await page.waitForFunction(() => {
     const drawing = document.querySelector('[data-testid="schematic-canvas"]');
     const node = drawing?.querySelector('[data-testid="part-R1"]');
@@ -501,6 +502,7 @@ try {
     await button('List').click();
     await partsSearch.fill('R1');
     await partsList.getByRole('button', { name: 'Locate R1', exact: true }).click();
+    await partsList.getByRole('button', { name: 'Locate R1 in Schematic', exact: true }).click();
     await page.waitForFunction(
       () => document.activeElement === document.querySelector('[data-testid="schematic-canvas"]'),
     );

@@ -12,14 +12,103 @@ const roaming = home + '\\AppData\\Roaming';
 const env = { LOCALAPPDATA: local, APPDATA: roaming, USERPROFILE: home };
 const win = (files: string[], matches: string[] = []) => ({
   platform: 'win32',
-  env,
+  env: { ...env, Path: matches.map((file) => path.win32.dirname(file)).join(';') },
   exists: (file: string) => files.includes(file),
-  exec: async (file: string) => {
-    assert.equal(file, 'where.exe');
-    return { stdout: matches.join('\r\n') };
-  },
+  exec: async () => assert.fail('PATH lookup must not launch utilities.'),
   versionFolders: async (root: string) =>
     root.startsWith(roaming) ? ['2.1.332'] : ['5449c1f0f26f1f98'],
+});
+
+test('PATH discovery preserves Unicode, skips relative and remote Windows entries and checks in order', async () => {
+  const first = 'C:\\开发 工具\\claude.exe';
+  const second = 'D:\\Application\\claude.exe';
+  const checked: string[] = [];
+  const launch = await resolveAgent('claude', {
+    ...win([]),
+    env: {
+      Path: 'relative;;\\\\share\\cli;C:tools;\\rooted;"C:\\开发 工具";c:\\开发 工具;D:\\Application',
+    },
+    exists: async (file: string) => {
+      checked.push(file);
+      if (file === first) await Promise.resolve();
+      return [first, second].includes(file);
+    },
+  });
+  assert.equal(launch.file, first);
+  assert.deepEqual(checked, [
+    first,
+    first.replace('.exe', '.cmd'),
+    second,
+    second.replace('.exe', '.cmd'),
+  ]);
+  const control = new AbortController();
+  await assert.rejects(
+    resolveAgent('claude', {
+      ...win([first], [first]),
+      signal: control.signal,
+      exists: () => {
+        control.abort();
+        return true;
+      },
+    }),
+    { name: 'AbortError' },
+  );
+});
+
+test('PATH lookup returns the first match before stalled later checks, and can itself time out or abort', async () => {
+  const first = 'C:\\Tools\\claude.exe';
+  const later = Promise.withResolvers<boolean>();
+  const options = {
+    ...win([], [first, 'D:\\Slow\\claude.exe']),
+    lookupTimeoutMs: 2000,
+    exists: (file: string) => file === first || later.promise,
+  };
+  try {
+    assert.equal((await resolveAgent('claude', options)).file, first);
+    const stuck = { ...options, exists: () => later.promise };
+    const control = new AbortController();
+    const read = resolveAgent('claude', { ...stuck, signal: control.signal });
+    control.abort();
+    await assert.rejects(read, { name: 'AbortError' });
+    await assert.rejects(
+      resolveAgent('claude', { ...stuck, lookupTimeoutMs: 5 }),
+      /lookup timed out/,
+    );
+  } finally {
+    later.resolve(false);
+  }
+});
+
+test('a broken npm dsh does not mask an automatic native installation or override a pinned path', async () => {
+  const shim = 'C:\\Tools\\dsh.cmd';
+  const entry = 'C:\\Tools\\node_modules\\@deepseek-ai\\dsh\\lib\\bin.js';
+  const native = 'D:\\Tools\\dsh.exe';
+  const options = win([shim, entry, native], [shim, native]);
+  assert.equal((await resolveAgent('deepseek', options)).file, native);
+  await assert.rejects(
+    resolveAgent('deepseek', { ...options, selectedPath: shim }),
+    /external Node/,
+  );
+});
+
+test('GUI sessions discover explicit absolute package bins and the selected nvm Node directory', async () => {
+  for (const [platform, env, file] of [
+    ['linux', { PNPM_HOME: '/user/pnpm' }, '/user/pnpm/pi'],
+    ['darwin', { VOLTA_HOME: '/user/tools' }, '/user/tools/bin/pi'],
+    ['linux', { NPM_CONFIG_PREFIX: '/custom/prefix' }, '/custom/prefix/bin/pi'],
+    ['win32', { NPM_CONFIG_PREFIX: 'C:\\npm prefix' }, 'C:\\npm prefix\\pi.exe'],
+    ['linux', { NVM_DIR: '/opt/nvm' }, '/opt/nvm/versions/node/v24.12.0/bin/pi'],
+  ] as const) {
+    const launch = await resolveAgent('pi', {
+      platform,
+      env,
+      home: platform === 'win32' ? home : '/user',
+      exists: (name: string) => name === file,
+      versionFolders: async () => ['v24.12.0'],
+    });
+    assert.equal(launch.file, file);
+    if ('NVM_DIR' in env) assert.ok(launch.env.PATH?.includes(path.posix.dirname(file)));
+  }
 });
 
 test('Windows finds user and bundled Agent installations without PATH, preserving existing precedence', async () => {
@@ -169,7 +258,7 @@ test('macOS and Linux look up each provider outside a minimal GUI PATH and prese
       env: { PATH: '/usr/bin' },
       versionFolders: async (_root: string, kind: string) =>
         kind === 'node' ? ['v24.10.0'] : ['2.1.332'],
-      exec: async () => ({ stdout: 'relative/bin/cli\n/bin/sh\n' }),
+      exec: async () => assert.fail('PATH discovery needs no subprocess.'),
       exists: (name: string) => [file, custom, '/bin/sh'].includes(name),
     };
     const resolved = await resolveAgent(id, options);

@@ -11,6 +11,7 @@ import {
   serializeProject,
 } from '../../lib/project/model';
 import { exampleProject } from '../../lib/project/example';
+import { formatProjectJson } from '../../lib/project/json';
 import { child, children, parseSExpr, val } from '../../lib/kicad/sexpr';
 import { symbolAnnotation } from '../../lib/library/catalog';
 import { schematicTexts } from '../../lib/schematic/text';
@@ -159,6 +160,18 @@ test('optional fields reject invalid explicit values and missing required design
     mutate(document);
     assert.throws(() => parseProject(JSON.stringify(document)), /Invalid OpenPE project/);
   }
+});
+
+test('snapshot formatting preserves escaped field names and native coordinate key order', () => {
+  const key = 'a "quoted" field\nΩ';
+  const label = JSON.stringify(key);
+  const value = { [key]: { y: -2, x: -0 }, nested: { [key]: { x: 1.25, y: 3 } } };
+  assert.equal(
+    formatProjectJson(value),
+    `{\n  ${label}: { "y": -2, "x": 0 },\n  "nested": {\n    ${label}: { "x": 1.25, "y": 3 }\n  }\n}\n`,
+  );
+  const many = Object.fromEntries(Array.from({ length: 300 }, (_, i) => [key + i, i]));
+  assert.equal(formatProjectJson(many), JSON.stringify(many, null, 2) + '\n');
 });
 
 test('compact JSON keeps Unicode, escaped strings, arrays and coordinates lossless', () => {

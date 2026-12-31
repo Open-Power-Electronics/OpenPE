@@ -22,6 +22,7 @@ import { SheetIcon } from '../EditorIcons';
 import { PropertyTab, PropertyTabs } from '../PropertyTabs';
 import PropertyDeleteButton from '../PropertyDeleteButton';
 import Select from '../Select';
+import { schematicPagePath } from './sheet-path';
 
 export type SheetDetails = Pick<SchematicSheetUpdate, 'name' | 'pins'>;
 export type SheetPropertiesDraft = { basis: string; name: string; shape?: SheetPinShape };
@@ -318,17 +319,6 @@ type SheetNavigationProps = {
 };
 
 const sheetName = (sheet: SheetPage) => (sheet.parentId ? sheet.name : 'Home');
-
-export function schematicPagePath(pages: readonly SheetPage[], id: string) {
-  const path: SheetPage[] = [];
-  let page = pages.find(({ circuit }) => circuit.id === id);
-  while (page) {
-    path.unshift(page);
-    const parentId: string | undefined = page.parentId;
-    page = pages.find(({ circuit }) => circuit.id === parentId);
-  }
-  return path;
-}
 
 /** Use the same owning sheet in the picker and sent links. A sheet's own
  * label needs a description only when it would be ambiguous. */

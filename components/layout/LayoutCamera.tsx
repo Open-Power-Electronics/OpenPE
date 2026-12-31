@@ -656,7 +656,10 @@ export function createLayoutCameraApplicator(
     flush,
     dispose() {
       if (disposed) return;
-      flush();
+      // Retirement already restores exact native bounds. Revalidating the
+      // unused frame reserve on a settled board forces layout of the editor
+      // being revealed. Unfinished navigation and hit tests still flush.
+      if (pending || panLease || trackCheck || deferredHits || presentation?.isTransient()) flush();
       retire();
       unregister();
     },

@@ -7,6 +7,7 @@ export const caseFinish = {
   trim: '#555555',
   silver: '#C2C2C2',
   coverOpacity: 0.28,
+  window: '#E9E9E9',
   rubber: '#1C1C1C',
 };
 
@@ -40,6 +41,23 @@ export function edgeBay(left: number, rear: number, right: number, front: number
 
 export function bevelStock(x: number, y: number, z: number, chamfer: number): MachiningShape {
   return cornerStock(x, y, z, 'chamfer', chamfer);
+}
+
+// A flush 2 mm insert in a 3 mm lid. The through opening leaves a 2 mm
+// bearing surface under the insert. The pocket clears each side by 0.2 mm.
+export function insetWindow(
+  lid: MachiningCut[],
+  x: number,
+  y: number,
+  z: number,
+  width: number,
+  depth: number,
+) {
+  lid.push(
+    place(bevelStock(width - 4, depth - 4, 6, 2), x, y, z),
+    place(bevelStock(width + 0.4, depth + 0.4, 3, 3), x, y, z + 1),
+  );
+  return place(bevelStock(width, depth, 2, 3), x, y, z + 0.5);
 }
 
 function cornerStock(

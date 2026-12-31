@@ -8,16 +8,7 @@ import {
   useState,
   type RefObject,
 } from 'react';
-import {
-  Eye,
-  EyeOff,
-  Hourglass,
-  MousePointer2,
-  Pencil,
-  Scan,
-  Trash2,
-  X,
-} from 'lucide-react';
+import { Eye, EyeOff, Hourglass, MousePointer2, Pencil, Trash2, X } from 'lucide-react';
 import { flushSync } from 'react-dom';
 import { circuitFingerprint, type Circuit } from '@/lib/circuit';
 import {
@@ -31,6 +22,8 @@ import { capturePCBAnnotationSelection, pcbAnnotationFingerprint } from '@/lib/p
 import type { PCB } from '@/lib/pcb/board';
 import type { ModelCAD } from '@/lib/assembly/cad/geometry';
 import { useAnnotationSelectionOutline } from './useAnnotationSelectionOutline';
+import { AnnotationAreaIcon } from './EditorIcons';
+import ToolbarGrip from './ToolbarGrip';
 import {
   annotationSelectionBounds,
   captureAnnotationImage,
@@ -102,6 +95,7 @@ const CanvasAnnotations = forwardRef<CanvasAnnotationsHandle, Props>(
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const input = useRef<HTMLTextAreaElement>(null);
+    const toolbar = useRef<HTMLDivElement>(null);
     const latest = useRef(props);
     latest.current = props;
     const capture = useRef(0);
@@ -436,11 +430,18 @@ const CanvasAnnotations = forwardRef<CanvasAnnotationsHandle, Props>(
           </div>
         )}
         <div
+          ref={toolbar}
           className="annotation-toolbar"
           role="toolbar"
           aria-label="Annotation tools"
           aria-busy={busy}
         >
+          <ToolbarGrip
+            bar={toolbar}
+            active={active}
+            label="Move annotation toolbar"
+            composing={composing}
+          />
           {busy && <Hourglass size={16} role="status" aria-label="Capturing annotation" />}
           {iconButton(
             'Select elements',
@@ -450,7 +451,7 @@ const CanvasAnnotations = forwardRef<CanvasAnnotationsHandle, Props>(
           )}
           {iconButton(
             'Draw rectangle',
-            <Scan size={17} />,
+            <AnnotationAreaIcon size={17} />,
             () => onMode('rectangle'),
             mode === 'rectangle',
           )}
@@ -460,7 +461,6 @@ const CanvasAnnotations = forwardRef<CanvasAnnotationsHandle, Props>(
             () => onMode('freehand'),
             mode === 'freehand',
           )}
-          <i aria-hidden />
           {iconButton(
             hidden ? 'Show annotations' : 'Hide annotations',
             hidden ? <EyeOff size={17} /> : <Eye size={17} />,

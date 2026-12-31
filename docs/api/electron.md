@@ -14,7 +14,7 @@ For grant lifetimes and complete project operations, see [desktop project access
 
 ### Connection and Agent
 
-For isolated chat, [`setRawKiCadMode` and `chooseRawKiCadFiles`](../projects/desktop.md#raw-kicad-selection) use a separate selection.
+For isolated chat, [`setRawKiCadMode` and `chooseRawKiCadFiles`](../projects/desktop.md#direct-mode-selection) use a separate selection.
 
 | Method | Input | Result and behaviour |
 | --- | --- | --- |
@@ -37,7 +37,7 @@ The [Recent and example contracts](../projects/desktop.md#project-opening-and-re
 | `acceptOpen(openId)` | The numeric request ID returned by `open()` or `openRecent()` | Creates an opaque grant only for the matching verified pending open; stale or missing request IDs fail; returns `fileId:string`. |
 | `newFile()` | None | `fileId:string` for a new project without a native destination. |
 | `recoverFile(projectKey, digest, unsaved)` | Project identity and `savedDigest` from recovery, and whether it has unsaved edits | `{fileId,warning?}` for the recovered project, or `{fileId,source,filename,projectKey,savedDigest}` when changed files on disk replace one without unsaved edits. |
-| `openDefaultExample(key, onProgress?)` | Bundled or discovered opaque example key and optional read callback | `{id,source,fileId,filename,projectKey,warning?}` from the original native example directory, retaining actual filenames. |
+| `openDefaultExample(key, onProgress?, onSnapshot?)` | Bundled or discovered opaque example key, optional byte progress and an optional [early snapshot callback](../projects/desktop.md#opening-examples) | `{id,source,fileId,filename,projectKey,warning?}` from the original native example directory, retaining actual filenames. Only this result can admit a project. |
 | `releaseFile(fileId)` | Opaque grant ID | Returns `void` and releases only that grant. If OpenPE cannot remove its own [KiCad lock marker](../projects/save.md#editing-in-one-application-at-a-time), it revokes the grant and rejects the call. |
 
 The [opening progress contract](../projects/desktop.md#recent-projects-and-progress)
@@ -100,7 +100,7 @@ Use [`chooseComponentModel`](../assembly/API.md#component-step-models) for STEP 
 | `save(options)` | `{fileId,source,name,saveAs?:boolean,renameFiles?:boolean}` | `{name,path,projectKey,savedDigest,localExample?}` or cancellation `null`. |
 | `historyList(options)` | `{fileId,offset?:number}` | `HistoryPage`. |
 | `historyRead(options)` | `{fileId,id}` | Validated complete private snapshot string. |
-| `historyCreate(options)` | `{fileId,source,message}` | `{id:string}`. |
+| `historyCreate(options)` | `{fileId,source,message}` | `{id:string}` for one [validated local Git snapshot](../projects/version-history.md#git-execution-boundary). Extra fields are rejected. |
 
 ### Export
 
@@ -132,7 +132,7 @@ showing an alert.
 Questions and live reviews refer to the running turn. A `completed-review`
 uses the same approval message as `review` but belongs to the most recently
 finished turn, even if a queued follow-up has started.
-Only the latest notification per conversation remains live. Raw KiCad mode,
+Only the latest notification per conversation remains live. Direct Mode,
 renderer replacement or loss, workspace clearing and window close revoke
 targets.
 
@@ -142,7 +142,7 @@ is open. It retains only the latest valid project and conversation IDs in
 memory until the last modal closes. Select once only if notifications are
 still enabled, Workbench is active, no close or quit is in progress and the
 original project still contains the unarchived conversation. Disabling
-notifications, entering Raw KiCad, quitting or losing the target clears the
+notifications, entering Direct Mode, quitting or losing the target clears the
 pending click.
 
 A reported native failure suspends further attempts until restart. Some

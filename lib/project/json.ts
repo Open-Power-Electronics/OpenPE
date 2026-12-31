@@ -68,17 +68,17 @@ export class ProjectJson {
 }
 
 function formatBody(document: unknown): string {
+  // The same short field names occur on thousands of PCB records. Keep
+  // their exact JSON spelling only while formatting this one document.
+  const labels = new Map<string, string>();
   const format = (value: unknown, depth: number): string => {
-    const object = value && typeof value === 'object' && !Array.isArray(value) ? value : undefined;
+    if (value === null || typeof value !== 'object') return JSON.stringify(value);
     const reusable =
-      !!value &&
-      typeof value === 'object' &&
       isOwnedProjectNode(value) &&
       (Array.isArray(value)
         ? value.length >= 8
         : Object.keys(value).length > 2 ||
-          (object &&
-            Object.values(object).some((item) => typeof item === 'string' && item.length >= 1024)));
+          Object.values(value).some((item) => typeof item === 'string' && item.length >= 1024));
     const cached = reusable ? ownedNodeJson.get(value)?.get(depth) : undefined;
     if (cached !== undefined) {
       ownedNativeSourceJson.delete(value as KiCadProjectFile);
@@ -93,8 +93,7 @@ function formatBody(document: unknown): string {
     }
     return text;
   };
-  const formatValue = (value: unknown, depth: number): string => {
-    if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  const formatValue = (value: object, depth: number): string => {
     const indent = '  '.repeat(depth);
     const next = indent + '  ';
     if (Array.isArray(value)) {
@@ -143,25 +142,26 @@ function formatBody(document: unknown): string {
       return text + '\n' + indent + ']';
     }
     const entries = Object.entries(value).filter(([, item]) => item !== undefined);
-    const sourceJson = entries.some(([key]) => key === 'source')
-      ? takeNativeSourceJson(value)
-      : undefined;
     if (!entries.length) return '{}';
     if (
       entries.length === 2 &&
-      entries.every(([key, item]) => ['x', 'y'].includes(key) && typeof item === 'number')
-    )
-      return (
-        '{ ' +
-        entries.map(([key, item]) => `${JSON.stringify(key)}: ${JSON.stringify(item)}`).join(', ') +
-        ' }'
-      );
+      entries.every(([key, item]) => (key === 'x' || key === 'y') && typeof item === 'number')
+    ) {
+      const [[a, first], [b, second]] = entries;
+      return `{ "${a}": ${JSON.stringify(first)}, "${b}": ${JSON.stringify(second)} }`;
+    }
     let text = '{\n';
     for (let i = 0; i < entries.length; i++) {
       const [key, item] = entries[i];
       if (i) text += ',\n';
-      text += next + JSON.stringify(key) + ': ';
-      text += key === 'source' && sourceJson !== undefined ? sourceJson : format(item, depth + 1);
+      let label = labels.get(key);
+      if (!label) {
+        label = JSON.stringify(key) + ': ';
+        if (labels.size < 256 && key.length < 64) labels.set(key, label);
+      }
+      text += next + label;
+      const sourceJson = key === 'source' ? takeNativeSourceJson(value) : undefined;
+      text += sourceJson ?? format(item, depth + 1);
     }
     return text + '\n' + indent + '}';
   };

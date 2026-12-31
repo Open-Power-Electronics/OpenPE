@@ -16,8 +16,12 @@ export async function createModelRaster(
   device: GPUDevice,
   format: GPUTextureFormat,
   canvas: HTMLCanvasElement,
+  opening = false,
 ) {
   const pipelines = createModelPipelines(device, format);
+  // A speculative failure is evicted and retried by the real scene under
+  // its normal timeout. Do not delay the viewport for unused variants.
+  if (opening) void pipelines.prepareEditor().catch(() => undefined);
   const [mip, srgbMip, outline, resolve] = await Promise.all([
     modelMipPipeline(device, 'rgba8unorm'),
     modelMipPipeline(device, 'rgba8unorm-srgb'),
@@ -268,6 +272,19 @@ export async function createModelRaster(
     draw,
     releaseLight,
     prepare: pipelines.prepare,
+    // Fit, frustum tests and the first draw all need these same immutable
+    // buffers. Upload without a swap-chain texture or a hidden render pass.
+    prepareGeometry(root: THREE.Object3D) {
+      root.traverseVisible((object) => {
+        if (!(object instanceof THREE.Mesh || object instanceof THREE.Line || object instanceof THREE.Points))
+          return;
+        const geometry = object.geometry;
+        if (!geometry.attributes.position?.count) return;
+        if (!geometry.boundingBox) geometry.computeBoundingBox();
+        if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+        resources.mesh(geometry);
+      });
+    },
     prepareStudio: pipelines.prepareStudio,
     resolve(target: GPUTextureView, buffer: GPUBuffer, w: number, h: number) {
       const encoder = device.createCommandEncoder({ label: 'Assembly presentation' });

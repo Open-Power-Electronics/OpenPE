@@ -22,17 +22,15 @@ const { createEmptyPCB } = await tsImport('../../../lib/pcb/layout.ts', import.m
 // An isolated renderer with coordinate-based pointer input and no desktop or native access.
 const mountRenderer = await buildRendererFixture({
   layoutEditor: `import React,{useRef,useState} from 'react';import {createRoot} from 'react-dom/client';
-      import {Grid3X3} from 'lucide-react';
       import LayoutEditor from './components/layout/LayoutEditor';
-      import Select from './components/Select';
+      import GridDensityControl from './components/GridDensityControl';
       function Test(){const [board,setBoard]=useState(window.fixture.board);const context=useRef(null);
         window.layoutSelection=()=>context.current?.selection??[];
         window.layoutContext=()=>context.current;
         window.replaceBoard=next=>{window.lastBoard=next;setBoard(next)};
         return <LayoutEditor board={board} schematic={window.fixture.schematic} active grid={false}
-          gridControl={<span className="grid-density"><Select label="Grid density"
-            icon={<Grid3X3 size={14}/>} showChevron={false} value="0.5"
-            options={[{value:'0.5',label:'0.5 mm'}]} onChange={()=>{}}/></span>}
+          gridControl={<GridDensityControl visible={false} spacing={0.5}
+            options={[0.5]} onChange={()=>{}}/>}
           agentContextRef={context}
           onCommit={next=>{window.lastBoard=next;window.commits++;setBoard(next);return true}}
           annotations={[]} annotationSessionId="priority" onAnnotationsChange={()=>{}}/>}
@@ -208,14 +206,14 @@ try {
     'Pads',
     'Graphics',
     'Zones',
-    'Rule areas',
+    'Rules',
   ]) {
     const filter = filters.getByRole('checkbox', { name, exact: true });
     assert.equal(await filter.isVisible(), true);
     assert.equal(await filter.isEnabled(), true);
   }
   await closeDisplayDrawer(page, 'Selection');
-  await runCanvasAction(page, 'Fit board to canvas');
+  await runCanvasAction(page, 'Fit board');
   const { screen: screenPoint } = layoutCanvas(page, canvas);
   const selection = () =>
     page.evaluate(() =>
@@ -489,7 +487,8 @@ try {
     const group = canvas.locator(`[data-copper-layer="${layer}"]`);
     assert.equal(await group.locator(`[data-copper-zone="zone-${layer}"]`).count(), 1);
     assert.equal(await group.locator(`[data-selection-id="zone-${layer}"]`).count(), 2);
-    assert.equal(await group.locator('[data-net-id]').count(), 2);
+    assert.equal(await group.locator('[data-copper-fill][data-net-id="pour"]').count(), 1);
+    assert.equal(await group.locator('[data-net-id]:not([data-copper-fill])').count(), 2);
   }
   await expectTop({ x: 12, y: 9 }, 'back-last');
   await expectTop({ x: 34, y: 9 }, 'back-first');
@@ -524,9 +523,8 @@ try {
   await setLayoutVisibility(page, 'B.Cu', true);
   await choosePriority('F.Cu');
   const footer = page.locator('.layout-status');
-  const gridDensity = footer.getByRole('combobox', { name: 'Grid density', exact: true });
-  await gridDensity.waitFor();
-  assert.equal(await footer.getByRole('combobox').count(), 1);
+  await footer.getByRole('combobox', { name: 'Grid density', exact: true }).waitFor();
+  assert.equal(await page.locator('.layout-toolbar .grid-density').count(), 0);
   await clearSelection();
   await choosePriority('B.Cu');
   const frontOnly = await screenPoint({ x: 7, y: 9 });
@@ -572,7 +570,7 @@ try {
 
   const lm = readExampleProject('reference-lm2596-to220-5-buck').pcb;
   await page.evaluate((board) => window.replaceBoard(board), lm);
-  await runCanvasAction(page, 'Fit board to canvas');
+  await runCanvasAction(page, 'Fit board');
   await setLayoutVisibility(page, 'B.Cu', true);
   await toggleLayoutVisualization(page, 'Visible layers');
   await panel.getByRole('button', { name: 'F.Cu', exact: true }).click();

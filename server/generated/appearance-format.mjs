@@ -128,7 +128,16 @@ tep",approvedHosts:["raw.githubusercontent.com"],license:"WURTH-KICAD-LICENSE.tx
 ly; original shape, topology and colours retained. See scripts/prepare-emc-cmb-model.mjs.",supplemental:!0}};var records=[...Object.entries(models),...Object.entries(models2)],basenames=new Map;for(let[relative,entry]of records){let name=relative.split("/").at(-1),hashes=basenames.
 get(name)??new Set;hashes.add(entry.sha256),basenames.set(name,hashes)}var files=new Map,portablePaths=new Map,keys=new Map;for(let[relative,entry]of records){let name=relative.
 split("/").at(-1),file=basenames.get(name).size>1?name.replace(/\.step$/i,"-"+entry.sha256.slice(0,8)+".step"):name,portable="models/"+file;files.set(relative,portable),
-portablePaths.set(relative,portable),portablePaths.set(file,portable),keys.set(relative,entry.sha256),keys.set(file,entry.sha256)}var symbolRoleColors={light:{"--symbol-physical":"#202020","--symbol-virtual":"#b45309"},dark:{"--symbol-physical":"#f0f0f0","--symbol-virtual":"#fbbf77"}};var openpeGreen={base:"#77ce51",outline:"#47933c",deep:"#2e742a"};var leftButtonDragOptions=[{value:"drag-any",label:"Drag any object"},{value:"drag-selected",label:"Drag selected objects"},{value:"select",label:"Draw selectio\
+portablePaths.set(relative,portable),portablePaths.set(file,portable),keys.set(relative,entry.sha256),keys.set(file,entry.sha256)}var symbolRoleColors={light:{"--symbol-physical":"#202020","--symbol-virtual":"#b45309"},dark:{"--symbol-physical":"#f0f0f0","--symbol-virtual":"#fbbf77"}};var partsColumns=[{id:"ref",label:"Ref.",width:108},{id:"sheet",label:"Sheet",width:148},{id:"value",label:"Value",width:140},{id:"footprint",label:"Footprint",
+width:220},{id:"model",label:"Model",width:208},{id:"price",label:"Price",width:118},{id:"source",label:"Source",width:148},{id:"manufacturer",label:"Manufactur\
+er",width:162},{id:"mpn",label:"MPN",width:170},{id:"library",label:"Library",width:150},{id:"side",label:"Side",width:100},{id:"datasheet",label:"Datasheet",width:210}],
+partsColumnChoices=partsColumns.filter(({id})=>id!=="ref"&&id!=="sheet"),defaultPartsList={order:partsColumns.map(({id})=>id),columns:["value","footprint","mode\
+l"],widths:{}},minPartsWidth=72,maxPartsWidth=4096,maxProjects=64,projectKeyPattern=/^(?:recent:[0-9a-f]{64}|drawing:[A-Za-z0-9._:-]{1,128})$/;function record(value){
+return!!value&&typeof value=="object"&&!Array.isArray(value)}function validColumns(value,choices){return Array.isArray(value)&&value.length<=choices.length&&new Set(
+value).size===value.length&&value.every(key=>choices.some(({id})=>id===key))}function isPartsLists(value){return!record(value)||Object.keys(value).length>maxProjects?
+!1:Object.entries(value).every(([key,item])=>{if(!projectKeyPattern.test(key)||!record(item)||Object.keys(item).length!==3)return!1;let{order,columns,widths}=item;
+return Array.isArray(order)&&order.length===partsColumns.length&&validColumns(order,partsColumns)&&validColumns(columns,partsColumnChoices)&&record(widths)&&Object.
+entries(widths).every(([name,width])=>partsColumns.some(({id})=>id===name)&&typeof width=="number"&&Number.isInteger(width)&&width>=minPartsWidth&&width<=maxPartsWidth)})}var openpeGreen={base:"#77ce51",outline:"#47933c",deep:"#2e742a"};var leftButtonDragOptions=[{value:"drag-any",label:"Drag any object"},{value:"drag-selected",label:"Drag selected objects"},{value:"select",label:"Draw selectio\
 n rectangle"}],defaultLeftButtonDrag="drag-selected";var layoutGridSpacingOptions=[.1,.2,.25,.5,1],defaultLayoutGridSpacing=.5;var gridSpacingOptions=[.5,1,2,5,10],schematicLayerOptions=[{id:"symbols",label:"Symbols",color:"--symbol"},{id:"references",label:"References",color:"--schemat\
 ic-reference"},{id:"values",label:"Values",color:"--schematic-value"},{id:"fields",label:"Other fields",color:"--schematic-field"},{id:"pinNames",label:"Pin nam\
 es",color:"--schematic-pin-name"},{id:"pinNumbers",label:"Pin numbers",color:"--schematic-pin-number"},{id:"wires",label:"Wires and junctions",color:"--wire"},{
@@ -153,47 +162,47 @@ modelGridSpacing:defaultLayoutGridSpacing,theme:"light",textSize:"standard",moti
 separateModes:!1,profiles:{shared:{...defaultProfile},light:{...defaultProfile},dark:{...defaultProfile}},translucentSidebar:!1,sidebarOpacity:85,contrast:60,smartPunctuation:!1,
 fullWidth:!1};function parseAppearance(raw){return raw===null?structuredClone(defaultAppearance):validateAppearance(JSON.parse(raw))}function validateAppearance(value){
 if(!value||typeof value!="object"||Array.isArray(value))throw new Error("Invalid appearance settings");let settings=value;if(Object.keys(defaultAppearance).some(
-key=>!Object.hasOwn(settings,key))||Object.keys(settings).some(key=>!["homeColumns","showSubsheetPreviews","showLayoutScaleBar"].includes(key)&&!Object.hasOwn(defaultAppearance,
-key))||Object.hasOwn(settings,"homeColumns")&&!homeColumnOptions.some(columns=>columns===settings.homeColumns)||Object.hasOwn(settings,"leftButtonDrag")&&!leftButtonDragOptions.
-some(option=>option.value===settings.leftButtonDrag)||Object.hasOwn(settings,"gridSpacing")&&!gridSpacingOptions.some(spacing=>spacing===settings.gridSpacing)||
-Object.hasOwn(settings,"layoutGridSpacing")&&!layoutGridSpacingOptions.some(spacing=>spacing===settings.layoutGridSpacing)||Object.hasOwn(settings,"modelGridSpa\
-cing")&&!gridSpacingOptions.some(spacing=>spacing===settings.modelGridSpacing)||Object.hasOwn(settings,"sourceWhitespace")&&!sourceWhitespaceOptions.some(option=>option.
-value===settings.sourceWhitespace)||typeof settings.theme!="string"||!["light","dark","system"].includes(settings.theme)||typeof settings.textSize!="string"||!Object.
-hasOwn(textSizePresets,settings.textSize)||typeof settings.motion!="string"||!["system","reduced","full"].includes(settings.motion))throw new Error("Invalid app\
-earance settings");for(let key of["uiSize","contentSize","codeSize"]){let size=settings[key];if(Object.hasOwn(settings,key)&&size!==null&&(typeof size!="number"||
-!Number.isInteger(size)||size<12||size>(key==="uiSize"?20:28)))throw new Error("Font size is outside the supported range")}for(let key of["separateModes","trans\
-lucentSidebar","smartPunctuation","fullWidth","showSubsheetPreviews","showLayoutScaleBar"])if(Object.hasOwn(settings,key)&&typeof settings[key]!="boolean")throw new Error(
-"Invalid appearance toggle");for(let key of["sidebarOpacity","contrast"])if(Object.hasOwn(settings,key)&&(typeof settings[key]!="number"||!Number.isInteger(settings[key])||
-settings[key]<(key==="sidebarOpacity"?40:0)||settings[key]>100))throw new Error("Invalid appearance range");let profiles=settings.profiles;if(!profiles||typeof profiles!=
-"object"||Array.isArray(profiles)||Object.keys(profiles).length!==3||!["shared","light","dark"].every(key=>Object.hasOwn(profiles,key)))throw new Error("Invalid\
- appearance profiles");let profileMap=profiles;return{...settings,schematicLayers:validateSchematicLayers(settings.schematicLayers),theme:settings.theme,textSize:settings.
-textSize,motion:settings.motion,sourceWhitespace:settings.sourceWhitespace,profiles:{shared:validateProfile(profileMap.shared),light:validateProfile(profileMap.
-light),dark:validateProfile(profileMap.dark)}}}function validateProfile(value){if(!value||typeof value!="object"||Array.isArray(value))throw new Error("Invalid \
-theme profile");let p=value;if(Object.keys(p).length!==Object.keys(defaultProfile).length||Object.keys(p).some(key=>!Object.hasOwn(defaultProfile,key)))throw new Error(
-"Invalid theme fields");for(let key of["accent","background","foreground"])if(p[key]!==null&&(typeof p[key]!="string"||!/^#[\da-f]{6}$/i.test(p[key])))throw new Error(
-"Colors must be six-digit hex values");let oneOf=(key,values)=>{if(typeof p[key]!="string"||!values.includes(p[key]))throw new Error("Invalid theme choice")};oneOf(
-"preset",presetOptions.map(o=>o.value)),oneOf("uiFont",fontOptions.map(o=>o.value)),oneOf("contentFont",["inherit",...fontOptions.map(o=>o.value)]),oneOf("codeF\
-ont",codeFontOptions.map(o=>o.value));for(let key of["uiStyle","contentStyle","codeStyle"])oneOf(key,fontStyleOptions.map(o=>o.value));return{...p}}function activeProfile(settings,mode){
-return settings.profiles[settings.separateModes?mode:"shared"]}function appearanceSizes(settings){let base=textSizePresets[settings.textSize];return{ui:settings.
-uiSize??base,content:settings.contentSize??base,code:settings.codeSize??base-1}}function profileColors(profile,mode){let dark=mode==="dark",palettes={openpe:dark?
-["#202020","#f0f0f0",openpeGreen.outline]:["#ffffff","#202020",openpeGreen.outline],graphite:dark?["#191c21","#e4e8ef","#8aadeb"]:["#f4f6fa","#273244","#3865a0"],
-paper:dark?["#2d261e","#eee2ca","#b1c58a"]:["#f7f1e3","#3d3328","#526a3b"]},[background,foreground,accent]=palettes[profile.preset];return{background:profile.background??
-background,foreground:profile.foreground??foreground,accent:profile.accent??accent}}function mix(a,b,amount){return"#"+[1,3,5].map(i=>Math.round(parseInt(a.slice(
-i,i+2),16)*(1-amount)+parseInt(b.slice(i,i+2),16)*amount).toString(16).padStart(2,"0")).join("")}var fontFamilies={system:"'Segoe UI', 'Helvetica Neue', Arial, \
-'Microsoft YaHei', sans-serif",technical:"Bahnschrift, 'DIN Alternate', 'Arial Narrow', 'Microsoft YaHei', sans-serif",sans:"Arial, 'Microsoft YaHei', sans-seri\
-f",serif:"Georgia, 'Times New Roman', 'SimSun', serif"},codeFamilies={system:"'Cascadia Code', Consolas, monospace",consolas:"Consolas, monospace",courier:"'Cou\
-rier New', monospace"};function appearanceVariables(settings,mode){let profile=activeProfile(settings,mode),size=appearanceSizes(settings),{background:bg,foreground:fg,
-accent}=profileColors(profile,mode),lightSurface=[1,3,5].reduce((sum,offset,index)=>sum+parseInt(bg.slice(offset,offset+2),16)/255*[.2126,.7152,.0722][index],0)>=
-.5,vars={...schematicTextColors[lightSurface?"light":"dark"],...symbolRoleColors[lightSurface?"light":"dark"],"--profile-accent":accent,"--agent-logo-filter":lightSurface?
-"none":"invert(1)","--font-step":`${size.ui-15}px`,"--content-size":`${size.content}px`,"--code-size":`${size.code}px`,"--ui-font":fontFamilies[profile.uiFont],
-"--content-font":fontFamilies[profile.contentFont==="inherit"?profile.uiFont:profile.contentFont],"--code-font":codeFamilies[profile.codeFont],"--sidebar-opacit\
-y":`${settings.sidebarOpacity}%`};for(let[target,style]of[["ui",profile.uiStyle],["content",profile.contentStyle],["code",profile.codeStyle]])vars[`--${target}-\
-weight`]=style==="bold"?"700":style==="medium"?"500":"400",vars[`--${target}-style`]=style==="italic"?"italic":"normal";if(profile.preset!=="openpe"||profile.background||
-profile.foreground||settings.contrast!==60){let c=settings.contrast/100;Object.assign(vars,{"--surface":bg,"--canvas":bg,"--shell":mix(bg,fg,.035),"--panel":mix(
-bg,fg,.025),"--text-strong":fg,"--text":mix(bg,fg,.72+c*.28),"--muted":mix(bg,fg,.48+c*.32),"--soft":mix(bg,fg,.38+c*.32),"--faint":mix(bg,fg,.22+c*.25),"--line":mix(
-bg,fg,.08+c*.2),"--line-soft":mix(bg,fg,.04+c*.12),"--border-strong":mix(bg,fg,.18+c*.24),"--tint":mix(bg,fg,.08),"--accent":mix(bg,fg,.85),"--accent-strong":fg,
-"--on-accent":bg})}return vars}function smartPunctuationEdit(value,caret){let before=value.slice(0,caret);if((before.match(/```/g)?.length??0)%2||(before.split(
-`
+key=>!Object.hasOwn(settings,key))||Object.keys(settings).some(key=>!["homeColumns","partsLists","showSubsheetPreviews","showLayoutScaleBar"].includes(key)&&!Object.
+hasOwn(defaultAppearance,key))||Object.hasOwn(settings,"partsLists")&&!isPartsLists(settings.partsLists)||Object.hasOwn(settings,"homeColumns")&&!homeColumnOptions.
+some(columns=>columns===settings.homeColumns)||Object.hasOwn(settings,"leftButtonDrag")&&!leftButtonDragOptions.some(option=>option.value===settings.leftButtonDrag)||
+Object.hasOwn(settings,"gridSpacing")&&!gridSpacingOptions.some(spacing=>spacing===settings.gridSpacing)||Object.hasOwn(settings,"layoutGridSpacing")&&!layoutGridSpacingOptions.
+some(spacing=>spacing===settings.layoutGridSpacing)||Object.hasOwn(settings,"modelGridSpacing")&&!gridSpacingOptions.some(spacing=>spacing===settings.modelGridSpacing)||
+Object.hasOwn(settings,"sourceWhitespace")&&!sourceWhitespaceOptions.some(option=>option.value===settings.sourceWhitespace)||typeof settings.theme!="string"||![
+"light","dark","system"].includes(settings.theme)||typeof settings.textSize!="string"||!Object.hasOwn(textSizePresets,settings.textSize)||typeof settings.motion!=
+"string"||!["system","reduced","full"].includes(settings.motion))throw new Error("Invalid appearance settings");for(let key of["uiSize","contentSize","codeSize"]){
+let size=settings[key];if(Object.hasOwn(settings,key)&&size!==null&&(typeof size!="number"||!Number.isInteger(size)||size<12||size>(key==="uiSize"?20:28)))throw new Error(
+"Font size is outside the supported range")}for(let key of["separateModes","translucentSidebar","smartPunctuation","fullWidth","showSubsheetPreviews","showLayou\
+tScaleBar"])if(Object.hasOwn(settings,key)&&typeof settings[key]!="boolean")throw new Error("Invalid appearance toggle");for(let key of["sidebarOpacity","contra\
+st"])if(Object.hasOwn(settings,key)&&(typeof settings[key]!="number"||!Number.isInteger(settings[key])||settings[key]<(key==="sidebarOpacity"?40:0)||settings[key]>
+100))throw new Error("Invalid appearance range");let profiles=settings.profiles;if(!profiles||typeof profiles!="object"||Array.isArray(profiles)||Object.keys(profiles).
+length!==3||!["shared","light","dark"].every(key=>Object.hasOwn(profiles,key)))throw new Error("Invalid appearance profiles");let profileMap=profiles;return{...settings,
+schematicLayers:validateSchematicLayers(settings.schematicLayers),theme:settings.theme,textSize:settings.textSize,motion:settings.motion,sourceWhitespace:settings.
+sourceWhitespace,profiles:{shared:validateProfile(profileMap.shared),light:validateProfile(profileMap.light),dark:validateProfile(profileMap.dark)}}}function validateProfile(value){
+if(!value||typeof value!="object"||Array.isArray(value))throw new Error("Invalid theme profile");let p=value;if(Object.keys(p).length!==Object.keys(defaultProfile).
+length||Object.keys(p).some(key=>!Object.hasOwn(defaultProfile,key)))throw new Error("Invalid theme fields");for(let key of["accent","background","foreground"])
+if(p[key]!==null&&(typeof p[key]!="string"||!/^#[\da-f]{6}$/i.test(p[key])))throw new Error("Colors must be six-digit hex values");let oneOf=(key,values)=>{if(typeof p[key]!=
+"string"||!values.includes(p[key]))throw new Error("Invalid theme choice")};oneOf("preset",presetOptions.map(o=>o.value)),oneOf("uiFont",fontOptions.map(o=>o.value)),
+oneOf("contentFont",["inherit",...fontOptions.map(o=>o.value)]),oneOf("codeFont",codeFontOptions.map(o=>o.value));for(let key of["uiStyle","contentStyle","codeS\
+tyle"])oneOf(key,fontStyleOptions.map(o=>o.value));return{...p}}function activeProfile(settings,mode){return settings.profiles[settings.separateModes?mode:"shar\
+ed"]}function appearanceSizes(settings){let base=textSizePresets[settings.textSize];return{ui:settings.uiSize??base,content:settings.contentSize??base,code:settings.
+codeSize??base-1}}function profileColors(profile,mode){let dark=mode==="dark",palettes={openpe:dark?["#202020","#f0f0f0",openpeGreen.outline]:["#ffffff","#20202\
+0",openpeGreen.outline],graphite:dark?["#191c21","#e4e8ef","#8aadeb"]:["#f4f6fa","#273244","#3865a0"],paper:dark?["#2d261e","#eee2ca","#b1c58a"]:["#f7f1e3","#3d\
+3328","#526a3b"]},[background,foreground,accent]=palettes[profile.preset];return{background:profile.background??background,foreground:profile.foreground??foreground,
+accent:profile.accent??accent}}function mix(a,b,amount){return"#"+[1,3,5].map(i=>Math.round(parseInt(a.slice(i,i+2),16)*(1-amount)+parseInt(b.slice(i,i+2),16)*amount).
+toString(16).padStart(2,"0")).join("")}var fontFamilies={system:"'Segoe UI', 'Helvetica Neue', Arial, 'Microsoft YaHei', sans-serif",technical:"Bahnschrift, 'DI\
+N Alternate', 'Arial Narrow', 'Microsoft YaHei', sans-serif",sans:"Arial, 'Microsoft YaHei', sans-serif",serif:"Georgia, 'Times New Roman', 'SimSun', serif"},codeFamilies={
+system:"'Cascadia Code', Consolas, monospace",consolas:"Consolas, monospace",courier:"'Courier New', monospace"};function appearanceVariables(settings,mode){let profile=activeProfile(
+settings,mode),size=appearanceSizes(settings),{background:bg,foreground:fg,accent}=profileColors(profile,mode),lightSurface=[1,3,5].reduce((sum,offset,index)=>sum+
+parseInt(bg.slice(offset,offset+2),16)/255*[.2126,.7152,.0722][index],0)>=.5,vars={...schematicTextColors[lightSurface?"light":"dark"],...symbolRoleColors[lightSurface?
+"light":"dark"],"--profile-accent":accent,"--agent-logo-filter":lightSurface?"none":"invert(1)","--font-step":`${size.ui-15}px`,"--content-size":`${size.content}\
+px`,"--code-size":`${size.code}px`,"--ui-font":fontFamilies[profile.uiFont],"--content-font":fontFamilies[profile.contentFont==="inherit"?profile.uiFont:profile.
+contentFont],"--code-font":codeFamilies[profile.codeFont],"--sidebar-opacity":`${settings.sidebarOpacity}%`};for(let[target,style]of[["ui",profile.uiStyle],["co\
+ntent",profile.contentStyle],["code",profile.codeStyle]])vars[`--${target}-weight`]=style==="bold"?"700":style==="medium"?"500":"400",vars[`--${target}-style`]=
+style==="italic"?"italic":"normal";if(profile.preset!=="openpe"||profile.background||profile.foreground||settings.contrast!==60){let c=settings.contrast/100;Object.
+assign(vars,{"--surface":bg,"--canvas":bg,"--shell":mix(bg,fg,.035),"--panel":mix(bg,fg,.025),"--text-strong":fg,"--text":mix(bg,fg,.72+c*.28),"--muted":mix(bg,
+fg,.48+c*.32),"--soft":mix(bg,fg,.38+c*.32),"--faint":mix(bg,fg,.22+c*.25),"--line":mix(bg,fg,.08+c*.2),"--line-soft":mix(bg,fg,.04+c*.12),"--border-strong":mix(
+bg,fg,.18+c*.24),"--tint":mix(bg,fg,.08),"--accent":mix(bg,fg,.85),"--accent-strong":fg,"--on-accent":bg})}return vars}function smartPunctuationEdit(value,caret){
+let before=value.slice(0,caret);if((before.match(/```/g)?.length??0)%2||(before.split(`
 `).at(-1)?.match(/`/g)?.length??0)%2)return{value,caret};let replacement=before;if(before.endsWith("..."))replacement=before.slice(0,-3)+"\u2026";else if(before.
 endsWith("--"))replacement=before.slice(0,-2)+"\u2014";else if(before.endsWith("->"))replacement=before.slice(0,-2)+"\u2192";else if(before.endsWith("<-"))replacement=
 before.slice(0,-2)+"\u2190";else if(/["']$/.test(before)&&!/\d["']$/.test(before)){let opening=before.length===1||/[\s([{]["']$/.test(before),quote2=before.endsWith(

@@ -67,7 +67,7 @@ export function createRawKiCadSession() {
       selection = undefined;
     },
     async select(paths) {
-      if (!active) throw new Error('Enable Raw KiCad mode before choosing files.');
+      if (!active) throw new Error('Enable Direct Mode before choosing files.');
       if (!Array.isArray(paths) || paths.length < 1 || paths.length > 8)
         throw new Error('Choose 1 to 8 KiCad files.');
       const revision = epoch;
@@ -88,7 +88,7 @@ export function createRawKiCadSession() {
         remaining -= captured.bytes;
         files.push(captured);
       }
-      if (epoch !== revision) throw new Error('Raw KiCad mode changed while reading the files.');
+      if (epoch !== revision) throw new Error('Direct Mode changed while reading the files.');
       const id = randomUUID();
       selection = { id, files };
       return { id, names: files.map(({ name }) => name) };
@@ -107,11 +107,11 @@ export function createRawKiCadSession() {
             typeof entry.text !== 'string',
         )
       )
-        throw new Error('Invalid Raw KiCad conversation history.');
+        throw new Error('Invalid Direct Mode conversation history.');
       const encodedHistory = JSON.stringify(history);
       if (Buffer.byteLength(encodedHistory) > historyBudget)
         throw new Error(
-          'Raw KiCad conversation history exceeds 128 KiB. Choose KiCad files to start a new conversation.',
+          'Direct Mode conversation history exceeds 128 KiB. Choose files to start a new conversation.',
         );
       return [
         text,

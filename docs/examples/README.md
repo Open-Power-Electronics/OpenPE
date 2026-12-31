@@ -6,7 +6,7 @@ Choose a project from **Home → Examples**. Each guide below links to the origi
 
 **On desktop, Save writes to the original example.** Use **Save as** before experimenting to keep a separate copy. With Git installed, opening prepares [local history](../projects/version-history.md#per-project-opening-and-concurrency) for that project. Browser development opens an editable [copy of the selected project](MAINTENANCE.md#thumbnail-and-project-data).
 
-[Catalog](#catalog) · [Open and save](#open-and-save-project-files) · [Testbench sheets](#sheets-and-testbenches) · [SPICE profiles and checks](TESTBENCHES.md) · [Enclosures](#enclosures) · [Parts](#catalog-parts-and-project-guides) · [Verification limits](#verification-limits) · [Maintenance](MAINTENANCE.md)
+[Catalog](#catalog) · [Open and save](#open-and-save-project-files) · [Testbench sheets](#sheets-and-testbenches) · [SPICE profiles and checks](TESTBENCHES.md) · [Enclosures](#enclosures) · [PCB artwork](#pcb-artwork) · [Parts](#catalog-parts-and-project-guides) · [Verification limits](#verification-limits) · [Maintenance](MAINTENANCE.md)
 
 ## Catalog
 
@@ -89,19 +89,30 @@ Each featured project pairs a case finish with a [solder mask preview](../assemb
 | Project | Enclosure and accents | PCB tint |
 | --- | --- | --- |
 | EMC Flyback | Graphite U-channel, silver hardware and staggered cover vents | Pine gray |
-| Boost PFC | Black radial grille, silver controller hatch and three open wiring bays | Blue graphite |
-| USB-C Buck-Boost | White chamfered shell, twin vent banks, black dial and open USB edge | Dark teal |
+| Boost PFC | Black radial grille, clear controller hatch and three open wiring bays | Blue graphite |
+| USB-C Buck-Boost | White chamfered shell, clear vented window, black dial and open USB edge | Dark teal |
 | BLDC Inverter | Graphite guard with silver fin rails stepped down at the plugs | Smoked burgundy |
 | Battery Balancer | Charcoal strap plate, light gray bridges and a honeycomb cover cut back on three sides | Spruce gray |
 | LLC Converter | Dark transformer tower, light gray pan and exposed output deck | Violet gray |
 | Synchronous Buck | Charcoal fins, smoked lid and divided front terminal opening | Steel blue |
 | Active-Clamp Forward | Black mounting flanges and stepped white cover with opposite header cutouts | Carbon |
-| Synchronous SEPIC | Gray tray and raised adjustment bezel on a graphite cover | Olive gray |
+| Synchronous SEPIC | Gray tray, graphite frame, wide vented window and raised adjustment bezel | Olive gray |
 
-Select a solid in **Assembly** to inspect its dimensions. EMC Flyback, Battery Balancer, LLC Converter and Synchronous Buck use clear or smoked PMMA covers. BLDC Inverter uses aluminium. The other four use opaque plastic. All main covers use 3 mm stock without printed markings. In **Top view**, choose the cover and use **Sketch** to edit the [cut profiles](../assembly/cad.md).
+Boost PFC, USB-C Buck-Boost and Synchronous SEPIC each have a separate 2 mm PMMA panel in an opaque plastic cover. Select the hatch or window in **Assembly** to edit it independently. EMC Flyback, Battery Balancer, LLC Converter and Synchronous Buck use clear or smoked PMMA for the main cover. All these PMMA parts use 28% opacity.
+
+BLDC Inverter retains its aluminium cover and Active-Clamp Forward has an opaque plastic lid. All main covers use 3 mm stock without printed markings. In **Top view**, choose the cover and use **Sketch** to edit the [cut profiles](../assembly/cad.md).
 
 The project guides describe enclosure geometry and mounting details. These are editable fit studies. Check cable clearance, fastener tolerances,
 insulation, thermal performance and protection against contact separately.
+
+## PCB artwork
+
+Two featured boards carry graphic logos. In **Layout**, inspect the indicated layers to see the artwork independently of the enclosure and components.
+
+| Board | Front | Back |
+| --- | --- | --- |
+| [LLC Converter](llc-converter.md#board-and-mounting) | `F.SilkS` has the GitHub QR code (LOGO1), high-voltage symbols (LOGO2 and LOGO5), designer credit (LOGO3), DC/DC revision mark (LOGO4) and Open Source Hardware logo (LOGO6). | `B.SilkS` repeats the high-voltage symbol (LOGO7). |
+| [Synchronous SEPIC](synchronous-sepic.md#assembly-and-source) | `F.SilkS` has a smiling character (LOGO1) near the left edge. | The KiCad mark (LOGO2) uses `B.Cu` with matching openings in `B.Mask`. |
 
 ## Catalog parts and project guides
 

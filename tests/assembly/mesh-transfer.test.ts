@@ -8,9 +8,12 @@ import {
 } from '../../components/assembly/model-mesh';
 import { decodeModelBuffers, type MeshReply } from '../../components/assembly/model-mesh-transfer';
 import {
+  prepareOpeningPackages,
+  previewModel,
   readPreviewMeshes,
   sceneStepTemplates,
 } from '../../components/assembly/model-preview-cache';
+import type { Footprint } from '../../lib/pcb/board';
 
 const geometry: MeshData = {
   color: [0.18, 0.22, 0.3],
@@ -146,6 +149,85 @@ test('Cancelling a component decode terminates exactly once and cannot publish a
     readPreviewMeshes(response(), control.signal, () => assert.fail('stale worker')),
     /cancelled/,
   );
+});
+
+test('opening uses the local model queue only until scene handoff or the coordinate limit', async () => {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const original = globalThis.fetch;
+  const details: string[] = [];
+  const models: [string, string | null][] = [];
+  const control = new AbortController();
+  const packageFor = (id: string): Footprint => ({
+    id,
+    libraryId: id,
+    symbolId: null,
+    x: 0,
+    y: 0,
+    side: 'front',
+    rotation: 0,
+    pads: [],
+    graphics: [],
+    models: [
+      {
+        path: 'Case.step',
+        offset: { x: 0, y: 0, z: 0 },
+        rotation: { x: 0, y: 0, z: 0 },
+        scale: { x: 1, y: 1, z: 1 },
+      },
+    ],
+  });
+  let claimed = false;
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { openpe: { connection: async () => ({ base: 'http://local.test', token: 'test' }) } },
+  });
+  globalThis.fetch = async (input) => {
+    const url = new URL(String(input));
+    const id = url.searchParams.get('id')!;
+    if (url.pathname === '/api/libraries/footprints') {
+      details.push(id);
+      if (id === 'Test:ClaimDetail') claimed = true;
+      return Response.json({ footprint: ['footprint', 'case'], models: [{ path: 'Case.step' }] });
+    }
+    models.push([id, url.searchParams.get('local')]);
+    if (id === 'Test:Missing') return new Response(null, { status: 204 });
+    if (id === 'Test:Claim') claimed = true;
+    return Response.json({ meshes: [geometry] });
+  };
+  try {
+    const warm = (ids: string[], limit = 100) =>
+      prepareOpeningPackages(
+        ids.map(packageFor),
+        new Set(['Test:Solid']),
+        limit,
+        control.signal,
+        () => claimed,
+      );
+    await warm(
+      ['JLCPCB:C9', 'NextPCB:2_3', 'Test:Solid', 'Test:Missing', 'Test:A', 'Test:A', 'Test:B'],
+      9,
+    );
+    assert.deepEqual(details, ['Test:Missing', 'Test:A']);
+    await previewModel('Test:A', 0, control.signal);
+    await warm(['Test:A', 'Test:A', 'Test:Claim', 'Test:C']);
+    assert.deepEqual(details, ['Test:Missing', 'Test:A', 'Test:Claim']);
+    claimed = false;
+    await warm(['Test:ClaimDetail', 'Test:D']);
+    assert.deepEqual(details, ['Test:Missing', 'Test:A', 'Test:Claim', 'Test:ClaimDetail']);
+    assert.deepEqual(models, [
+      ['Test:Missing', '1'],
+      ['Test:A', '1'],
+      ['Test:Claim', '1'],
+    ]);
+    claimed = false;
+    control.abort();
+    await warm(['Test:Cancelled']);
+    assert.equal(details.length, 4);
+  } finally {
+    globalThis.fetch = original;
+    if (saved) Object.defineProperty(globalThis, 'window', saved);
+    else Reflect.deleteProperty(globalThis, 'window');
+  }
 });
 
 test('completed hash-addressed STEP templates stay local to one live scene', async () => {

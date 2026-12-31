@@ -8,7 +8,11 @@ import {
   type BoardGeometryRequest,
 } from '../../components/assembly/model-board-geometry';
 import { restoreBoardMesh } from '../../components/assembly/model-board-tessellation';
-import { prepareBoardSurfaces } from '../../components/assembly/model-board-preparation';
+import {
+  prepareBoardSurfaces,
+  startOpeningBoard,
+} from '../../components/assembly/model-board-preparation';
+import { emptyCircuit } from '../../lib/circuit';
 import { createEmptyPCB } from '../../lib/pcb/layout';
 import { fillCopperZones } from '../../lib/pcb/fill/solve';
 
@@ -157,6 +161,53 @@ function workerFixture() {
     worker.onmessage!.call(worker, new MessageEvent('message', { data }));
   return { worker, sent, emit, stops: () => stops };
 }
+
+test('Opening starts one board worker and the exact scene adopts its result', async () => {
+  const { board, surfaceVertices } = sample();
+  const schematic = emptyCircuit();
+  const opening = new AbortController();
+  const scene = new AbortController();
+  const { worker, sent, emit, stops } = workerFixture();
+  const take = startOpeningBoard(board, schematic, surfaceVertices, opening.signal, () => worker)!;
+  assert.equal(sent.length, 1);
+  assert.ok('opening' in sent[0]! && sent[0]!.opening);
+  const task = take(board, schematic, surfaceVertices, scene.signal);
+  const result = await buildModelBoard(sent[0]!, active);
+  emit({ type: 'complete', result });
+  assert.equal(await task, result);
+  opening.abort();
+  scene.abort();
+  assert.equal(stops(), 1);
+});
+
+test('Changed scene inputs, superseded opens and scene disposal cancel pending board work', async () => {
+  const { board, surfaceVertices } = sample();
+  const schematic = emptyCircuit();
+  for (const change of ['board', 'captions', 'budget', 'open', 'scene']) {
+    const opening = new AbortController();
+    const scene = new AbortController();
+    const { worker, emit, stops } = workerFixture();
+    const take = startOpeningBoard(
+      board,
+      schematic,
+      surfaceVertices,
+      opening.signal,
+      () => worker,
+    )!;
+    const result = take(
+      change === 'board' ? { ...board } : board,
+      change === 'captions' ? { ...schematic } : schematic,
+      change === 'budget' ? surfaceVertices - 1 : surfaceVertices,
+      scene.signal,
+    );
+    if (change === 'open') opening.abort();
+    if (change === 'scene') scene.abort();
+    assert.equal(stops(), 1, change);
+    emit({ type: 'error', error: 'late result' });
+    if (change === 'scene') await assert.rejects(result, { name: 'AbortError' });
+    else assert.equal(await result, undefined);
+  }
+});
 
 test('Surface checkpoints follow the active project and omit unrelated native records and STEP references', async () => {
   const request = sample();

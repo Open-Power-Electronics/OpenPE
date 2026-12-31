@@ -15,8 +15,73 @@
   min-width: 0;
   min-height: 0;
 }
+.pane {
+  display: contents;
+}
+.panel[data-drawing-split] {
+  display: grid;
+  grid-template-columns: minmax(0, var(--left-editor-width, 1fr)) 1px minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
+  overflow: clip;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+}
+.panel[data-drawing-split] > :global(.editor-divider) {
+  grid-row: 2 / -1;
+}
+.sharedActions:global(.editor-mode-actions) {
+  grid-area: 1 / 1 / 2 / -1;
+  justify-content: flex-end;
+  min-height: var(--workspace-header-height);
+  margin: 0;
+  padding-inline: var(--space-2);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.sharedActions .drawingName {
+  max-width: 220px;
+}
+.panel[data-drawing-split] .header {
+  grid-row: 2;
+  container-type: inline-size;
+  align-content: flex-start;
+  font-size: var(--font-control);
+  min-width: 0;
+  padding-right: 6px;
+  border-width: 0 0 1px;
+  border-radius: 0;
+}
+.panel[data-drawing-split] .editor {
+  grid-row: 3;
+  container-type: inline-size;
+  overflow: clip;
+}
+.panel[data-drawing-split] .pane[data-side='left'] > :is(.header, .editor) {
+  grid-column: 1;
+}
+.panel[data-drawing-split] .pane[data-side='right'] > :is(.header, .editor) {
+  grid-column: 3;
+}
+.panel[data-drawing-split] .modeActions {
+  flex: none;
+  min-width: 0;
+  padding: 0;
+}
+.panel[data-drawing-split] .tabs {
+  min-height: calc(var(--workspace-header-height) - var(--mode-bar-inset) - 1px);
+}
+.panel[data-drawing-split] .pane:not([data-active]) .tabs [aria-selected='true'] {
+  color: var(--text-strong);
+}
+.panel[data-drawing-split] :is(.drawingRegion, .inspector) {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
 .header:global(.editor-mode-bar) {
   flex: none;
+  flex-wrap: wrap-reverse;
+  row-gap: 0;
   min-height: var(--workspace-header-height);
   padding-inline: 0;
   border-width: 1px;
@@ -62,49 +127,37 @@
   gap: 6px;
 }
 .tabs[role='tablist'] {
-  align-self: stretch;
+  flex: 0 0 auto;
+  max-width: 100%;
   padding-inline: var(--joined-tab-flare-width);
 }
 .tabs[role='tablist']::after {
   content: none;
 }
-.tabs[role='tablist'] > [role='tab'] {
-  padding-bottom: calc(4px + var(--space-1));
-  transition:
-    color var(--editor-switch-duration) ease,
-    background-color var(--editor-switch-duration) ease;
-}
 .tabs [aria-selected='true']:disabled {
   opacity: 1;
 }
-@container (max-width: 530px) {
-  .tabs [aria-selected='false'] > span {
-    display: none;
-  }
+@container (max-width: 660px) {
   .tabs[role='tablist'] {
-    --joined-tab-flare-width: 10px;
     gap: var(--space-1);
   }
   .tabs[role='tablist'] > [role='tab'] {
-    min-width: 34px;
-    padding-inline: 7px;
+    padding-inline: 6px;
   }
 }
 @container (max-width: 420px) {
-  .tabs [role='tab'] > span {
-    display: none;
-  }
   .tabs[role='tablist'] {
-    --joined-tab-flare-width: 6px;
-    flex: 0 1 126px;
-    min-width: 0;
-    padding-inline: 0;
+    --joined-tab-flare-width: 10px;
     gap: 0;
   }
   .tabs[role='tablist'] > [role='tab'] {
-    min-width: 0;
-    flex: 1;
-    padding-inline: 0;
+    padding-inline: 4px;
+  }
+}
+@container (width < calc(204px + 10em)) {
+  .tabs [role='tab'] > svg,
+  .tabs :global(.reveal-button-label) > span::before {
+    display: none;
   }
 }
 .field {
@@ -139,11 +192,15 @@
   min-width: 0;
   padding-inline: var(--space-2);
 }
+.panel[data-shared-properties]:not([data-drawing-split]) .modeActions {
+  min-width: min(100%, 298px);
+  max-width: calc(100% - 350px);
+}
 .drawingName {
   display: flex;
   flex: 1;
   align-items: stretch;
-  margin-inline-start: var(--space-1);
+  margin-inline-end: var(--space-1);
   min-width: 0;
   height: var(--control-height);
   overflow: hidden;
@@ -164,7 +221,7 @@
   border-radius: inherit;
   outline: 0;
   background: transparent;
-  padding-inline: var(--space-2);
+  padding-inline: var(--space-1);
   color: var(--text);
   font: inherit;
 }

@@ -1174,6 +1174,13 @@ test('authenticated NextPCB model HTTP reads use the fixed official transport an
     assert.equal(fixture.calls.length, 0);
     assert.equal(downloads.length, 0);
     const headers = { 'X-OpenPE-Token': server.token };
+    const local = await fetch(server.base + route + '&local=1', { headers });
+    assert.equal(local.status, 204);
+    assert.equal(await local.text(), '');
+    assert.equal(fixture.calls.length, 0, 'Opening a board cannot fetch a vendor footprint.');
+    assert.equal(downloads.length, 0);
+    for (const extra of ['&local=0', '&local=1&local=1', '&local=1&index=1', '&remote=1'])
+      assert.equal((await fetch(server.base + route + extra, { headers })).status, 400);
     const missing = await fetch(server.base + route, { headers });
     assert.equal(missing.status, 422);
     const failure = await missing.json();
@@ -1562,6 +1569,17 @@ test('missing official models explain the unavailable preview and keep footprint
     },
   });
   try {
+    assert.equal(
+      await service.modelResponse(
+        'Audio_Module:Reverb_BTDR-1H',
+        0,
+        new AbortController().signal,
+        undefined,
+        true,
+      ),
+      null,
+    );
+    assert.equal(requests, 0, 'An uncached official STEP waits for a visible view.');
     await assert.rejects(service.model('Audio_Module:Reverb_BTDR-1H', 0), (error: Error) => {
       assert.match(error.message, /Reverb_BTDR-1H\.step.*not available.*KiCad 10\.0\.0/);
       assert.match(error.message, /2D footprint can still be used/);

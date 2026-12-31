@@ -1,4 +1,5 @@
 import { runCanvasAction } from '../../test-support/canvas-menu.mjs';
+import { layoutCanvas } from '../support/layout-canvas.mjs';
 import { observeGraphicsContexts, verifyGraphicsContexts } from '../../test-support/webgpu.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -188,6 +189,8 @@ try {
   page.setDefaultTimeout(15000);
   const errors = [],
     requests = { models: 0, details: 0 };
+  const mixedPackages = process.argv.includes('--local-packages');
+  const modelReads = [], detailReads = [];
   let rejectNextModel = false;
   let releaseFirstModel, firstModelStarted;
   const firstModelGate = new Promise((resolve) => {
@@ -240,6 +243,7 @@ try {
     if (url.pathname === '/api/agents') return route.fulfill({ json: [] });
     if (url.pathname === '/api/libraries/footprints') {
       requests.details++;
+      detailReads.push(url.searchParams.get('id'));
       return route.fulfill({
         json: {
           footprint: ['footprint', '"Part"', ['model', '"Fixture.step"']],
@@ -249,8 +253,14 @@ try {
     }
     if (url.pathname === '/api/library-model') {
       requests.models++;
-      if (requests.models === 1) {
-        firstModelStarted();
+      const id = url.searchParams.get('id');
+      const local = url.searchParams.get('local');
+      modelReads.push([id, local]);
+      if (mixedPackages) {
+        if (id === 'Fixture:Part' && local) return route.fulfill({ status: 204 });
+        if (id === 'Fixture:Other') firstModelStarted(local);
+      } else if (requests.models === 1) {
+        firstModelStarted(local);
         await firstModelGate;
       }
       if (rejectNextModel) {
@@ -343,15 +353,15 @@ try {
       .evaluateAll((elements) => elements.map((element) => element.getAttribute('aria-label')));
     const expected = [
       'List',
-      'Git',
       'Rules',
+      'Draw component',
       'Split editor',
       ...(mode === 'Source' ? [] : ['Toggle right sidebar']),
     ];
     assert.deepEqual(
       labels,
       expected,
-      `${mode} keeps Rules between Git and the split control.`,
+      `${mode} keeps Rules between List and the split control.`,
     );
     const rules = page.getByRole('button', { name: 'Rule', exact: true });
     assert.equal(
@@ -456,6 +466,149 @@ try {
       };
     });
   await page.getByTestId('schematic-canvas').waitFor();
+  if (mixedPackages) {
+    await page.locator('.pcb-model-canvas canvas').waitFor({ state: 'attached' });
+    await page.waitForFunction(() => performance.getEntriesByType('resource').some(
+      (entry) => entry.name.includes('library-model?id=Fixture%3AOther'),
+    ));
+    assert.equal(await firstRequest, '1');
+    assert.deepEqual(modelReads, [['Fixture:Part', '1'], ['Fixture:Other', '1']]);
+    await button('Assembly').click();
+    await ready();
+    assert.deepEqual(modelReads, [
+      ['Fixture:Part', '1'], ['Fixture:Other', '1'], ['Fixture:Part', null],
+    ]);
+    assert.equal(await page.locator('.pcb-model-canvas').getAttribute('data-model-instances'), '2');
+    assert.deepEqual(errors, []);
+    console.log('Opening skips online reads, prepares subsequent local models and resumes missing models on reveal.');
+    throw focusedLayoutComplete;
+  }
+  const assertDrawingLabels = async (root) => {
+    const tabs = root.getByRole('tablist', { name: 'Component drawing type' });
+    const names = await tabs.locator('.reveal-button-label').evaluateAll((labels) =>
+      labels.map((label) => {
+        const text = label.firstElementChild;
+        const box = text.getBoundingClientRect();
+        const bar = label.closest('header').getBoundingClientRect();
+        const visible =
+          getComputedStyle(label).opacity === '1' &&
+          text.clientWidth > 0 &&
+          text.scrollWidth <= text.clientWidth + 1 &&
+          box.left >= bar.left &&
+          box.right <= bar.right;
+        return visible ? text.textContent : null;
+      }),
+    );
+    assert.deepEqual(names, ['Symbol', 'Footprint', 'Model']);
+  };
+  const assertGridValue = async (trigger, expected) => {
+    const value = await trigger.getAttribute('aria-description');
+    if (expected !== undefined) assert.equal(value, expected);
+    assert.match(value, /^(?:Off|\d+(?:\.\d+)? mm)$/);
+    const label = trigger.locator('.select-value');
+    assert.equal(await label.innerText(), value);
+    assert.ok(await label.evaluate((node) => node.clientWidth > 0 && node.scrollWidth <= node.clientWidth + 1));
+    return value;
+  };
+  if (process.argv.includes('--drawing-split')) {
+    await page.setViewportSize({ width: 1500, height: 850 });
+    await button('Draw component').click();
+    const drawing = page.getByRole('region', { name: 'Draw component', exact: true });
+    const pane = (side) => drawing.locator(`[data-side="${side}"]`);
+    const tab = (side, name) => pane(side).getByRole('tab', { name, exact: true });
+    const sidebar = (side) => pane(side).getByRole('button', { name: 'Toggle right sidebar' });
+    const divider = drawing.getByRole('separator', { name: 'Resize editor panes' });
+    const name = drawing.getByRole('textbox', { name: 'Component name' });
+    const splitButton = drawing.getByRole('button', { name: 'Split editor', exact: true });
+    const assertNameOrder = async () => {
+      const field = await name.locator('..').boundingBox();
+      const add = await drawing.getByRole('button', { name: 'New drawing' }).boundingBox();
+      const save = await drawing.getByRole('button', { name: 'Save project' }).boundingBox();
+      assert.equal(add.x - field.x - field.width, 8);
+      assert.equal(save.x - add.x - add.width, 4);
+    };
+    await name.fill('SplitDraft');
+    await assertNameOrder();
+    for (const event of [{ isComposing: true }, { keyCode: 229 }, { repeat: true }]) {
+      await splitButton.dispatchEvent('keydown', { key: 'Enter', ...event });
+      await name.dispatchEvent('keydown', { key: '\\', code: 'Backslash', ctrlKey: true, ...event });
+      assert.equal(await divider.count(), 0);
+    }
+    await splitButton.click();
+    await divider.waitFor();
+    await assertNameOrder();
+    assert.equal(await tab('left', 'Symbol').getAttribute('aria-selected'), 'true');
+    assert.equal(await tab('right', 'Footprint').getAttribute('aria-selected'), 'true');
+    const assertPaneGrid = async (side, kind) => {
+      await assertDrawingLabels(pane(side));
+      const footer = pane(side).locator('footer.status-bar:visible');
+      const label = { name: `${kind} grid`, exact: true };
+      const trigger = footer.getByRole('combobox', label);
+      await assertGridValue(trigger, '0.5 mm');
+      await trigger.click();
+      const menu = page.getByRole('listbox', label);
+      await menu.waitFor();
+      const bar = await footer.boundingBox();
+      const control = await trigger.boundingBox();
+      const popup = await menu.boundingBox();
+      assert.ok(Math.abs(bar.x + bar.width - control.x - control.width - 4) <= 1);
+      assert.ok(popup.x >= bar.x && popup.x + popup.width <= bar.x + bar.width);
+      assert.ok(Math.abs(popup.y + popup.height + 8 - bar.y) <= 1);
+      await trigger.press('Escape');
+    };
+    await assertPaneGrid('left', 'Symbol');
+    await assertPaneGrid('right', 'Footprint');
+    const start = (await divider.boundingBox()).x;
+    await divider.press('ArrowRight');
+    assert.equal((await divider.boundingBox()).x, start + 16);
+    await divider.press('End');
+    await assertDrawingLabels(pane('right'));
+    await page.evaluate(() => document.documentElement.style.setProperty('--font-step', '4px'));
+    await page.screenshot({ path: `${uiOutput}/drawing-split-large-text.png`, animations: 'disabled' });
+    await assertDrawingLabels(pane('right'));
+    await page.evaluate(() => document.documentElement.style.removeProperty('--font-step'));
+    await divider.press('Home');
+    await sidebar('left').click();
+    assert.equal(await sidebar('left').getAttribute('aria-pressed'), 'true');
+    assert.equal(await sidebar('right').getAttribute('aria-pressed'), 'false');
+    await sidebar('left').press('Control+Shift+b');
+    assert.equal(await sidebar('left').getAttribute('aria-pressed'), 'false');
+    const pin = drawing.locator('[data-drawing-kind="pin"]');
+    const pad = drawing.locator('[data-drawing-kind="pad"]');
+    for (const [side, tool, canvas] of [
+      ['left', 'Pin', 'Symbol'], ['right', 'Pad', 'Footprint'],
+    ]) {
+      await pane(side).getByRole('button', { name: tool, exact: true }).click();
+      await pane(side).locator(`svg[aria-label="${canvas} drawing canvas"]`).click();
+    }
+    assert.equal(await pin.count(), 1);
+    assert.equal(await pad.count(), 1);
+    await page.screenshot({ path: `${uiOutput}/drawing-split.png`, animations: 'disabled' });
+    await tab('right', 'Symbol').click();
+    assert.equal(await tab('left', 'Footprint').getAttribute('aria-selected'), 'true');
+    await pane('right').getByRole('button', { name: 'Undo drawing' }).click();
+    assert.equal(await pin.count(), 0);
+    assert.equal(await pad.count(), 1);
+    await tab('right', 'Model').click();
+    await pane('right').locator('canvas[aria-label="3D model preview"]').waitFor();
+    assert.equal(await name.inputValue(), 'SplitDraft');
+    await page.setViewportSize({ width: 1120, height: 800 });
+    await assertDrawingLabels(pane('left'));
+    await assertPaneGrid('right', 'Model');
+    await page.screenshot({ path: `${uiOutput}/drawing-split-compact.png`, animations: 'disabled' });
+    await button('Close right pane').click();
+    assert.equal(await divider.count(), 0);
+    assert.equal(await pad.count(), 1);
+    await tab('left', 'Footprint').press('Control+Backslash');
+    await divider.waitFor();
+    await tab('right', 'Symbol').press('Control+Backslash');
+    assert.equal(await divider.count(), 0);
+    assert.equal(await pad.count(), 1);
+    assert.equal(await name.inputValue(), 'SplitDraft');
+    assert.deepEqual(errors, []);
+    console.log('PASS: component split, draft editing, undo, resizing, sidebar, tab swaps and shortcuts.');
+    throw focusedLayoutComplete;
+  }
   if (process.argv.includes('--mode-tabs')) {
     const customDarkAppearance = structuredClone(defaultAppearance);
     customDarkAppearance.profiles.shared.background = '#202020';
@@ -496,6 +649,7 @@ try {
             return [x - button.parentElement.getBoundingClientRect().x, width];
           }),
         );
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       const positions = await tabPositions();
       for (const mode of ['Layout', 'Schematic', 'Assembly', 'Source']) {
         await editorModes.getByRole('button', { name: mode, exact: true }).press('Enter');
@@ -514,7 +668,7 @@ try {
         await drawingHeader.locator('.editor-mode-actions button').evaluateAll((buttons) =>
           buttons.map((button) => button.getAttribute('aria-label')),
         ),
-        ['New drawing', 'Save project', 'Place drawing', 'Toggle right sidebar'],
+        ['New drawing', 'Save project', 'Place drawing', 'Draw component', 'Split editor', 'Toggle right sidebar'],
       );
       for (const [label, icon] of [
         ['Import drawing', 'import-drawing'],
@@ -528,11 +682,7 @@ try {
       await drawing.waitFor({ state: 'hidden' });
       await page.mouse.move(0, 0);
       await editorModes.getByRole('button', { name: 'Source', pressed: true }).focus();
-      await page.waitForFunction(
-        () =>
-          document.querySelector('.header-project-draw .reveal-button-label').getBoundingClientRect()
-            .width < 1,
-      );
+      assert.equal(await button('Draw component').getAttribute('aria-pressed'), 'false');
     }
 
     await editorModes.getByRole('button', { name: 'Layout', exact: true }).click();
@@ -547,7 +697,7 @@ try {
     await drawing.getByLabel('Placement X', { exact: true }).fill('15');
     await drawing.getByLabel('Placement Y', { exact: true }).fill('5');
     await drawing.locator('summary[aria-label="Placement"]').click();
-    await button('Edit project').click();
+    await button('Draw component').click();
     await drawing.waitFor({ state: 'hidden' });
     await button('Draw component').click();
     await name.waitFor();
@@ -599,6 +749,11 @@ try {
         .last();
       const grid = body.getByRole('combobox', { name: 'Grid density', exact: true });
       await Promise.all([plugin.waitFor(), grid.waitFor()]);
+      await tools.evaluate((row) => { row.scrollLeft = row.scrollWidth; });
+      await grid.evaluate((button) => {
+        const footer = button.closest('footer');
+        footer.scrollLeft = footer.scrollWidth;
+      });
       const [pluginBox, gridBox] = await Promise.all([plugin.boundingBox(), grid.boundingBox()]);
       const right = gridBox.x + gridBox.width;
       assert.ok(
@@ -615,7 +770,7 @@ try {
         `${view} plugin row stays fixed.`,
       );
     };
-    const draw = page.locator('.app-header-actions .header-project-draw');
+    const draw = page.getByRole('button', { name: 'Draw component', exact: true });
     const drawing = page.getByRole('region', { name: 'Draw component', exact: true });
     const editor = page.locator('.editor:visible');
     const body = editor.locator(':scope > .editor-body');
@@ -641,28 +796,54 @@ try {
       });
       assert.deepEqual(placement.actions, expected);
       assert.ok(
-        placement.rowOffset <= 1 && placement.gap >= -1 && placement.gap <= 8,
+        placement.rowOffset <= 1 && placement.gap >= -1 && placement.gap <= 17,
         JSON.stringify(placement),
       );
     };
+    const dockPalette = (dock) =>
+      dock.evaluate((element) => {
+        const drawer = element.querySelector('.editor-properties-drawer');
+        return [
+          ...['properties', 'visualization'].flatMap((name) => {
+            const header = element.querySelector(`.editor-${name}-drawer > .editor-dock-header`);
+            return [
+              getComputedStyle(header).backgroundColor,
+              getComputedStyle(header).color,
+              getComputedStyle(header.querySelector('.editor-display-disclosure > svg')).color,
+            ];
+          }),
+          ...['--field-surface', '--field-border'].map((key) =>
+            getComputedStyle(drawer).getPropertyValue(key),
+          ),
+        ];
+      });
     await page.evaluate(() => {
       document.addEventListener('transitionstart', (event) => {
         const host = event.target;
-        if (event.propertyName !== 'translate' || !host.matches('.component-drawing-host')) return;
+        if (event.propertyName !== 'opacity' || !host.matches('.component-drawing-host')) return;
         const editor = host.parentElement;
         const direction = editor.dataset.drawingTransition;
         window.drawingMotion.push(direction);
-        if (window.captureDrawingOpening && direction === 'opening') {
-          window.pageSlides = [...editor.children]
-            .flatMap((element) => element.getAnimations())
-            .filter((animation) => animation.transitionProperty === 'translate');
-          for (const slide of window.pageSlides) {
-            slide.pause();
-            slide.currentTime = 84;
-          }
+        if (window.captureDrawingFade) {
+          const reveal = host.getAnimations().find((a) => a.transitionProperty === 'opacity');
+          reveal.pause();
+          reveal.currentTime = reveal.effect.getTiming().duration / 2;
+          window.drawingFade = reveal;
         }
       });
     });
+    const checkFade = async (direction) => {
+      await page.waitForFunction(() => window.drawingFade?.playState === 'paused');
+      const { width } = await host.boundingBox();
+      const opacity = await host.evaluate((element) => Number(getComputedStyle(element).opacity));
+      assert.ok(opacity > 0 && opacity < 1);
+      assert.ok(Math.abs((await body.boundingBox()).width - width) < 1);
+      await page.screenshot({ path: `${uiOutput}/workspace-drawing-${direction}.png` });
+      await page.evaluate(() => {
+        window.drawingFade.play();
+        window.drawingFade = null;
+      });
+    };
     releaseFirstModel();
     for (const [view, tab, theme, width] of [
       ['Schematic', 'Symbol', 'light', 1280],
@@ -675,7 +856,7 @@ try {
           document.documentElement.dataset.theme = theme;
           document.documentElement.dataset.motion = 'full';
           window.drawingMotion = [];
-          window.captureDrawingOpening = capture;
+          window.captureDrawingFade = capture;
         },
         { theme, capture: view === 'Layout' },
       );
@@ -683,17 +864,15 @@ try {
       const tools = page.getByRole('group', { name: `${view} tools`, exact: true });
       await tools.waitFor();
       await page.waitForFunction(() => {
-        const labels = document.querySelectorAll('.app-header-actions .reveal-button-label');
-        return (
-          labels.length === 2 &&
-          [...labels].every((label) => label.getBoundingClientRect().width < 1)
-        );
+        const label = document.querySelector('.header-project-close .reveal-button-label');
+        return label && label.getBoundingClientRect().width < 1;
       });
       await assertEditorViewControls(page, view);
       await assertToolbarSidebarPlacement(tools);
       if (view !== 'Assembly') {
         const pluginGroup = tools.getByRole('group', { name: 'Plugins', exact: true });
         await pluginGroup.waitFor();
+        await tools.evaluate((row) => { row.scrollLeft = row.scrollWidth; });
         const pluginPlacement = await pluginGroup.evaluate((element) => ({
           previous: element.previousElementSibling?.lastElementChild?.getAttribute('aria-label'),
           last: !element.nextElementSibling,
@@ -727,7 +906,7 @@ try {
       await projectScale.waitFor();
       const projectScaleBox = await projectScale.boundingBox();
       const mainGrid = body.getByRole('combobox', { name: 'Grid density', exact: true });
-      assert.equal(await mainGrid.getAttribute('aria-description'), '0.5 mm');
+      await assertGridValue(mainGrid, '0.5 mm');
       await mainGrid.press('Enter');
       const mainGridMenu = page.getByRole('listbox', { name: 'Grid density', exact: true });
       await mainGridMenu.getByRole('option', { name: '1 mm', exact: true }).click();
@@ -739,15 +918,20 @@ try {
       await page.waitForFunction(() => document.documentElement.dataset.motion === 'system');
       await restoreTestAppearance();
       if (view !== 'Assembly') await assertProjectActionReveal(page, theme, uiOutput);
+      const projectPalette = await dockPalette(mainDockLocator);
+      const anchors = ['Draw component', 'Split editor', 'Toggle right sidebar'];
+      const mainIcon = await page
+        .locator('.editor-view-switch:visible > button > svg')
+        .first()
+        .boundingBox();
+      const positions = await Promise.all(anchors.map((name) => button(name).boundingBox()));
       if (view === 'Schematic') await draw.press('Enter');
       else await draw.click();
       const selected = drawing.getByRole('tab', { name: tab, exact: true, selected: true });
       await selected.waitFor();
-      assert.equal(await draw.getAttribute('aria-expanded'), 'true');
-      assert.equal(await draw.getAttribute('aria-label'), 'Edit project');
-      assert.equal(await draw.locator('.reveal-button-label').textContent(), 'Edit project');
-      assert.equal(await draw.locator('svg.lucide-edit-project').count(), 1);
-      assert.equal(await draw.getAttribute('aria-controls'), await host.getAttribute('id'));
+      assert.equal(await draw.getAttribute('aria-pressed'), 'true');
+      assert.equal(await draw.getAttribute('title'), 'Edit project');
+      assert.equal(await draw.locator('svg.lucide-pencil-ruler').count(), 1);
       assert.equal(
         await host.getByRole('region', { name: 'Draw component', exact: true }).count(),
         1,
@@ -756,29 +940,19 @@ try {
       assert.equal(await page.locator('.chat-panel:visible').count(), 1);
       assert.equal(await selected.evaluate((element) => element === document.activeElement), true);
       assert.equal(await drawing.locator('header h2').count(), 0);
-      assert.equal(await drawing.locator('header .lucide-pencil-ruler').count(), 0);
-      if (view === 'Layout') {
-        await page.waitForFunction(
-          () =>
-            window.pageSlides?.length === 3 &&
-            window.pageSlides.every((animation) => animation.playState === 'paused'),
-        );
-        const [workspaceBox, outgoing, incoming] = await Promise.all([
-          editor.boundingBox(),
-          body.boundingBox(),
-          host.boundingBox(),
-        ]);
-        assert.ok(outgoing.x < workspaceBox.x && incoming.x > workspaceBox.x);
-        assert.ok(Math.abs(outgoing.x + outgoing.width - incoming.x) < 1);
-        assert.ok(Math.abs(outgoing.width - incoming.width) < 1);
-        await page.screenshot({ path: `${uiOutput}/workspace-drawing-slide.png` });
-        await page.evaluate(() => window.pageSlides.forEach((slide) => slide.play()));
+      assert.equal(await drawing.locator('header .lucide-pencil-ruler').count(), 1);
+      for (const [i, name] of anchors.entries()) {
+        const bounds = await drawing.getByRole('button', { name, exact: true }).boundingBox();
+        assert.ok(Math.abs(bounds.x - positions[i].x) <= 1 && Math.abs(bounds.y - positions[i].y) <= 1,
+          name + ' stays aligned across the project and component editors.');
       }
+      if (view === 'Layout') await checkFade('opening');
       await page.waitForFunction(() => {
         const host = document.querySelector('.component-drawing-host');
         return host && !host.parentElement.hasAttribute('data-drawing-transition');
       });
       assert.equal(await body.isVisible(), false);
+      assert.equal(await host.evaluate((node) => getComputedStyle(node).clipPath), 'none');
       assert.deepEqual(
         await page.evaluate(() => window.drawingMotion),
         view === 'Assembly' ? [] : ['opening'],
@@ -793,6 +967,9 @@ try {
         'Redo drawing',
       ]);
       await page.mouse.move(0, 0);
+      await assertDrawingLabels(drawing);
+      const firstIcon = await drawing.locator('[data-drawing-tab="symbol"] > svg').boundingBox();
+      assert.deepEqual(firstIcon, mainIcon, 'Component and main tabs share icon size and position.');
       const returnStyle = await draw.evaluate(async (element) => {
         const probe = document.createElement('span');
         probe.style.color = 'var(--profile-accent)';
@@ -803,22 +980,10 @@ try {
         const style = getComputedStyle(element);
         return { green: style.color === green, background: style.backgroundColor };
       });
-      assert.deepEqual(returnStyle, { green: true, background: 'rgba(0, 0, 0, 0)' });
-      if (view === 'Layout') {
-        await draw.hover();
-        await page.waitForFunction(() => {
-          const label = document.querySelector('.header-project-draw .reveal-button-label');
-          return (
-            Number(getComputedStyle(label).opacity) >= 0.99 &&
-            label.clientWidth >= label.firstElementChild.scrollWidth - 1
-          );
-        });
-        await page.screenshot({
-          path: `${uiOutput}/project-editor-action-dark.png`,
-          clip: await page.locator('.app-header-actions:visible').boundingBox(),
-        });
-      }
+      assert.equal(returnStyle.green, true);
+      assert.notEqual(returnStyle.background, 'rgba(0, 0, 0, 0)');
       const dock = drawing.getByRole('complementary');
+      assert.deepEqual(await dockPalette(dock), projectPalette, `${tab} shares the ${view} palette.`);
       const footer = drawing.locator('footer[aria-label="Editor status"]');
       const [dockBox, footerBox] = await Promise.all([dock.boundingBox(), footer.boundingBox()]);
       const drawingScale = drawing.locator(scaleSelector);
@@ -831,7 +996,7 @@ try {
       assert.ok(Math.abs(footerBox.x + footerBox.width - gridBox.x - gridBox.width - 4) < 1);
       assert.equal(await grid.locator('svg.lucide-grid3x3').count(), 1);
       const drawingGrid = grid.getByRole('combobox', { name: `${tab} grid`, exact: true });
-      assert.equal(await drawingGrid.getAttribute('aria-description'), '1 mm');
+      await assertGridValue(drawingGrid, '1 mm');
       const drawingGridMenu = page.getByRole('listbox', { name: `${tab} grid`, exact: true });
       for (const event of [{ isComposing: true }, { keyCode: 229 }]) {
         await drawingGrid.dispatchEvent('keydown', { key: 'Enter', ...event });
@@ -850,7 +1015,7 @@ try {
       );
       await drawingGrid.press('Enter');
       await drawingGridMenu.getByRole('option', { name: 'Off', exact: true }).click();
-      assert.equal(await drawingGrid.getAttribute('aria-description'), 'Off');
+      await assertGridValue(drawingGrid, 'Off');
       assert.equal(await drawingScale.isVisible(), true);
       if (tab !== 'Model') {
         assert.equal(
@@ -861,6 +1026,7 @@ try {
       await drawingGrid.press('Enter');
       const newSpacing = tab === 'Footprint' ? '0.2 mm' : '2 mm';
       await drawingGridMenu.getByRole('option', { name: newSpacing, exact: true }).click();
+      await assertGridValue(drawingGrid, newSpacing);
       await page.waitForFunction(() => document.documentElement.dataset.motion === 'system');
       await restoreTestAppearance();
       const initialReadout = await readout.textContent();
@@ -914,7 +1080,7 @@ try {
       const apply = drawing.locator('.editor-mode-actions button[aria-label="Place drawing"]');
       assert.equal(
         await apply.locator('xpath=following-sibling::button[1]').getAttribute('aria-label'),
-        'Toggle right sidebar',
+        'Draw component',
       );
       const actions = drawing.locator('.editor-mode-actions');
       const name = actions.getByRole('textbox', { name: 'Component name', exact: true });
@@ -1020,8 +1186,8 @@ try {
       await selected.press(key);
       const adjacentTab = drawing.getByRole('tab', { name: adjacent, exact: true, selected: true });
       await adjacentTab.waitFor();
-      assert.equal(await draw.getAttribute('aria-label'), 'Edit project');
-      assert.equal(await draw.locator('svg.lucide-edit-project').count(), 1);
+      assert.equal(await draw.getAttribute('title'), 'Edit project');
+      assert.equal(await draw.locator('svg.lucide-pencil-ruler').count(), 1);
       const fade = drawing.locator('[data-drawing-tab-fade]');
       assert.equal(
         await fade.evaluate((element) => getComputedStyle(element).animationDuration),
@@ -1049,15 +1215,16 @@ try {
       });
       if (view === 'Schematic') await selected.press('Escape');
       else await draw.click();
+      if (view === 'Layout') await checkFade('closing');
       await host.waitFor({ state: 'detached' });
       await tools.waitFor();
-      assert.equal(await mainGrid.getAttribute('aria-description'), newSpacing);
+      await assertGridValue(mainGrid, newSpacing);
       assert.ok(Math.abs((await mainDockLocator.boundingBox()).x - resizedDock.x) < 1);
       assert.deepEqual(
         await page.evaluate(() => window.drawingMotion),
         view === 'Assembly' ? [] : ['opening', 'closing'],
       );
-      assert.equal(await draw.getAttribute('aria-expanded'), 'false');
+      assert.equal(await draw.getAttribute('aria-pressed'), 'false');
       assert.equal(await draw.getAttribute('aria-label'), 'Draw component');
       assert.equal(await draw.locator('svg.lucide-pencil-ruler').count(), 1);
       assert.equal(await draw.evaluate((element) => element === document.activeElement), true);
@@ -1111,19 +1278,22 @@ try {
     await button('Schematic').click();
     await draw.click();
     await drawing.getByRole('tab', { name: 'Footprint', exact: true }).click();
-    assert.equal(await draw.getAttribute('aria-label'), 'Edit project');
+    assert.equal(await draw.getAttribute('title'), 'Edit project');
     await draw.click();
     await host.waitFor({ state: 'detached' });
     assert.equal(await button('Layout').getAttribute('aria-pressed'), 'true');
     assert.equal(await draw.getAttribute('aria-label'), 'Draw component');
     assert.equal(await body.getByRole('combobox', { name: 'Edit layout', exact: true }).count(), 0);
-    await runCanvasAction(page, 'Fit board to canvas');
+    await runCanvasAction(page, 'Fit board');
     const footprintBody = body.locator(
       `[data-footprint-body="${projects[0].pcb.footprints[0].id}"]`,
     );
     const originalPose = await footprintBody.getAttribute('transform');
-    await footprintBody.click({ position: { x: 1, y: 1 } });
-    await footprintBody.click({ button: 'right', position: { x: 1, y: 1 } });
+    const layout = layoutCanvas(page, page.getByTestId('layout-canvas'));
+    const point = await layout.point(projects[0].pcb.footprints[0], true);
+    await page.getByRole('menu', { name: 'Choose layout object' })
+      .getByRole('menuitem', { name: /^Footprint · J1/ }).click();
+    await page.mouse.click(point.x, point.y, { button: 'right' });
     await page.getByRole('menu', { name: 'Canvas actions' }).getByRole('menuitem', { name: 'Rotate', exact: true }).click();
     assert.notEqual(await footprintBody.getAttribute('transform'), originalPose);
     await body.getByRole('button', { name: 'Undo', exact: true }).click();
@@ -1134,8 +1304,8 @@ try {
     assert.equal(await draw.getAttribute('aria-label'), 'Draw component');
     await draw.click();
     await drawing.waitFor();
-    assert.equal(await draw.getAttribute('aria-label'), 'Edit project');
-    assert.equal(await draw.locator('svg.lucide-edit-project').count(), 1);
+    assert.equal(await draw.getAttribute('title'), 'Edit project');
+    assert.equal(await draw.locator('svg.lucide-pencil-ruler').count(), 1);
     const visualization = drawing.getByRole('group', { name: 'Visualization', exact: true });
     const visualizationToggle = visualization.getByRole('button', { name: 'Visualization', exact: true });
     const pinNames = visualization.getByRole('checkbox', { name: 'Pin names', exact: true });
@@ -1158,7 +1328,7 @@ try {
     await host.waitFor({ state: 'detached' });
     await button('Source').click();
     await fillSource(page, '{');
-    await page.locator('.header-project-draw:disabled').waitFor();
+    await page.locator('.drawing-toggle:disabled').waitFor();
     assert.equal(await draw.isDisabled(), true, 'A pending Source draft blocks drawing.');
     assert.deepEqual(errors, []);
     console.log(
@@ -1167,9 +1337,7 @@ try {
     throw focusedLayoutComplete;
   }
   const assertGridPopup = async (grid, screenshot) => {
-    const spacing = await grid.getAttribute('aria-description');
-    assert.match(spacing, /^(?:Off|\d+(?:\.\d+)? mm)$/);
-    assert.equal((await grid.textContent()).trim(), spacing);
+    const spacing = await assertGridValue(grid);
     assert.equal(await grid.locator('svg.lucide-grid3x3').count(), 1);
     await grid.press('Enter');
     const list = page.getByRole('listbox', { name: 'Grid density', exact: true });
@@ -1182,22 +1350,16 @@ try {
     const region = grid.locator(
       'xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " editor-drawing-region ")][1]',
     );
-    const [menu, footer, drawing] = await Promise.all([
+    const [menu, trigger, drawing] = await Promise.all([
       list.boundingBox(),
-      grid.locator('xpath=ancestor::footer').boundingBox(),
+      grid.boundingBox(),
       region.boundingBox(),
     ]);
     assert.ok(menu.x >= drawing.x && menu.x + menu.width <= drawing.x + drawing.width);
-    assert.ok(menu.y >= drawing.y);
-    assert.ok(Math.abs(footer.y - menu.y - menu.height - 8) <= 1);
+    const footer = await grid.locator('xpath=ancestor::footer').boundingBox();
+    assert.ok(Math.abs(menu.y + menu.height + 8 - footer.y) <= 1);
     assert.ok(menu.width >= 88, 'Grid retains its compact minimum width.');
-    assert.ok(Math.abs(footer.x + footer.width - menu.x - menu.width - 8) <= 1);
-    const rule = page.getByRole('dialog', { name: 'Rule', exact: true });
-    if (await rule.isVisible()) {
-      const left = await rule.boundingBox();
-      assert.ok(Math.abs(left.x - footer.x - 4) <= 1, JSON.stringify({ left, footer }));
-      assert.ok(Math.abs(left.y + left.height - menu.y - menu.height) <= 1);
-    }
+    assert.ok(menu.x <= trigger.x + 1 && menu.x + menu.width > trigger.x);
     if (screenshot) await list.screenshot({ path: screenshot });
     await grid.press('Escape');
     await list.waitFor({ state: 'detached' });
@@ -1207,39 +1369,38 @@ try {
     await page.setViewportSize({ width: 1600, height: 850 });
     const grid = page.getByRole('combobox', { name: 'Grid density', exact: true });
     const rule = page.getByRole('dialog', { name: 'Rule', exact: true });
-    const assertStatusItems = async () => {
-      await waitForAsync(page, () => {
-        const footer = [...document.querySelectorAll('.status-bar')].find(
-          (element) => element.getClientRects().length && element.querySelector('.grid-density'),
-        );
-        if (!footer) return false;
-        const trigger = footer.querySelector('.grid-density .select-trigger');
-        const counts = footer.querySelector('.rule-status');
-        const coordinate = footer.querySelector('.status-center .status-coordinate');
-        const gridStyle = getComputedStyle(trigger);
-        const countStyle = getComputedStyle(counts);
-        const coordinateStyle = coordinate && getComputedStyle(coordinate);
-        return (
-          gridStyle.backgroundColor !== getComputedStyle(footer).backgroundColor &&
-          countStyle.backgroundColor === gridStyle.backgroundColor &&
-          countStyle.borderRadius === gridStyle.borderRadius &&
-          countStyle.minHeight === gridStyle.minHeight &&
-          (!coordinateStyle ||
-            (coordinateStyle.backgroundColor === 'rgba(0, 0, 0, 0)' &&
-              coordinateStyle.borderTopWidth === '0px'))
-        );
-      });
-      const counts = button('Rule');
-      const [left, right] = await Promise.all([counts.boundingBox(), grid.boundingBox()]);
-      assert.ok(Math.abs(left.y + left.height / 2 - right.y - right.height / 2) <= 1);
+    const assertFooterGrid = async (view) => {
+      const toolbar = page.getByRole('group', { name: view + ' tools', exact: true });
+      const footer = page.locator('.status-bar:visible');
+      assert.equal(await footer.locator('.grid-density').count(), 1);
+      assert.equal(await toolbar.locator('.grid-density').count(), 0);
+      const [bar, modes, counts, bounds] = await Promise.all([
+        footer.boundingBox(),
+        footer.locator('.canvas-mode-switch').boundingBox(),
+        button('Rule').boundingBox(),
+        grid.boundingBox(),
+      ]);
+      assert.ok(Math.abs(counts.x - modes.x - modes.width - 4) <= 1);
+      assert.ok(Math.abs(bounds.x + bounds.width - bar.x - bar.width + 4) <= 1);
+      assert.equal(bounds.y, counts.y);
+      const previous = await grid.getAttribute('aria-description');
+      await grid.click();
+      const list = page.getByRole('listbox', { name: 'Grid density', exact: true });
+      await list.getByRole('option', { name: 'Off', exact: true }).click();
+      await assertGridValue(grid, 'Off');
+      await grid.click();
+      await list.getByRole('option', { name: previous, exact: true }).click();
+      await assertGridValue(grid, previous);
     };
     releaseFirstModel();
     for (const view of ['Schematic', 'Layout', 'Assembly']) {
       await button(view).click();
       if (view === 'Assembly') await ready();
-      await assertStatusItems();
+      await assertFooterGrid(view);
       await button('Rule').click();
       await rule.waitFor();
+      const bar = await page.locator('.status-bar:visible').boundingBox();
+      assert.ok(Math.abs((await rule.boundingBox()).x - bar.x - 4) <= 1);
       await assertGridPopup(grid);
       await button('Close Rule').click();
       if (view !== 'Assembly') {
@@ -1273,9 +1434,19 @@ try {
       document.documentElement.style.setProperty('--font-step', '5px');
     });
     await assertGridPopup(grid, `${uiOutput}/layout-grid-options.png`);
+    await page.setViewportSize({ width: 1500, height: 850 });
+    await button('Schematic').click();
+    await button('Split editor').click();
+    await page.getByRole('separator', { name: 'Resize editor panes' }).waitFor();
+    assert.equal(await button('Rule').count(), 0);
+    const footers = page.locator('.file-editor-surface .status-bar:visible');
+    assert.equal(await footers.count(), 2);
+    for (const footer of await footers.all()) {
+      await assertGridPopup(footer.getByRole('combobox', { name: 'Grid density', exact: true }));
+    }
     assert.deepEqual(errors, []);
     console.log(
-      'PASS: shared footer styling and compact Grid popup placement in Schematic, Layout and Assembly.',
+      'PASS: footer Grid and Rule placement, visibility and menu selection in Schematic, Layout and Assembly.',
     );
     throw focusedLayoutComplete;
   }
@@ -1287,11 +1458,7 @@ try {
     const assertStatusRuleControls = async (view) => {
       const rules = page.getByRole('button', { name: 'Rule', exact: true });
       const grid = page.getByRole('combobox', { name: 'Grid density', exact: true });
-      const [ruleBox, gridBox] = await Promise.all([rules.boundingBox(), grid.boundingBox()]);
-      assert.ok(
-        Math.abs(ruleBox.height - gridBox.height) < 1,
-        `${view} Rule counts and Grid share control height.`,
-      );
+      assert.equal(await grid.evaluate((el) => !!el.closest('.status-bar')), true);
       assert.equal(
         await page.getByRole('combobox', { name: 'Editor mode', exact: true }).count(),
         0,
@@ -1329,21 +1496,23 @@ try {
         });
         const originalViewport = page.viewportSize();
         await page.setViewportSize({ width: 1120, height: originalViewport.height });
-        const [compact, compactFooter, compactRule, compactGrid] = await Promise.all([
+        const [compact, compactFooter, compactRule, compactModes, compactGrid] = await Promise.all([
           coordinate.boundingBox(),
           footer.boundingBox(),
           rules.boundingBox(),
+          footer.locator('.canvas-mode-switch').boundingBox(),
           grid.boundingBox(),
         ]);
         assert.ok(compactFooter.width <= 480, `${view} exercises a narrow drawing footer.`);
-        for (const control of [compactRule, compactGrid]) {
+        for (const control of [compactRule, compactModes, compactGrid]) {
           assert.ok(
             Math.abs(compact.y + compact.height / 2 - control.y - control.height / 2) <= 1,
             `${view} coordinates and footer controls stay on one row.`,
           );
         }
         assert.ok(
-          compact.x >= compactRule.x + compactRule.width &&
+          compactRule.x >= compactModes.x + compactModes.width &&
+            compact.x >= compactRule.x + compactRule.width &&
             compact.x + compact.width <= compactGrid.x,
           `${view} coordinates fit between the footer controls.`,
         );
@@ -1362,27 +1531,29 @@ try {
         );
         if (view === 'Layout') {
           await footer.evaluate((element) => (element.style.inlineSize = '160px'));
+          await button('Review mode').press('Tab');
+          assert.equal(await rules.evaluate((node) => document.activeElement === node), true);
           await rules.press('Tab');
           assert.equal(
             await grid.evaluate((control) => {
               const footer = control.closest('footer');
               const bounds = footer.getBoundingClientRect();
-              const grid = control.getBoundingClientRect();
+              const trigger = control.getBoundingClientRect();
               return (
                 document.activeElement === control &&
                 footer.scrollLeft > 0 &&
-                grid.left >= bounds.left &&
-                grid.right <= bounds.left + footer.clientWidth
+                trigger.left >= bounds.left &&
+                trigger.right <= bounds.left + footer.clientWidth
               );
             }),
             true,
-            'Grid remains reachable by keyboard at the minimum drawing width.',
+            'Grid remains reachable by keyboard when the footer overflows.',
           );
           await footer.evaluate((element) => element.style.removeProperty('inline-size'));
         }
         await page.setViewportSize(originalViewport);
       }
-      assert.equal((await grid.textContent()).trim(), await grid.getAttribute('aria-description'));
+      await assertGridValue(grid);
       assert.equal(await grid.locator('svg.lucide-grid3x3').count(), 1);
       for (const event of [{ isComposing: true }, { keyCode: 229 }]) {
         await rules.dispatchEvent('keydown', { key: 'Enter', ...event });
@@ -1508,7 +1679,7 @@ try {
             const matrix = svg.getScreenCTM();
             return svg.closest('.canvas-wrap').clientWidth / Math.hypot(matrix.a, matrix.b);
           });
-        await runCanvasAction(page, view === 'Layout' ? 'Fit board to canvas' : 'Fit to canvas');
+        await runCanvasAction(page, view === 'Layout' ? 'Fit board' : 'Fit to canvas');
         await page.evaluate(
           () =>
             new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
@@ -1566,43 +1737,37 @@ try {
     }
     if (statusRowOnly) {
       assert.deepEqual(errors, []);
-      console.log('PASS: Schematic and Layout keep Rule, coordinates and Grid on one narrow row.');
+      console.log('PASS: Schematic and Layout keep modes, coordinates and Rule on one narrow row.');
       throw focusedLayoutComplete;
     }
     await button('Assembly').click();
     await firstRequest;
     const loadingFooter = page.locator('footer[aria-label="Editor status"]:visible');
-    const loadingStatus = loadingFooter.locator('.status-center .pcb-model-status');
-    await loadingStatus.waitFor();
-    assert.match(await loadingStatus.textContent(), /Loading components · \d+\/\d+.*J1/);
-    assert.equal(
-      await page.locator('.pcb-object-stage .pcb-model-status').count(),
-      0,
-      'Editable Assembly loading has no canvas-top status.',
-    );
-    const loadingGeometry = await loadingStatus.evaluate((element) => {
-      const text = element.getBoundingClientRect();
-      const footer = element.closest('footer').getBoundingClientRect();
-      const center = element.closest('.status-center');
-      const rule = element.closest('footer').querySelector('.rule-status').getBoundingClientRect();
-      const grid = element.closest('footer').querySelector('.grid-density').getBoundingClientRect();
+    const loadingNotice = page.locator('.pcb-object-stage > .model-loading-notice:visible');
+    const loadingStatus = loadingNotice.getByRole('status');
+    assert.match(await loadingStatus.innerText(), /^Loading components\n\d+\/\d+ · J1$/);
+    assert.equal(await loadingFooter.locator('.pcb-model-status').count(), 0);
+    const loadingGeometry = await loadingNotice.evaluate(async (element) => {
+      await Promise.all(element.getAnimations().map((animation) => animation.finished));
+      const notice = element.getBoundingClientRect();
+      const stage = element.parentElement.getBoundingClientRect();
+      const style = getComputedStyle(element);
+      const [r, g, b] = style.backgroundColor.match(/\d+/g);
       return {
-        within: text.left >= rule.right && text.right <= grid.left,
-        centeredHorizontally: Math.abs(text.x + text.width / 2 - footer.x - footer.width / 2) <= 3,
-        centeredVertically: Math.abs(text.y + text.height / 2 - footer.y - footer.height / 2) <= 1,
-        alignment: getComputedStyle(center).textAlign,
-        position: getComputedStyle(element).position,
+        right: Math.round(stage.right - notice.right),
+        bottom: Math.round(stage.bottom - notice.bottom),
+        gray: r === g && g === b,
+        pointerEvents: style.pointerEvents,
       };
     });
     assert.deepEqual(loadingGeometry, {
-      within: true,
-      centeredHorizontally: true,
-      centeredVertically: true,
-      alignment: 'center',
-      position: 'static',
+      right: 8,
+      bottom: 8,
+      gray: true,
+      pointerEvents: 'none',
     });
     await page.screenshot({
-      path: `${uiOutput}/model-status-loading-footer.png`,
+      path: `${uiOutput}/model-loading-notice.png`,
       animations: 'disabled',
     });
     releaseFirstModel();
@@ -1637,11 +1802,22 @@ try {
         Math.abs(properties.y + properties.height - status.y - status.height - 1) <= 1,
         'Properties extends to the drawing region bottom, beside its status row.',
       );
+      if (await footer.evaluate((node) => node.scrollWidth > node.clientWidth)) {
+        await button('Review mode').press('Tab');
+        assert.equal(await button('Rule').evaluate((node) => document.activeElement === node), true);
+        await button('Rule').press('Tab');
+        assert.equal(await grid.evaluate((node) => document.activeElement === node), true);
+      }
       const control = await grid.boundingBox();
+      assert.equal(
+        await button('Rule').evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
+        true,
+        'Both Rule counters fit inside the button.',
+      );
       assert.equal(await page.locator('.pcb-model-preview .zoom-controls').count(), 0);
       assert.ok(
         Math.abs(control.x + control.width - status.x - status.width + 4) <= 1,
-        'Grid remains at the right edge of the drawing footer.',
+        `Grid has a 4 px right inset, got ${status.x + status.width - control.x - control.width} px.`,
       );
     };
     await footer.waitFor();
@@ -1775,13 +1951,25 @@ try {
     Math.abs(schematicDefaultWidth - 300) <= 1,
     'Schematic starts with the shared 300 px sidebar width.',
   );
-  assert.deepEqual(requests, { models: 0, details: 0 }, 'Assembly remains lazy on startup.');
-  await button('Assembly').click();
-  await firstRequest;
-  const modelDefaultWidth = await sidebarWidth('.model-properties-dock:visible');
-  await page.evaluate(() => {
+  await page.locator('.pcb-model-canvas canvas').waitFor({ state: 'attached' });
+  assert.equal(await firstRequest, '1', 'Project opening may read only local package models.');
+  await page.waitForFunction(() => performance.getEntriesByType('resource').some(
+    (entry) => entry.name.includes('libraries/footprints?id=Fixture%3AOther'),
+  ));
+  assert.deepEqual([...detailReads].sort(), ['Fixture:Other', 'Fixture:Part']);
+  assert.deepEqual(modelReads, [['Fixture:Part', '1']], 'Only the catalog lookup runs ahead.');
+  const prepared = await page.evaluate(() => {
     window.loadingCanvas = document.querySelector('.pcb-model-canvas canvas');
+    return {
+      count: window.created,
+      visible: window.loadingCanvas.checkVisibility(),
+      frames: window.graphicsContexts.attached.get(window.loadingCanvas)?.frames,
+    };
   });
+  assert.deepEqual(prepared, { count: 1, visible: false, frames: 0 });
+  await button('Assembly').click();
+  const modelDefaultWidth = await sidebarWidth('.model-properties-dock:visible');
+  assert.equal(await page.locator('[data-editor-mode-loading]').count(), 0);
   await button('Layout').click();
   await page.getByTestId('layout-canvas').waitFor();
   const layoutDefaultWidth = await sidebarWidth('.layout-sidebar:visible');
@@ -1797,7 +1985,7 @@ try {
   await page.waitForTimeout(200);
   assert.deepEqual(
     requests,
-    { models: 1, details: 1 },
+    { models: 1, details: 2 },
     'Hidden Assembly finishes in-flight work and pauses further requests.',
   );
   await button('Assembly').click();
@@ -1809,6 +1997,7 @@ try {
     'Switching during loading retains the canvas and in-flight conversion.',
   );
   assert.deepEqual(requests, { models: 2, details: 2 });
+  assert.deepEqual(modelReads, [['Fixture:Part', '1'], ['Fixture:Other', null]]);
   assert.equal(await page.locator('.pcb-model-issues').count(), 0);
   await page.evaluate(() => {
     window.originalCanvas = document.querySelector('.pcb-model-canvas canvas');
@@ -2056,7 +2245,7 @@ try {
     ([id, span]) => window.cameras[id].span > span,
     [projects[0].pcb.id, beforeZoom.span],
   );
-  await runCanvasAction(page, 'Actual size (100%)');
+  await runCanvasAction(page, 'Actual size');
   await page.waitForFunction(
     ([id, height]) => Math.abs((window.cameras[id].span * height) / 2 - 96 / 25.4) < 1e-8,
     [
@@ -2332,7 +2521,7 @@ try {
     );
   };
 
-  // Every mode keeps List/Git windows; drawing modes keep display drawers.
+  // Every mode keeps List and Git actions. Drawing modes keep display drawers.
   // Exercise their bounds at both sizes and surface themes.
   const screenshotSidebar = async (mode, width, theme) => {
     const dock = page.locator(
@@ -2408,7 +2597,7 @@ try {
               'Pads',
               'Graphics',
               'Zones',
-              'Rule areas',
+              'Rules',
             ],
             'Layout retains its selection categories in row-major order.',
           );

@@ -29,6 +29,7 @@ export const agentProviders = [
 
 type AgentProviderId = (typeof agentProviders)[number]['id'];
 export const agentProviderIds = agentProviders.map(({ id }) => id);
+export const agentModelLimit = 4096;
 export const pluginProviders = agentProviders.filter((provider) => provider.id !== 'antigravity');
 export const pluginProviderIds = pluginProviders.map(({ id }) => id);
 export function isPluginProvider(value: unknown): value is (typeof pluginProviderIds)[number] {
@@ -100,7 +101,26 @@ export function validAgentModelId(provider: string, value: unknown): value is st
       Boolean(value.trim()) &&
       !/[\u0000-\u001f\u007f-\u009f]/.test(value)
     );
+  // Pi prefixes the upstream ID with the configured provider. Upstream
+  // namespaces can start with @ and include slashes, tags and '+' suffixes.
+  if (provider === 'pi' && typeof value === 'string' && value.includes('/')) {
+    const slash = value.indexOf('/');
+    return (
+      value.length <= 512 &&
+      validModelId(value.slice(0, slash)) &&
+      /^[a-zA-Z0-9@][a-zA-Z0-9._:/@+\[\]-]*$/.test(value.slice(slash + 1))
+    );
+  }
   return validModelId(value);
+}
+
+export function validModelDiscovery(provider: string, model: unknown, preferredModel: unknown) {
+  if (model === undefined && preferredModel === undefined) return true;
+  return (
+    (provider === 'deepseek' || provider === 'antigravity') &&
+    (model === undefined || preferredModel === undefined) &&
+    validAgentModelId(provider, model === undefined ? preferredModel : model)
+  );
 }
 
 export function validDeepSeekReasoningEffort(value: unknown): value is string {

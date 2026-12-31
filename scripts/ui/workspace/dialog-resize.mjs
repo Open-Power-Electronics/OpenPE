@@ -18,7 +18,7 @@ const bundle = await build({
       const root = createRoot(document.getElementById('root'));
       const anchor = {current:document.getElementById('anchor')};
       let state = {kind:'standard', open:true, large:false, controlled:false, size:{}};
-      const classes = {git:'project-history-dialog', settings:'settings-dialog', library:'library-chooser', near:'waveform-axis-dialog'};
+      const classes = {list:'parts-panel', settings:'settings-dialog', library:'library-chooser', near:'waveform-axis-dialog'};
       const changes = [];
       function render(next={}) {
         state = {...state,...next};
@@ -196,7 +196,7 @@ try {
     'compact',
     'library',
     'settings',
-    'git',
+    'list',
     'below',
     'above',
     'near',

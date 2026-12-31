@@ -76,7 +76,11 @@ import SymbolPreview from '../library/SymbolPreview';
 import QuantityInput from '../QuantityInput';
 import { PropertyGrid } from '../layout/LayoutPropertyFields';
 import PCBGraphic from '../layout/PCBGraphic';
-import SidebarToggle from '../SidebarToggle';
+import SidebarToggle, { SplitEditorIcon } from '../SidebarToggle';
+import WorkspaceDivider from '../WorkspaceDivider';
+import { guardButtonActivation } from '../button-activation';
+import { editorShortcutKeys } from '../editor-shortcuts';
+import { initialEditorPanes, selectEditor, setEditorSidebar, sidebarShown, type EditorPane } from '../editor-panes';
 import CanvasCoordinates, { createCanvasCoordinates } from '../CanvasCoordinates';
 import CanvasPlanarScale from '../CanvasPlanarScale';
 import { pointerGuideStroke } from '../pointer-guide-stroke';
@@ -90,7 +94,7 @@ import {
   SymbolIcon,
   SymbolPinIcon,
 } from '../EditorIcons';
-import { drawingModes, type DrawingTab } from './component-drawing-modes';
+import { drawingModes, drawingTabForView, type DrawingTab } from './component-drawing-modes';
 import type { EditorView } from '../EditorViewSwitch';
 import {
   defaultDrawingPresentation,
@@ -264,33 +268,13 @@ const initialPlanarDraft = (tab: Tab): PlanarDraft => {
 
 export type ComponentDrawingHandle = {
   toggleSidebar: () => void;
+  toggleSplit: () => void;
   switchToProjectView: () => void;
   draftRevision: () => number | null;
   prepareProjectSave: (signal?: AbortSignal) => Promise<void>;
 };
 
-/** Local drawings stay drafts until the editor submits a revision-bound command. */
-export default function ComponentDrawingEditor({
-  ref,
-  project,
-  schematic,
-  fileId,
-  capabilityHost,
-  revision,
-  initialTab,
-  onTabChange,
-  gridSettings,
-  presentationRef,
-  sidebar,
-  visible = true,
-  savedRevision,
-  onPendingChange,
-  onSaveProject,
-  onRevertProject,
-  canRevertProject,
-  onClose,
-  onApplied,
-}: {
+type DrawingProps = {
   ref?: Ref<ComponentDrawingHandle>;
   project: Project;
   schematic: Circuit;
@@ -312,35 +296,31 @@ export default function ComponentDrawingEditor({
     onToggle: () => void;
     sizing: DrawingDockSizing;
   };
+  drawingToggle: ReactNode;
   onClose: (view?: EditorView) => void;
   onApplied: (kind: DrawingTab, id?: string) => void;
-}) {
-  const [{ activeTab, tabChanged }, setDrawingTab] = useState({
-    activeTab: initialTab,
-    tabChanged: false,
-  });
+};
+
+// Both panes edit the same component. Only the focused pane handles project commands.
+function useDrawingSession({
+  project, schematic, revision, initialTab, onTabChange, sidebar, presentationRef,
+  fileId, visible = true, gridSettings, onPendingChange,
+}: DrawingProps) {
+  const [panes, setPanes] = useState(() => initialEditorPanes(drawingModes[initialTab].editor));
+  useLayoutEffect(() => onTabChange?.(drawingTabForView[panes.view]), [panes.view, onTabChange]);
+  function propertiesShown(kind: DrawingTab) {
+    if (!panes.right && sidebar) return sidebar.visible;
+    return sidebarShown(panes, drawingModes[kind].editor);
+  }
+  function toggleProperties(kind: DrawingTab) {
+    if (!panes.right && sidebar) return sidebar.onToggle();
+    const mode = drawingModes[kind].editor;
+    setPanes((current) => setEditorSidebar(current, mode, !sidebarShown(current, mode)));
+  }
   const [bases, setBases] = useState(() => {
     const basis = { project, schematic, revision };
     return { symbol: basis, footprint: basis, step: basis };
   });
-  const basis = bases[activeTab];
-  useLayoutEffect(() => onTabChange?.(activeTab), [activeTab, onTabChange]);
-  function setTab(next: DrawingTab) {
-    setDrawingTab((current) =>
-      current.activeTab === next ? current : { activeTab: next, tabChanged: true },
-    );
-  }
-  const [localPropertiesVisible, setLocalPropertiesVisible] = useState(true);
-  const propertiesVisible = sidebar?.visible ?? localPropertiesVisible;
-  const dockSizing = sidebar?.sizing;
-  const dockStyle = dockSizing && ({
-    '--drawing-preferred-dock-width': dockSizing.size.width === undefined
-      ? undefined
-      : `${dockSizing.size.width}px`,
-    '--drawing-sidebar-min-width': `${dockSizing.minWidth}px`,
-  } as CSSProperties);
-  const stepMode = activeTab === 'step';
-  const tab: Tab = activeTab === 'symbol' ? 'symbol' : 'footprint';
   const [saved, setSaved] = useState<Partial<Record<DrawingTab, string>>>({});
   const [accepted, setAccepted] = useState<SavedDrawing[]>([]);
   const [drawings, setDrawings] = useState(emptyDrawings);
@@ -359,6 +339,218 @@ export default function ComponentDrawingEditor({
     symbol: initialPlanarDraft('symbol'),
     footprint: initialPlanarDraft('footprint'),
   }));
+  const [presentation, setPresentation] = useState(
+    () => presentationRef?.current ?? defaultDrawingPresentation,
+  );
+  const [fineGrid, setFineGrid] = useState<Partial<Record<DrawingTab, number>>>({});
+  const [errors, setErrors] = useState<Partial<Record<DrawingTab, string>>>({});
+  const [pendingAction, setPendingAction] = useState<DrawingAction | null>(null);
+  const busy = pendingAction !== null;
+  const [composing, setComposing] = useState(false);
+  const gesture = useRef<null | {
+    id: number;
+    tab: Tab;
+    kind: 'pan' | 'shape' | 'move';
+    client: Point;
+    point: Point;
+    center: Point;
+    scale: number;
+    drawings: Drawings;
+    selection: Selection;
+    moved: boolean;
+    newAnchor: boolean;
+  }>(null);
+  const request = useRef<AbortController | null>(null);
+  const draftSequence = useRef(0);
+  const importRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    request.current?.abort();
+    importRequest.current?.abort();
+  }, []);
+
+  function drawingGridFor(activeTab: DrawingTab, resetCursor?: () => void): GridDensitySettings {
+    const baseGrid = gridSettings[drawingModes[activeTab].editor];
+    return {
+      ...baseGrid,
+      spacing: fineGrid[activeTab] ?? baseGrid.spacing,
+      options:
+        activeTab === 'symbol'
+          ? baseGrid.options
+          : [...new Set([...fineGridOptions, ...baseGrid.options])].sort((a, b) => a - b),
+      onChange(value) {
+        if (gesture.current) return;
+        resetCursor?.();
+        const fine = value !== null && !baseGrid.options.includes(value);
+        if (value !== null && activeTab !== 'symbol') {
+          setFineGrid((current) => ({ ...current, [activeTab]: fine ? value : undefined }));
+        }
+        if (!fine) baseGrid.onChange(value);
+        else if (!baseGrid.visible) baseGrid.onChange(baseGrid.spacing);
+      },
+    };
+  }
+  function noticeFor(kind: DrawingTab) {
+    const error = errors[kind];
+    return error && (
+      <div role="alert" className={`${styles.error} ${styles.notice}`}>
+        <span>{error}</span>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label="Dismiss error"
+          title="Dismiss error"
+          onClick={() => setErrors((current) => ({ ...current, [kind]: '' }))}
+        >
+          <X size={16} />
+        </button>
+      </div>
+    );
+  }
+  function changePresentation<K extends DrawingTab>(mode: K, options: DrawingPresentation[K]) {
+    const next = { ...presentation, [mode]: options };
+    if (presentationRef) presentationRef.current = next;
+    setPresentation(next);
+  }
+  const defaultComponentName = `Comp${componentNumber}`;
+  const displayName = componentName.value.trim() || defaultComponentName;
+  const footprintName = componentFileStem(displayName).slice(0, 80) || defaultComponentName;
+  const stepName = footprintName.replaceAll('.', '_').slice(0, 48);
+  const draftPackage = useMemo(() => {
+    if (!importedFootprint && !drawings.footprint.pads.length && !drawings.footprint.graphics.length)
+      return undefined;
+    const source = importedFootprint?.source;
+    const id = source?.id ?? `OpenPE:${footprintName}`;
+    const footprint: Footprint = {
+      id,
+      libraryId: id,
+      symbolId: null,
+      x: 0,
+      y: 0,
+      rotation: 0,
+      side: 'front',
+      pads: drawings.footprint.pads.map((pad, index) => ({
+        ...pad,
+        id: pad.id ?? String(index),
+        netId: null,
+      })),
+      graphics: [],
+      models: source ? footprintModels(source.footprint) : undefined,
+    };
+    return { footprint, libraryId: id, projectAssets: source?.projectAssets };
+  }, [drawings.footprint, importedFootprint, footprintName]);
+  const step = useComponentStepDrawing({
+    notice: noticeFor('step'),
+    stepName,
+    project: bases.step.project,
+    fileId,
+    draftPackage,
+    active: visible && (panes.left === '3d' || panes.right === '3d'),
+    sidebarVisible: propertiesShown('step'),
+    onShowSidebar: () => {
+      if (!propertiesShown('step')) toggleProperties('step');
+    },
+    gridSettings: drawingGridFor('step'),
+    presentation: presentation.step,
+    onPresentationChange: (options) => changePresentation('step', options),
+    busy,
+    composing,
+    setError: (message) => setErrors((current) => ({ ...current, step: message })),
+  });
+  function planarDirty(kind: Tab) {
+    const { baseline, position } = planar[kind];
+    return (
+      !!catalogSources[kind] ||
+      (kind === 'symbol' && pairedFootprint) ||
+      (kind === 'symbol' && !!targets.symbol && componentName.edited && displayName !== baseline.name) ||
+      JSON.stringify(drawings[kind]) !== JSON.stringify(baseline.drawing) ||
+      (!targets[kind] &&
+        (position.x !== baseline.position.x || position.y !== baseline.position.y))
+    );
+  }
+  const modelDirty = step.dirty || (step.hasBodies && componentName.edited && stepName !== savedModelName);
+  const symbolDirty = planarDirty('symbol');
+  const footprintDirty = planarDirty('footprint');
+  const pending = symbolDirty || footprintDirty || modelDirty ||
+    Object.keys(planar.symbol.invalid).length > 0 || Object.keys(planar.footprint.invalid).length > 0;
+  useLayoutEffect(() => onPendingChange?.(pending), [onPendingChange, pending]);
+  useLayoutEffect(() => {
+    draftSequence.current++;
+  }, [drawings, componentName, planar.symbol.position, planar.footprint.position,
+    planar.symbol.invalid, planar.footprint.invalid, step.input.bodies, step.invalidFields, step.target]);
+
+  return {
+    panes, setPanes, propertiesShown, toggleProperties, drawingGridFor, noticeFor,
+    bases, setBases, saved, setSaved, accepted, setAccepted, drawings, setDrawings,
+    targets, setTargets, catalogSources, setCatalogSources, importedFootprint, setImportedFootprint,
+    pairedFootprint, setPairedFootprint, setupOpen, setSetupOpen, componentName, setComponentName,
+    setComponentNumber, prefix, setPrefix, setSavedModelName, confirmNew, setConfirmNew,
+    projectSaving, setProjectSaving, planar, setPlanar, presentation, changePresentation,
+    setErrors, pendingAction, setPendingAction, busy, composing, setComposing,
+    gesture, request, draftSequence, importRequest, defaultComponentName, displayName,
+    footprintName, stepName, draftPackage, step, planarDirty, modelDirty, symbolDirty,
+    footprintDirty, pending,
+  };
+}
+
+export default function ComponentDrawingEditor(props: DrawingProps) {
+  const session = useDrawingSession(props);
+  const { panes, busy } = session;
+  const dockSizing = props.sidebar?.sizing;
+  const dockStyle = dockSizing && ({
+    '--drawing-preferred-dock-width': dockSizing.size.width === undefined
+      ? undefined
+      : `${dockSizing.size.width}px`,
+    '--drawing-sidebar-min-width': `${dockSizing.minWidth}px`,
+  } as CSSProperties);
+  return (
+    <section
+      className={styles.panel}
+      style={dockStyle}
+      data-shared-properties={dockSizing ? true : undefined}
+      data-drawing-split={panes.right ? true : undefined}
+      aria-label="Draw component"
+      aria-busy={busy}
+    >
+      <DrawingPane options={props} session={session} side="left" activeTab={drawingTabForView[panes.left]} />
+      {panes.right && (
+        <>
+          <WorkspaceDivider editors active={props.visible} />
+          <DrawingPane options={props} session={session} side="right" activeTab={drawingTabForView[panes.right]} />
+        </>
+      )}
+    </section>
+  );
+}
+
+function DrawingPane({ options, session, side, activeTab }: {
+  options: DrawingProps;
+  session: ReturnType<typeof useDrawingSession>;
+  side: EditorPane;
+  activeTab: DrawingTab;
+}) {
+  const {
+    ref, project, schematic, revision, capabilityHost, sidebar, visible = true,
+    savedRevision, onSaveProject, onRevertProject, canRevertProject, drawingToggle, onClose, onApplied,
+  } = options;
+  const {
+    panes, setPanes, propertiesShown, toggleProperties, drawingGridFor, noticeFor,
+    bases, setBases, saved, setSaved, accepted, setAccepted, drawings, setDrawings,
+    targets, setTargets, catalogSources, setCatalogSources, importedFootprint, setImportedFootprint,
+    pairedFootprint, setPairedFootprint, setupOpen, setSetupOpen, componentName, setComponentName,
+    setComponentNumber, prefix, setPrefix, setSavedModelName, confirmNew, setConfirmNew,
+    projectSaving, setProjectSaving, planar, setPlanar, presentation, changePresentation,
+    setErrors, pendingAction, setPendingAction, busy, composing, setComposing,
+    gesture, request, draftSequence, importRequest, defaultComponentName, displayName,
+    footprintName, stepName, draftPackage, step, planarDirty, modelDirty, symbolDirty,
+    footprintDirty, pending,
+  } = session;
+  const active = panes.view === drawingModes[activeTab].editor;
+  const split = panes.right !== null;
+  const propertiesVisible = propertiesShown(activeTab);
+  const basis = bases[activeTab];
+  const notice = noticeFor(activeTab);
+  const stepMode = activeTab === 'step';
+  const tab: Tab = activeTab === 'symbol' ? 'symbol' : 'footprint';
   const { position, tool, picked, extent, center, history, future, invalid, copies, spacing } =
     planar[tab];
   function updatePlanar(
@@ -375,64 +567,18 @@ export default function ComponentDrawingEditor({
   }
   const setSelection = (picked: Selection) => updatePlanar({ picked });
   const setTool = (tool: Tool) => updatePlanar({ tool });
-  const [presentation, setPresentation] = useState(
-    () => presentationRef?.current ?? defaultDrawingPresentation,
-  );
   const [anchor, setAnchor] = useState<Point | null>(null);
   const [arcMid, setArcMid] = useState<Point | null>(null);
-  const [fineGrid, setFineGrid] = useState<Partial<Record<DrawingTab, number>>>({});
   const [cursor, setCursor] = useState<Point | null>(null);
   const [coordinates] = useState(createCanvasCoordinates);
   const [canvasSize, setCanvasSize] = useState({ width: 1, height: 1 });
-  const [errors, setErrors] = useState<Partial<Record<DrawingTab, string>>>({});
-  const error = errors[activeTab];
   const setError = (error: string) => setErrors((current) => ({ ...current, [activeTab]: error }));
-  const [pendingAction, setPendingAction] = useState<DrawingAction | null>(null);
-  const busy = pendingAction !== null;
-  const [composing, setComposing] = useState(false);
   const svg = useRef<SVGSVGElement>(null);
-  const gesture = useRef<null | {
-    id: number;
-    kind: 'pan' | 'shape' | 'move';
-    client: Point;
-    point: Point;
-    center: Point;
-    scale: number;
-    drawings: Drawings;
-    selection: Selection;
-    moved: boolean;
-    newAnchor: boolean;
-  }>(null);
   const skipClick = useRef(false);
   const focusValues = useRef<Record<string, string | number>>({});
   const focusGeometry = useRef<Record<string, unknown> | undefined>(undefined);
   const nameOnFocus = useRef(blankComponentName);
-  const request = useRef<AbortController | null>(null);
-  const draftSequence = useRef(0);
-  const importRequest = useRef<AbortController | null>(null);
-  useEffect(() => () => {
-    request.current?.abort();
-    importRequest.current?.abort();
-  }, []);
-  const baseGrid = gridSettings[drawingModes[activeTab].editor];
-  const drawingGrid: GridDensitySettings = {
-    ...baseGrid,
-    spacing: fineGrid[activeTab] ?? baseGrid.spacing,
-    options:
-      activeTab === 'symbol'
-        ? baseGrid.options
-        : [...new Set([...fineGridOptions, ...baseGrid.options])].sort((a, b) => a - b),
-    onChange(value) {
-      if (gesture.current) return;
-      if (activeTab !== 'step') setCursor(null);
-      const fine = value !== null && !baseGrid.options.includes(value);
-      if (value !== null && activeTab !== 'symbol') {
-        setFineGrid((current) => ({ ...current, [activeTab]: fine ? value : undefined }));
-      }
-      if (!fine) baseGrid.onChange(value);
-      else if (!baseGrid.visible) baseGrid.onChange(baseGrid.spacing);
-    },
-  };
+  const drawingGrid = drawingGridFor(activeTab, () => setCursor(null));
   const gridId = useId();
   const symbolHasGeometry = drawings.symbol.graphics.length + drawings.symbol.pins.length > 0;
   const footprintHasGeometry = drawings.footprint.graphics.length + drawings.footprint.pads.length > 0;
@@ -484,20 +630,6 @@ export default function ComponentDrawingEditor({
     })).sort((a, b) => referenceOrder.compare(a.name, b.name)),
     [footprintOptions],
   );
-  const notice = error && (
-    <div role="alert" className={`${styles.error} ${styles.notice}`}>
-      <span>{error}</span>
-      <button
-        type="button"
-        className="icon-button"
-        aria-label="Dismiss error"
-        title="Dismiss error"
-        onClick={() => setError('')}
-      >
-        <X size={16} />
-      </button>
-    </div>
-  );
   function visiblePadLayer(pad: FootprintDrawing['pads'][number], settings = presentation.footprint) {
     const side = footprintTarget?.side ?? 'front';
     const nativePad = pad.id && footprintTarget?.pads.find((candidate) => candidate.id === pad.id);
@@ -529,11 +661,6 @@ export default function ComponentDrawingEditor({
     );
   }
   const selection = picked && canSelect(picked) ? picked : null;
-  function changePresentation<K extends DrawingTab>(mode: K, options: DrawingPresentation[K]) {
-    const next = { ...presentation, [mode]: options };
-    if (presentationRef) presentationRef.current = next;
-    setPresentation(next);
-  }
   function changePlanarVisibility<K extends Tab>(mode: K, options: DrawingPresentation[K]) {
     if (busy || fieldsInvalid || composing) return;
     cancelGesture();
@@ -541,79 +668,11 @@ export default function ComponentDrawingEditor({
       setSelection(null);
     changePresentation(mode, options);
   }
-  const defaultComponentName = `Comp${componentNumber}`;
-  const displayName = componentName.value.trim() || defaultComponentName;
-  const footprintName = componentFileStem(displayName).slice(0, 80) || defaultComponentName;
-  const stepName = footprintName.replaceAll('.', '_').slice(0, 48);
-  const draftPackage = useMemo(() => {
-    if (!importedFootprint && !drawings.footprint.pads.length && !drawings.footprint.graphics.length)
-      return undefined;
-    const source = importedFootprint?.source;
-    const id = source?.id ?? `OpenPE:${footprintName}`;
-    const footprint: Footprint = {
-      id,
-      libraryId: id,
-      symbolId: null,
-      x: 0,
-      y: 0,
-      rotation: 0,
-      side: 'front',
-      pads: drawings.footprint.pads.map((pad, index) => ({
-        ...pad,
-        id: pad.id ?? String(index),
-        netId: null,
-      })),
-      graphics: [],
-      models: source ? footprintModels(source.footprint) : undefined,
-    };
-    return { footprint, libraryId: id, projectAssets: source?.projectAssets };
-  }, [drawings.footprint, importedFootprint, footprintName]);
-  const step = useComponentStepDrawing({
-    notice,
-    stepName,
-    project: basis.project,
-    fileId,
-    draftPackage,
-    active: visible && stepMode,
-    sidebarVisible: propertiesVisible,
-    onShowSidebar: () => {
-      if (propertiesVisible) return;
-      if (sidebar) sidebar.onToggle();
-      else setLocalPropertiesVisible(true);
-    },
-    gridSettings: drawingGrid,
-    presentation: presentation.step,
-    onPresentationChange: (options) => changePresentation('step', options),
-    busy,
-    composing,
-    setError,
-  });
   const currentTarget = stepMode ? step.target : targets[tab];
   const fieldsInvalid = !stepMode && Object.keys(invalid).length > 0;
   const symbolDisplay = presentation.symbol;
   const footprintDisplay = presentation.footprint;
   const displayDisabled = busy || fieldsInvalid || composing;
-  function planarDirty(kind: Tab) {
-    const { baseline, position } = planar[kind];
-    return (
-      !!catalogSources[kind] ||
-      (kind === 'symbol' && pairedFootprint) ||
-      (kind === 'symbol' && !!targets.symbol && componentName.edited && displayName !== baseline.name) ||
-      JSON.stringify(drawings[kind]) !== JSON.stringify(baseline.drawing) ||
-      (!targets[kind] &&
-        (position.x !== baseline.position.x || position.y !== baseline.position.y))
-    );
-  }
-  const modelDirty = step.dirty || (step.hasBodies && componentName.edited && stepName !== savedModelName);
-  const symbolDirty = planarDirty('symbol');
-  const footprintDirty = planarDirty('footprint');
-  const pending = symbolDirty || footprintDirty || modelDirty || fieldsInvalid ||
-    Object.keys(planar.symbol.invalid).length > 0 || Object.keys(planar.footprint.invalid).length > 0;
-  useLayoutEffect(() => onPendingChange?.(pending), [onPendingChange, pending]);
-  useLayoutEffect(() => {
-    draftSequence.current++;
-  }, [drawings, componentName, planar.symbol.position, planar.footprint.position,
-    planar.symbol.invalid, planar.footprint.invalid, step.input.bodies, step.invalidFields, step.target]);
   const dirty = stepMode ? modelDirty : planarDirty(tab);
   const saveImportedFromModel = stepMode && !step.target && !!importedFootprint && !modelDirty;
   const pairedDrawing = (!stepMode || saveImportedFromModel) && hasPairedFootprint;
@@ -700,11 +759,11 @@ export default function ComponentDrawingEditor({
   }
   function toggleSidebar() {
     if (gesture.current || step.dragging || composing) return;
-    if (sidebar) sidebar.onToggle();
-    else setLocalPropertiesVisible((visible) => !visible);
+    toggleProperties(activeTab);
   }
-  useImperativeHandle(ref, () => ({
+  useImperativeHandle(active ? ref : null, () => ({
     toggleSidebar,
+    toggleSplit,
     switchToProjectView() {
       if (!busy && !projectSaving && !accepted.length && !composing && !setupOpen && !confirmNew)
         onClose(drawingModes[activeTab].editor);
@@ -714,8 +773,20 @@ export default function ComponentDrawingEditor({
   }));
   const activeTabButton = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
-    if (visible) activeTabButton.current?.focus({ preventScroll: true });
-  }, [visible]);
+    if (visible && active) activeTabButton.current?.focus({ preventScroll: true });
+  }, [visible, split]);
+  const previousTab = useRef(activeTab);
+  const [tabChanged, setTabChanged] = useState(false);
+  useLayoutEffect(() => {
+    if (previousTab.current !== activeTab) setTabChanged(true);
+    previousTab.current = activeTab;
+  }, [activeTab]);
+  useLayoutEffect(() => {
+    if (!active) {
+      clearStroke();
+      setCursor(null);
+    }
+  }, [active, activeTab]);
   function edit(next: Drawings) {
     if (JSON.stringify(next) === JSON.stringify(drawings)) return;
     updatePlanar(({ history }) => ({ history: [...history.slice(-31), drawings], future: [] }));
@@ -835,7 +906,21 @@ export default function ComponentDrawingEditor({
     focusGeometry.current = undefined;
     clearStroke();
     setCursor(null);
-    setTab(next);
+    setPanes((current) => selectEditor(current, drawingModes[next].editor, side));
+  }
+  function activate() {
+    if (!active && !tabSwitchBlocked && !gesture.current)
+      setPanes((current) => selectEditor(current, drawingModes[activeTab].editor));
+  }
+  function toggleSplit() {
+    if (!project.pcb || tabSwitchBlocked || gesture.current) return;
+    clearStroke();
+    setCursor(null);
+    setPanes((current) => {
+      if (!current.right)
+        return selectEditor(current, current.left === 'canvas' ? 'layout' : 'canvas', 'right');
+      return selectEditor(current, side === 'left' ? current.right : current.left, 'single');
+    });
   }
   function undoDrawing(redo = false) {
     if (busy || composing || fieldsInvalid || gesture.current) return;
@@ -969,7 +1054,7 @@ export default function ComponentDrawingEditor({
   }
   function cancelGesture() {
     const session = gesture.current;
-    if (!session) return;
+    if (!session || session.tab !== tab || stepMode) return;
     gesture.current = null;
     skipClick.current = true;
     if (session.kind === 'move') setDrawings(session.drawings);
@@ -1513,6 +1598,7 @@ export default function ComponentDrawingEditor({
   }
   // Reload accepted drawings using their committed native identities.
   useLayoutEffect(() => {
+    if (!active) return;
     const last = accepted.at(-1);
     if (!last || Number(revision) < Number(last.revision)) return;
     const next = { project, schematic, revision };
@@ -1569,7 +1655,7 @@ export default function ComponentDrawingEditor({
   }, [accepted, project, schematic, revision]);
 
   useLayoutEffect(() => {
-    if (savedRevision !== revision || accepted.length) return;
+    if (!active || savedRevision !== revision || accepted.length) return;
     const next = { project, schematic, revision };
     const updated = { ...bases };
     let changed = false;
@@ -2122,13 +2208,57 @@ export default function ComponentDrawingEditor({
       <RotateCcw size={17} aria-hidden="true" />
     </button>
   );
+  const actions = (
+    <>
+      {nameField}
+      <button
+        type="button"
+        className="tool-button"
+        aria-label="New drawing"
+        title="New component"
+        aria-haspopup={pending ? 'dialog' : undefined}
+        disabled={busy || projectSaving || composing || !!accepted.length || setupOpen || step.gesture}
+        onClick={() => {
+          if (gesture.current) return;
+          if (pending) setConfirmNew(true);
+          else startNewDrawing();
+        }}
+      >
+        <Plus size={17} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        className="tool-button"
+        aria-label="Save project"
+        title="Save project"
+        aria-busy={projectSaving || pendingAction === 'save'}
+        disabled={busy || projectSaving || composing || !!accepted.length || setupOpen}
+        onClick={() => void saveProject()}
+      >
+        <Save size={17} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        className="tool-button"
+        aria-label="Place drawing"
+        title="Place drawing"
+        aria-busy={pendingAction === 'place'}
+        disabled={!canPlace}
+        onClick={place}
+      >
+        <PlaceDrawingIcon size={19} aria-hidden="true" />
+      </button>
+      {drawingToggle}
+    </>
+  );
   return (
-    <section
-      className={styles.panel}
-      style={dockStyle}
-      data-shared-properties={dockSizing ? true : undefined}
-      aria-label="Draw component"
-      aria-busy={busy}
+    <div
+      className={styles.pane}
+      data-side={side}
+      data-active={active || undefined}
+      inert={!active && tabSwitchBlocked}
+      onFocusCapture={activate}
+      onPointerDownCapture={activate}
       onKeyDown={(event) => {
         event.stopPropagation();
         const shortcut = projectSaveShortcut(event);
@@ -2157,7 +2287,16 @@ export default function ComponentDrawingEditor({
         }
       }}
     >
-      <header className={`editor-mode-bar ${styles.header}`}>
+      {split && active && (
+        <div className={`editor-mode-actions ${styles.sharedActions}`} {...chromeEvents}>
+          {actions}
+        </div>
+      )}
+      <header
+        className={`editor-mode-bar ${styles.header}`}
+        data-pane={side}
+        data-active={active || undefined}
+      >
         <div
           className={`editor-view-switch ${styles.tabs}`}
           {...drawingEvents}
@@ -2200,7 +2339,6 @@ export default function ComponentDrawingEditor({
               role="tab"
               ref={activeTab === kind ? activeTabButton : undefined}
               aria-label={drawingModes[kind].label}
-              title={drawingModes[kind].label}
               id={`${gridId}-${kind}-tab`}
               aria-controls={`${gridId}-panel`}
               aria-selected={activeTab === kind}
@@ -2225,49 +2363,45 @@ export default function ComponentDrawingEditor({
           ))}
         </div>
         <div className={`editor-mode-actions ${styles.modeActions}`} {...chromeEvents}>
-          <button
-            type="button"
-            className="tool-button"
-            aria-label="New drawing"
-            title="New component"
-            aria-haspopup={pending ? 'dialog' : undefined}
-            disabled={busy || projectSaving || composing || !!accepted.length || setupOpen || step.gesture}
-            onClick={() => {
-              if (gesture.current) return;
-              if (pending) setConfirmNew(true);
-              else startNewDrawing();
-            }}
-          >
-            <Plus size={17} aria-hidden="true" />
-          </button>
-          {nameField}
-          <button
-            type="button"
-            className="tool-button"
-            aria-label="Save project"
-            title="Save project"
-            aria-busy={projectSaving || pendingAction === 'save'}
-            disabled={busy || projectSaving || composing || !!accepted.length || setupOpen}
-            onClick={() => void saveProject()}
-          >
-            <Save size={17} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="tool-button"
-            aria-label="Place drawing"
-            title="Place drawing"
-            aria-busy={pendingAction === 'place'}
-            disabled={!canPlace}
-            onClick={place}
-          >
-            <PlaceDrawingIcon size={19} aria-hidden="true" />
-          </button>
+          {!split && (
+            <>
+              {actions}
+              <button
+                type="button"
+                className="tool-button editor-split-button"
+                aria-label="Split editor"
+                title="Split editor"
+                aria-keyshortcuts={editorShortcutKeys('split')}
+                disabled={!project.pcb || tabSwitchBlocked}
+                onKeyDown={guardButtonActivation}
+                onKeyUp={guardButtonActivation}
+                onClick={toggleSplit}
+              >
+                <SplitEditorIcon />
+              </button>
+            </>
+          )}
           <SidebarToggle
+            className="editor-sidebar-toggle"
             visible={propertiesVisible}
-            shortcut="rightPanel"
+            shortcut={active ? 'rightPanel' : undefined}
             onToggle={toggleSidebar}
           />
+          {split && (
+            <button
+              type="button"
+              className="tool-button editor-pane-close"
+              aria-label={side === 'left' ? 'Close left pane' : 'Close right pane'}
+              title={side === 'left' ? 'Close left pane' : 'Close right pane'}
+              aria-keyshortcuts={active ? editorShortcutKeys('split') : undefined}
+              disabled={tabSwitchBlocked}
+              onKeyDown={guardButtonActivation}
+              onKeyUp={guardButtonActivation}
+              onClick={toggleSplit}
+            >
+              <X size={17} aria-hidden="true" />
+            </button>
+          )}
         </div>
       </header>
       <div className={styles.editor} {...drawingEvents}>
@@ -2496,6 +2630,7 @@ export default function ComponentDrawingEditor({
                   event.preventDefault();
                   gesture.current = {
                     id: event.pointerId,
+                    tab,
                     kind,
                     client: { x: event.clientX, y: event.clientY },
                     point: at,
@@ -2517,7 +2652,7 @@ export default function ComponentDrawingEditor({
                     session = gesture.current;
                   if (at) coordinates.update(at);
                   setCursor(at);
-                  if (!session || session.id !== event.pointerId) return;
+                  if (!session || session.tab !== tab || session.id !== event.pointerId) return;
                   if (
                     Math.hypot(
                       event.clientX - session.client.x,
@@ -2537,7 +2672,7 @@ export default function ComponentDrawingEditor({
                 }}
                 onPointerUp={(event) => {
                   const session = gesture.current;
-                  if (!session || session.id !== event.pointerId) return;
+                  if (!session || session.tab !== tab || session.id !== event.pointerId) return;
                   gesture.current = null;
                   const at = point(event.clientX, event.clientY);
                   if (session.moved && session.kind !== 'pan') {
@@ -2913,7 +3048,7 @@ export default function ComponentDrawingEditor({
           )}
         </div>
       </div>
-      {setupOpen && (
+      {active && setupOpen && (
         <DeferredDialog title={sourceTitle} onClose={closeDrawingSource}>
           <LibraryChooser
             kind={tab === 'symbol' ? 'symbols' : 'footprints'}
@@ -2940,7 +3075,7 @@ export default function ComponentDrawingEditor({
           />
         </DeferredDialog>
       )}
-      {confirmNew && (
+      {active && confirmNew && (
         <Dialog
           compact
           title="Start a new drawing?"
@@ -2955,6 +3090,6 @@ export default function ComponentDrawingEditor({
           <DialogSummary>Discard symbol, footprint and model drafts.</DialogSummary>
         </Dialog>
       )}
-    </section>
+    </div>
   );
 }

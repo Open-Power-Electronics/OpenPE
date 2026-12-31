@@ -122,7 +122,7 @@ export function registerLibraryDatasheetPreview(app, route, libraries) {
     return sendLibraryPreview(
       req, res,
       (signal, report) => libraries.datasheet(req.body, signal, report),
-      req.body.operation === 'download',
+      { download: req.body.operation === 'download' },
     );
   });
 }

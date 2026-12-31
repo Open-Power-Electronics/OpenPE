@@ -15,10 +15,15 @@ function checkpoint() {
   });
 }
 
-self.onmessage = async ({ data }: MessageEvent<BoardGeometryRequest | WebAssembly.Module>) => {
+type Request = BoardGeometryRequest & { opening: boolean };
+const uninterrupted = () => Promise.resolve();
+
+self.onmessage = async ({ data }: MessageEvent<Request | WebAssembly.Module>) => {
   if (!('board' in data)) return installOpenPEKernel(data);
   try {
-    const result = await buildModelBoard(data, checkpoint);
+    // The opening job is terminated outright on cancellation. It need not
+    // wait on a busy renderer between clips while the schematic is mounting.
+    const result = await buildModelBoard(data, data.opening ? uninterrupted : checkpoint);
     self.postMessage({ type: 'complete', result } satisfies BoardGeometryReply, {
       transfer: boardGeometryTransfers(result),
     });

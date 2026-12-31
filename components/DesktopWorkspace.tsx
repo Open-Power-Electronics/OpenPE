@@ -12,9 +12,10 @@ import {
 import { createPortal, flushSync } from 'react-dom';
 import Workbench from './Workbench';
 import type { ProjectOpening } from './project/useProjectOpening';
+import { preloadProjectEditors, type OpeningEditors } from './project/useProjectEditors';
 import { operationMessage } from './OperationNotice';
 import type { BrowserAssembly } from './assembly/browser-assembly';
-import type { Agent } from './agent/Chat';
+import { readAgentDetection, type Agent } from '@/lib/agent/discovery';
 import { createWorkspacePresentation, WorkspacePresentationContext } from './WorkspacePresentation';
 import type {
   ProjectAction,
@@ -34,10 +35,10 @@ import { measuredBody, trackBytes } from '@/lib/loading-progress';
 import { projectDisplayName } from './project/project-display-name';
 import { paintLoading } from '@/lib/paint-loading';
 import RawKiCadChat from './agent/RawKiCadChat';
-import { loadAgentModelCatalog, resetAgentModelCatalogs } from './agent/ModelSelect';
+import { agentModelCatalog, resetAgentModelCatalogs } from './agent/model-catalog';
 import { api, writeWorkspaceRecovery } from '@/lib/bridge';
 import { notificationProjectId } from '@/lib/agent/notifications';
-import { importDocumentForAdmission, projectFilename, type Project } from '@/lib/project/model';
+import { importDocumentForAdmission, projectFilename, serializeProject, type Project } from '@/lib/project/model';
 import { createProjectAdmissions } from '@/lib/project/admission';
 import {
   createSession,
@@ -66,6 +67,8 @@ import {
   type WorkspaceState,
 } from '@/lib/workspace-state';
 
+const noAgents: Agent[] = [];
+
 export type DocumentUpdate = Omit<DocumentState, 'id' | 'pinned' | keyof SavedProject> & {
   title: string;
   unsaved: boolean;
@@ -88,6 +91,7 @@ export type DocumentController = {
 };
 type OpenDocument = {
   state: DocumentState;
+  openingEditors?: OpeningEditors;
   browserAssembly?: BrowserAssembly;
   initiallyDirty: boolean;
   initialRename?: boolean;
@@ -234,23 +238,51 @@ export default function DesktopWorkspace() {
   const [agents, setAgents] = useState<Agent[]>([]);
   const [detecting, setDetecting] = useState(false);
   const [agentError, setAgentError] = useState('');
-  const detectionInFlight = useRef(false);
-  const detectAgents = useCallback(async (redetect = true) => {
-    if (!window.openpe || detectionInFlight.current) return;
-    detectionInFlight.current = true;
-    setDetecting(true);
-    setAgentError('');
-    try {
-      setAgents(await (await api('agents')).json());
-      if (redetect) resetAgentModelCatalogs();
-    } catch (error) {
-      setAgentError((error as Error).message);
-    } finally {
-      detectionInFlight.current = false;
-      setDetecting(false);
-    }
-  }, []);
-  useEffect(() => void detectAgents(false), [detectAgents]);
+  const detectionInFlight = useRef<AbortController | null>(null);
+  const detectAgents = useCallback(
+    async ({ startup, changed }: { startup?: boolean; changed?: string } = {}) => {
+      if (!window.openpe) return;
+      if (changed) {
+        // The previous CLI's read and choices are invalid even if the new scan fails.
+        detectionInFlight.current?.abort();
+        setAgents((current) => current.filter(({ id }) => id !== changed));
+        agentModelCatalog(changed).reset();
+      } else if (detectionInFlight.current) return;
+      const control = new AbortController();
+      detectionInFlight.current = control;
+      setDetecting(true);
+      setAgentError('');
+      try {
+        const response = await api('agents', {
+          signal: control.signal,
+          headers: { Accept: 'application/x-ndjson, application/json' },
+          cache: 'no-store',
+        });
+        const detected = await readAgentDetection(response, control.signal, (rows) => {
+          // A manual refresh keeps the last verified set until its replacement is complete.
+          if (startup) setAgents(rows);
+        });
+        if (control.signal.aborted) return;
+        setAgents(detected);
+        if (!startup) resetAgentModelCatalogs();
+      } catch (error) {
+        if (!control.signal.aborted) setAgentError((error as Error).message);
+      } finally {
+        if (detectionInFlight.current === control) {
+          detectionInFlight.current = null;
+          setDetecting(false);
+        }
+      }
+    },
+    [],
+  );
+  useEffect(() => {
+    void detectAgents({ startup: true });
+    return () => {
+      detectionInFlight.current?.abort();
+      detectionInFlight.current = null;
+    };
+  }, [detectAgents]);
   const preferencesRef = useRef(preferences);
   preferencesRef.current = preferences;
   const [mounted, setMounted] = useState(false);
@@ -266,10 +298,14 @@ export default function DesktopWorkspace() {
   // their native file grants. Keep their saved positions independent of I/O.
   const pendingRecovery = useRef(new Map<string, DocumentState>());
   const recoveryOrder = useRef(new Map<string, number>());
+  // Home mounts before recovery. Never launch its placeholder provider while
+  // the saved choice is still unknown, or a Workbench catalog in Direct Mode.
+  const workspaceAgents =
+    !rawMode && (loaded || preferences !== defaultAgentPreferences) ? agents : noAgents;
   useEffect(() => {
-    if (loaded && agents.some((agent) => agent.id === preferences.provider && agent.available))
-      loadAgentModelCatalog(preferences.provider);
-  }, [agents, loaded, preferences.provider]);
+    if (workspaceAgents.some((agent) => agent.id === preferences.provider && agent.available))
+      agentModelCatalog(preferences.provider).load(preferences.models[preferences.provider]);
+  }, [workspaceAgents, preferences.provider, preferences.models]);
   const [error, setError] = useState('');
   const [draftStatus, setDraftStatus] = useState('');
   const [presentation, setPresentation] = useState(createWorkspacePresentation);
@@ -296,6 +332,7 @@ export default function DesktopWorkspace() {
   const openingExamples = useRef(new Map<string, {
     signal: AbortSignal;
     report: ProjectOpening['report'];
+    prepare: (source: string) => void;
     result: ReturnType<NonNullable<Window['openpe']>['openDefaultExample']>;
   }>());
   // Retain the queue through development refreshes as well as effect replays.
@@ -510,6 +547,7 @@ export default function DesktopWorkspace() {
           await paintLoading(signal);
           const restored = restoreWorkspace(raw);
           const entries = recoveryPlan(restored);
+          if (entries.length) preloadProjectEditors();
           const pending = new Map(entries.map(({ state }) => [state.id, state]));
           const order = new Map(entries.map(({ state }, index) => [state.id, index]));
           pendingRecovery.current = pending;
@@ -753,15 +791,15 @@ export default function DesktopWorkspace() {
       filename: string,
       unsaved: boolean,
       brief?: HomeBrief,
-      fileId?: string,
+      pendingGrant?: Promise<string>,
       openKey?: string,
       browserAssembly?: BrowserAssembly,
       { projectKey, savedDigest }: SavedProject = {},
     ) => {
       const { signal } = opening;
-      const exampleKey = !fileId && openKey && validExampleKey(openKey) ? openKey : undefined;
+      const exampleKey = !pendingGrant && openKey && validExampleKey(openKey) ? openKey : undefined;
       const bridge = window.openpe;
-      let grant = fileId;
+      let grant: string | undefined;
       let ownsExample = false;
       let retry: DocumentState | undefined;
       const canAdmit = () => {
@@ -782,6 +820,16 @@ export default function DesktopWorkspace() {
         return true;
       };
       try {
+        if (pendingGrant) {
+          // Encode the validated native document while the host accepts it.
+          // Stage reuses that exact immutable input. Even a failed encoding
+          // must collect the grant for the release in the outer finally.
+          try {
+            if (typeof input !== 'function') serializeProject(input);
+          } finally {
+            grant = await pendingGrant;
+          }
+        }
         // A user may start another open from the recovery screen. Settle
         // recovery before testing duplicates, capacity or acquiring a grant.
         if (!ready.current) {
@@ -798,23 +846,54 @@ export default function DesktopWorkspace() {
         let local;
         let project: Project;
         if (bridge && exampleKey) {
+          const readExample = async (source: string) => {
+            opening.report({ label: 'Validating project' });
+            await opening.ready();
+            const checked = importDocumentForAdmission(source);
+            opening.prepareEditors(checked);
+            return checked;
+          };
+          // Explicit example opens can overlap validation, board preparation
+          // and canonical encoding with private history. Keep pending work
+          // outside admission and recovery until the host returns the grant.
+          let prepared: { source: string; project: Promise<Project> } | undefined;
+          const prepare = (source: string) => {
+            if (prepared || signal.aborted || closing.current || quit.current) return;
+            const project = readExample(source).then(async (checked) => {
+              opening.report({ label: 'Opening project' });
+              await opening.ready();
+              serializeProject(checked);
+              return checked;
+            });
+            // The final response observes errors for the exact same input.
+            // A cancelled or failed host request may never consume the task.
+            void project.catch(() => undefined);
+            prepared = { source, project };
+          };
           // A retry can take over the same in-flight native read. Only its
           // latest consumer may adopt or release the shared file grant.
           const result = openingExamples.current.get(exampleKey)?.result ??
-            bridge.openDefaultExample(exampleKey, (progress) => {
-              const current = openingExamples.current.get(exampleKey);
-              if (current?.result === result)
-                current.report({ label: progress ? 'Reading project files' : 'Opening project', progress });
-            });
-          openingExamples.current.set(exampleKey, { signal, report: opening.report, result });
+            bridge.openDefaultExample(
+              exampleKey,
+              (progress) => {
+                const current = openingExamples.current.get(exampleKey);
+                if (current?.result === result)
+                  current.report({ label: progress ? 'Reading project files' : 'Opening project', progress });
+              },
+              (source) => {
+                const current = openingExamples.current.get(exampleKey);
+                if (current?.result === result) current.prepare(source);
+              },
+            );
+          openingExamples.current.set(exampleKey, { signal, report: opening.report, prepare, result });
           ownsExample = true;
           local = await result;
           grant = local.fileId;
           projectKey = local.projectKey;
           if (!canAdmit()) return false;
-          opening.report({ label: 'Validating project' });
-          await opening.ready();
-          project = importDocumentForAdmission(local.source);
+          project = await (prepared && prepared.source === local.source
+            ? prepared.project
+            : readExample(local.source));
         } else {
           if (typeof input === 'function') {
             await opening.ready();
@@ -847,6 +926,7 @@ export default function DesktopWorkspace() {
         // Keep staging, publication and selection together after the last
         // cancellation check. No pending project enters recovery.
         const source = initialProjects.stage(id, project);
+        const openingEditors = opening.takeEditors(initialProjects.get(id, source)!);
         const state: DocumentState = {
           id,
           exampleKey: exampleKey ?? null,
@@ -868,6 +948,7 @@ export default function DesktopWorkspace() {
           ...documentsRef.current,
           {
             state,
+            openingEditors,
             initiallyDirty: state.dirty,
             initialRename: opening.rename,
             browserAssembly,
@@ -1096,37 +1177,51 @@ export default function DesktopWorkspace() {
     },
     [selectDocument, updateDocuments, losesConversations],
   );
-  const changeRawMode = useCallback(async (value: boolean) => {
-    const bridge = window.openpe;
-    if (!bridge) throw new Error('Raw KiCad mode requires the desktop app.');
-    if (switchingMode.current || closing.current || quit.current)
-      throw new Error('Wait for the current workspace operation to finish before switching modes.');
-    if (value === Boolean(pauseWorkspace.current)) return;
-    switchingMode.current = true;
-    try {
-      if (value) {
-        const resume: (() => void)[] = [];
-        pauseWorkspace.current = resume;
-        try {
-          for (const controller of controllers.current.values())
-            resume.push(controller.suspendForWorkspace('The workbench is paused in Raw KiCad mode.'));
-          await writes.current.catch(() => {});
-          await bridge.setRawKiCadMode(true);
-        } catch (error) {
+  const changeRawMode = useCallback(
+    async (value: boolean) => {
+      const bridge = window.openpe;
+      if (!bridge) throw new Error('Direct Mode requires the desktop app.');
+      if (switchingMode.current || closing.current || quit.current)
+        throw new Error(
+          'Wait for the current workspace operation to finish before switching modes.',
+        );
+      if (value === Boolean(pauseWorkspace.current)) return;
+      const pendingDetection = detectionInFlight.current;
+      switchingMode.current = true;
+      try {
+        if (value) {
+          const resume: (() => void)[] = [];
+          pauseWorkspace.current = resume;
+          try {
+            for (const controller of controllers.current.values())
+              resume.push(
+                controller.suspendForWorkspace('The workbench is paused in Direct Mode.'),
+              );
+            await writes.current.catch(() => {});
+            await bridge.setRawKiCadMode(true);
+          } catch (error) {
+            pauseWorkspace.current = null;
+            for (const release of resume) release();
+            throw error;
+          }
+        } else {
+          await bridge.setRawKiCadMode(false);
+          for (const resume of pauseWorkspace.current ?? []) resume();
           pauseWorkspace.current = null;
-          for (const release of resume) release();
-          throw error;
         }
-      } else {
-        await bridge.setRawKiCadMode(false);
-        for (const resume of pauseWorkspace.current ?? []) resume();
-        pauseWorkspace.current = null;
+        resetAgentModelCatalogs();
+        setRawMode(value);
+        if (pendingDetection || detectionInFlight.current) {
+          detectionInFlight.current?.abort();
+          detectionInFlight.current = null;
+          void detectAgents({ startup: true });
+        }
+      } finally {
+        switchingMode.current = false;
       }
-      setRawMode(value);
-    } finally {
-      switchingMode.current = false;
-    }
-  }, []);
+    },
+    [detectAgents],
+  );
   const enterRawMode = useCallback(() => changeRawMode(true), [changeRawMode]);
   const leaveRawMode = useCallback(() => changeRawMode(false), [changeRawMode]);
   useEffect(
@@ -1258,6 +1353,7 @@ export default function DesktopWorkspace() {
               active={active}
               getInitialState={getInitialState}
               getInitialProject={getInitialProject}
+              openingEditors={item?.openingEditors}
               initialBrowserAssembly={item?.browserAssembly}
               fileId={item?.fileId}
               initiallyDirty={item?.initiallyDirty ?? false}
@@ -1278,7 +1374,7 @@ export default function DesktopWorkspace() {
               onDocumentChange={reportDocument}
               registerController={register}
               preferences={preferences}
-              agents={agents}
+              agents={workspaceAgents}
               detecting={detecting}
               agentError={agentError}
               detectAgents={detectAgents}

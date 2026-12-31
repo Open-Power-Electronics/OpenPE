@@ -1384,8 +1384,8 @@ function* prepareBoardMerge(
   return after;
 }
 
-/** Only a requested Layout needs preparation for a first copper edit. A clean
- * admission retains the exact native bytes without building a second tree.
+/** The opening workspace can prepare the first copper edit in idle slices.
+ * Clean admission retains the exact native bytes without requiring this tree.
  * The ordinary edit path also works after any interruption or failure. */
 export function* prepareCleanBoardSource(project: Project): Generator<void> {
   const board = project.pcb;
@@ -1573,10 +1573,14 @@ export function* prepareNativeFilesSnapshot(
   const previousSchematic = parsed?.schematic;
   const original = previousSchematic?.circuit.id === schematic.id ? previousSchematic : undefined;
   const schematicName = original ? rename(original.file.name) : targetStem + '.kicad_sch';
+  // During a private native open the working sheet is the parse itself.
+  // Comparing it to itself would build two identical projections. Editable
+  // imports detach from this parse and still require the full comparison.
   const unchanged =
     original &&
-    (original.fingerprint ??= nativeSchematicFingerprint(project, original.circuit)) ===
-      nativeSchematicFingerprint(project, schematic, original.circuit);
+    (original.circuit === schematic ||
+      (original.fingerprint ??= nativeSchematicFingerprint(project, original.circuit)) ===
+        nativeSchematicFingerprint(project, schematic, original.circuit));
   const projectName = targetStem.split('/').at(-1)!;
   let source: string | SExpr = unchanged
     ? original.file.source

@@ -30,8 +30,14 @@ pending selection. Settings stays open until dismissed, even if file reading
 finishes. File actions that require the new document appear after admission.
 The header and loading detail show the project name. Until the saved name is
 available, use the Recent or example title, or the selected filename without
-its final KiCad extension. The new surface reports schematic editor preparation
-until it mounts. Startup checks for saved drafts, then shows the project name
+its final KiCad extension. Opening also prepares Schematic, Layout, Assembly
+and Source. Schematic becomes usable as soon as it mounts. A quick switch
+can join [work still in progress](../architecture/lifecycle.md#project-opening)
+instead of restarting it. [Assembly](../assembly/scene.md#retained-scenes-and-requests)
+can show the board while detailed components and CAD finish. Background
+Assembly preparation never requests model downloads.
+
+Startup checks for saved drafts, then shows the project name
 and its position in the set during recovery. The [Signal E](../design/foundation.md#brand-signal-e)
 tracks measured bytes when reading an unencoded workspace response, unpacking
 a browser example or reading selected files. Multiple concurrent restores

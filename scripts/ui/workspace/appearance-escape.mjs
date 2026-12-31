@@ -376,13 +376,22 @@ try {
   const applied = await readPalette();
   const theme = dialog.getByRole('combobox', { name: 'Theme', exact: true });
   await openSettings.click();
+  const picker = dialog.getByRole('button', { name: 'Accent color picker', exact: true });
+  const accent = dialog.getByRole('textbox', { name: 'Accent color', exact: true });
+  const palette = dialog.getByRole('dialog', { name: 'Accent color picker', exact: true });
+  const green = palette.getByRole('option', { name: 'Green', exact: true });
+  await picker.press('Enter');
+  assert.equal(await accent.inputValue(), '#47933c');
+  assert.equal(await green.getAttribute('aria-selected'), 'true');
+  assert.equal(
+    await green.evaluate((node) => getComputedStyle(node).backgroundColor),
+    'rgb(71, 147, 60)',
+  );
+  await page.keyboard.press('Escape');
   await theme.click();
   await page.getByRole('option', { name: 'Graphite', exact: true }).click();
   assert.equal(await color.inputValue(), '#f4f6fa', 'The dialog previews the selected preset.');
 
-  const picker = dialog.getByRole('button', { name: 'Accent color picker', exact: true });
-  const accent = dialog.getByRole('textbox', { name: 'Accent color', exact: true });
-  const palette = dialog.getByRole('dialog', { name: 'Accent color picker', exact: true });
   const themeAccent = await accent.inputValue();
   await picker.press('Enter');
   await palette.waitFor();
@@ -408,6 +417,9 @@ try {
   await palette.waitFor({ state: 'hidden' });
   assert.equal(await dialog.isVisible(), true, 'Escape closes only the palette.');
   await picker.click();
+  await green.click();
+  assert.equal(await accent.inputValue(), '#47933c');
+  await picker.press('Enter');
   await palette.getByRole('button', { name: 'Reset', exact: true }).click();
   assert.equal(await accent.inputValue(), themeAccent);
   await picker.click();

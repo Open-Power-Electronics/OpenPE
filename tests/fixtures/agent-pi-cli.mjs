@@ -45,6 +45,7 @@ if (process.argv.includes('--help')) {
   const send = (record) => process.stdout.write(JSON.stringify(record) + '\n');
   const state = {
     model: { provider: 'fixture', id: 'fixture-model', contextWindow: 64000 },
+    ...(mode === 'large-state' && { unused: 'x'.repeat(2_000_001) }),
     thinkingLevel: mode === 'clamped-effort' ? 'high' : requestedEffort || 'medium',
     ...(native &&
       mode !== 'native-session-no-metadata' && {
@@ -98,7 +99,8 @@ if (process.argv.includes('--help')) {
   input.on('line', async (line) => {
     const event = JSON.parse(line);
     if (event.type === 'get_state') {
-      if (mode === 'handshake-hang') return;
+      if (mode === 'handshake-hang' || mode === 'catalog-stalled-state') return;
+      if (mode === 'catalog-eof' || mode === 'catalog-crash') return;
       if (mode === 'native-session-tools') {
         await assert.rejects(
           tools.get('openpe_query').execute('idle', { name: 'core.state' }),
@@ -109,22 +111,41 @@ if (process.argv.includes('--help')) {
       if (prompted && mode === 'native-session-disable') state.autoCompactionEnabled = false;
       send({ id: event.id, type: 'response', command: event.type, success: true, data: state });
     } else if (event.type === 'get_available_models') {
+      if (mode === 'catalog-eof' || mode === 'catalog-crash') {
+        const reply = {
+          id: event.id,
+          type: 'response',
+          command: event.type,
+          success: true,
+          data: { models: [state.model] },
+        };
+        return process.stdout.write(JSON.stringify(reply) + '\n', () =>
+          process.exit(mode === 'catalog-eof' ? 0 : 1),
+        );
+      }
       setTimeout(
         () =>
           send({
             id: event.id,
             type: 'response',
-            command: event.type,
+            command: mode === 'catalog-mismatch' ? 'get_state' : event.type,
             success: true,
             data: {
               models: [
-                ...(mode === 'large-catalog'
-                  ? Array.from({ length: 600 }, (_, index) => ({
+                ...(['large-catalog', 'excessive-catalog'].includes(mode)
+                  ? Array.from({ length: mode === 'large-catalog' ? 2300 : 4097 }, (_, index) => ({
                       provider: 'fixture',
                       id: `catalog-model-${index}`,
                       reasoning: false,
                       input: ['text'],
+                      metadata: 'x'.repeat(900),
                     }))
+                  : []),
+                ...(mode === 'large-catalog'
+                  ? [
+                      { provider: 'public', id: '@group/network+v2', name: 'Common name' },
+                      { provider: 'other', id: 'family/' + 'a'.repeat(260), name: 'Common name' },
+                    ]
                   : []),
                 {
                   ...state.model,
@@ -150,6 +171,9 @@ if (process.argv.includes('--help')) {
                 { provider: 'fixture', id: 'no-reasoning', reasoning: false, input: ['text'] },
                 { provider: 'fixture', id: '--bad' },
                 { provider: 'fixture', id: 'image-only', input: ['image'] },
+                ...(mode === 'catalog-stalled-state'
+                  ? [{ provider: 'fixture', id: 'image-only', name: 'Duplicate', input: ['text'] }]
+                  : []),
               ],
             },
           }),

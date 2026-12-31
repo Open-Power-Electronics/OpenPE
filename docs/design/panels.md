@@ -110,13 +110,25 @@ Pending Source, project close, PCB synchronization and unapplied Assembly drafts
 
 ## List
 
-Search current-sheet reference/resolved Value/Footprint by trimmed case-insensitive substring, preserving order and distinct IDs. Pin search/headings above 32 px rows with a separate 30 px Locate column, ellipses/full accessible text and no horizontal scroll. The body fills the remaining window height and scrolls within the viewport bounds.
+List includes components from the entire open project, starting at **Home** and following every nested [sheet instance](../projects/electrical.md#schematic-hierarchy). Each instance of a shared drawing has its own rows. Matching references stay separate. Multi-sheet projects automatically show a searchable, sortable and filterable **Sheet** column with the same paths as **View → Sheet hierarchy**.
 
-Reopening starts with an empty query. While filtering, show the matching and total counts in the field. Shade the selected part and use a crosshair for Locate. Enter locates only one match. Composition and key repeat cannot locate. Edit opens Properties even for hidden layers. Locate enters Schematic Interaction, centers readably and focuses the canvas without editing. Stale sheet, revision, Source or activation requests cannot locate.
+Double-click a component row to locate it in the active editor. In split view this follows the active pane. Single-click the row or activate its reference to open three **Locate** icons for Schematic, Layout and Assembly. If the active destination is unavailable, double-clicking opens the same popup with unavailable modes disabled.
+
+Hover over an icon to see its action and editor name, for example **Locate at Layout**. Left and Right move between available destinations. Escape returns focus to the reference. The pencil next to the reference opens Properties on the owning sheet even for hidden layers.
+
+**Schematic** opens the owning sheet, enters Interaction, centers the symbol and focuses the canvas. **Layout** and **Assembly** use [component highlighting](#cross-mode-component-highlighting) and need one linked footprint. When **Source** is active, double-clicking opens the symbol record in its owning schematic file. Navigation checks the sheet and symbol identities, project revision, active project, input composition and key repeat.
+
+**Columns** offers ten checkboxes. Ref. stays visible. Value, Footprint and Model start visible. Price, Source, Manufacturer, MPN, Library, Side and Datasheet are optional. Model lists the filenames assigned to the linked footprint, and Side uses its board placement. Library shows the symbol library namespace. Price and Source show the project's own fields without requesting catalog quotes. Missing data displays a dash.
+
+Drag a heading to move the column, or focus it and press Alt + Left or Right. Drag its right edge to resize it. Left and Right on a focused divider adjust the width by 16 px. Escape or pointer cancellation discards a drag. Double-click the divider or press Home to restore automatic sizing. Reopening a saved project restores its [column choices, order and widths](../api/http.md#appearance-settings). **Columns → Reset** restores all three defaults.
+
+Search matches visible data by trimmed, case-insensitive substring. Enter in Search locates a single match in Schematic. **Filters** toggles the column inputs. Active filters combine with each other and Search. Use `=R1` for an exact match, `=` for empty cells, or comparisons such as `>=1uF` for Value and `<0.50` for Price. Hiding a column removes its filter and sort. **Clear column filters** keeps the search query.
+
+Click a data heading to cycle through ascending, descending and original project order. Sort references naturally, group recognized numeric values by unit or currency and leave missing values last. The toolbar and headings stay visible while scrolling. Horizontal scrolling stays inside the table and pins Ref. when it is first and there is room. Reopening clears search, filters and sorting. These controls never edit the design.
 
 ## Annotations
 
-Schematic, Layout and Assembly share the Interaction or Annotation choice within each open project. Source hides the switch and preserves the choice. Switching views keeps marks on their originating drawing. Exiting Annotation or choosing an interaction tool returns the project to Interaction. Analysis picking and pending Assembly edits retain their own tool restrictions.
+Schematic, Layout and Assembly share Interaction and Annotation modes within each open project. [Review mode](../projects/version-history.md#review-mode) is the third switch on the drawing footer. Source hides the switch and preserves the Interaction or Annotation choice. Switching views keeps marks on their originating drawing. Exiting Annotation or choosing an interaction tool returns the project to Interaction. Analysis picking and pending Assembly edits retain their own tool restrictions.
 
 Annotation uses six icons for element, rectangle, freehand, visibility,
 clear and exit. Omit the status caption, count and list button. Keep

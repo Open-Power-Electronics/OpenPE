@@ -52,13 +52,13 @@ defines the selection categories.
 | `workbench.view` | command / document | `{view:'canvas'/'source'/'layout'/'3d'}` | `{view}`; GUI navigation validates/applies pending Source. Agent navigation has review none; leaving Source requires pending edits to be applied separately, while viewing Source retains drafts. In a [split editor](../design/shell.md#split-editor), a visible target receives focus in place. Other targets replace the active view. UI names are Schematic, Source, Layout and Assembly. |
 | `workbench.sourceFile` | command / session | `{name:string}` | `{name}`; exact listed filename, 1–1,024 characters. Requires the originating Source editor to be active, retains pending drafts and rejects Agent selection of restricted model/log files. |
 | `workbench.selection` | command / session | `{ids:string[]}` | `{ids}`; selects visible schematic objects allowed by current selection filters. Unique IDs, at most 30,000. |
-| `workbench.panel` | command / session | `{panel:'parts'/'layers'/'history'/'settings'/null}` | `{panel}`. `history` opens Git without switching editor mode. `layers` enters Schematic and opens Visualization. The GUI validates pending Source first. Agent calls for either panel require applied Source. |
+| `workbench.panel` | command / session | `{panel:'parts'/'layers'/'history'/'settings'/null}` | `{panel}`. `history` opens Review mode. `layers` enters Schematic and opens Visualization. The GUI validates pending Source first. Agent calls for either panel require applied Source. |
 | `project.save` | command / external | `{saveAs?:boolean}` | `{status:'saved'/'cancelled'}`; validates and uses the native dialog/live grant. Default `saveAs` is false. |
 | `project.export` | command / external | `{format:ProjectExportFormat}` | `{status:'exported'/'cancelled'}`. Applies Source, compiles the requested output, then opens its native picker. Preserves the native save destination and baseline. |
 | `enclosure.exportStep` | command / external | `{}` | `{status:'exported',name:string}` or `{status:'cancelled'}`; requires the originating active Assembly view, applied Source, CAD bodies, and the native bridge. Exports the current validated CAD solids through the STEP destination picker; saving is not required. |
 | `versions.list` | query / false | `{offset?:integer}` | `HistoryPage`; offset defaults to 0, range 0–100,000. |
 | `versions.read` | query / false | `{id:string}` | `{source:string}` for a validated reachable Git version. ID is 40–64 lowercase hexadecimal characters. |
-| `versions.create` | command / external | `{message:string}` | `{id:string}`; message length 1–2,000; pending Source and overlapping file operations block creation. |
+| `versions.create` | command / external | `{message:string}` | `{id:string}` for the named tip. Publishes the current project as one snapshot. Playback steps stay out of Git. The input schema accepts 1–2,000 characters, the Git host requires one line of 1–240. Pending Source and overlapping file operations block creation. |
 | `versions.restore` | command / document | `{id:string,file?:string}` | `{id,revision}`; restores a reachable version or one exact native filename from it in one undo edit. The complete candidate passes Source, revision, validation and cancellation gates. Save writes native files. |
 | `project.examples` | query / false | `{}` | Current `{entries:[{id,title,description,section}],warnings}` from the host, without paths/grants. |
 | `project.new` / `project.open` / `project.close` / `project.reveal` | command / session (`reveal`: external) | `{}` | `{status:'requested'}`; shared new-project flow, native picker, unsaved-work close confirmation or Explorer action. |
@@ -97,6 +97,8 @@ type HistoryPage = {
 };
 ```
 
+`date` is the Git commit date. Playback and timeline restore are confined to the active project session. Only the GUI can confirm a timeline restore. The capability accepts no caller-supplied frames or attribution.
+
 `WorkspaceContext` includes bounded layer/grid/viewport, Layout/Assembly presentation, visible controls/errors and resident simulation observations, scoped to its project. Workbench operation messages stay private to the renderer. It does not contain credentials, model bytes or solver logs. View/context capture is not a separate editable design model. Full context contracts are in [`context/`](../../context/agent-workspace-context.ts).
 
 Layout's routing observation reports fixed `obstacleMode: "walk-around"`,
@@ -123,7 +125,7 @@ For gestures with live fill previews, a renderer Worker calculates fill paths wi
 
 ### History and deferred actions
 
-Git operations require the desktop bridge and a live destination grant. `versions.restore` shares the Git window’s single-file and complete-version restore, including exact Model CAD preparation, preservation of saved copper, and one whole-project undo edit. The optional file is an exact name from the reachable version’s native file set. Agent restores preserve protected model and log bytes. Save/export cancellation is a successful result with status `cancelled`, not proof of a write. Save/export/history accept no host paths.
+Git operations require the desktop bridge and a live destination grant. `versions.restore` shares Review mode’s single-file and complete-version restore, including exact Model CAD preparation, preservation of saved copper, and one whole-project undo edit. The optional file is an exact name from the reachable version’s native file set. Agent restores preserve protected model and log bytes. Save/export cancellation is a successful result with status `cancelled`, not proof of a write. Save/export/history accept no host paths.
 
 Workspace requests return before dialogs/navigation finish, so `{status:'requested'}` does not claim a completed close/open. The live Agent adapter acknowledges only after a successful tool-result POST; local callers acknowledge automatically. `afterResult` dispatches on the next task after acknowledgement and retains the original cancellation authority until then. Failed delivery, Stop, changed revisions, inactive origins and disposed/suspended registrations prevent dispatch. Once started, native picker cancellation and close decisions follow the GUI flow. Opening another project never transfers the originating run's authority to it; subsequent tools remain scoped to the original project. New/open/close/Explorer requests require the active desktop editor and no conflicting file operation or confirmation.
 
@@ -177,7 +179,7 @@ While the project has a [project folder](#project-folder), files that Git ignore
 
 ## Project folder
 
-A project has at most one folder that its Agent can search and read. The user chooses it in the native dialog. These queries are registered only while the project has a folder. Their owner is `host` and their mutation is `false`. No capability or bridge call writes to the folder. Raw KiCad and browser development have no project folder.
+A project has at most one folder that its Agent can search and read. The user chooses it in the native dialog. These queries are registered only while the project has a folder. Their owner is `host` and their mutation is `false`. No capability or bridge call writes to the folder. Direct Mode and browser development have no project folder.
 
 <!-- prettier-ignore -->
 | ID | Input | Result |

@@ -146,9 +146,16 @@ function desktopStartup({
         constructor(...args: unknown[]) {
           exampleRoots.push(args[0] as string);
         }
-        async openDefault(key: unknown, { checkOrigin }: { checkOrigin: () => void }) {
+        async openDefault(
+          key: unknown,
+          { checkOrigin, onSnapshot }: {
+            checkOrigin: () => void;
+            onSnapshot?: (source: string) => void;
+          },
+        ) {
           opened.push(key);
           if (key === 'first') await gate;
+          onSnapshot?.('validated example');
           checkOrigin();
           return { key };
         }
@@ -584,6 +591,23 @@ test('desktop Home grants no examples and separate opens do not wait for each ot
   assert.deepEqual(changed, Array(3).fill('openpe:recent-changed'));
 });
 
+test('only an opted-in, current example request receives a snapshot before its result', async () => {
+  const startup = desktopStartup();
+  await startup.bootstrap;
+  const sender = startup.window.webContents;
+  const updates: unknown[][] = [];
+  Object.assign(sender.mainFrame, { send: (...args: unknown[]) => updates.push(args) });
+  const event = { sender, senderFrame: sender.mainFrame };
+  const open = startup.handlers.get('openpe:open-default-example')!;
+  await assert.rejects(async () => open(event, 'second', undefined, true), /snapshot request/);
+  await assert.rejects(async () => open(event, 'second', 7, 'yes'), /snapshot request/);
+  await assert.rejects(async () => open(event, 'second', 0, true), /progress request/);
+  await open(event, 'second', 7);
+  assert.deepEqual(updates, []);
+  await open(event, 'second', 8, true);
+  assert.deepEqual(updates, [['openpe:example-snapshot', 8, 'validated example']]);
+});
+
 for (const reason of ['did-start-navigation', 'render-process-gone', 'closed']) {
   test(`an outstanding example open cannot record recent use after ${reason}`, async () => {
     const startup = desktopStartup();
@@ -591,7 +615,7 @@ for (const reason of ['did-start-navigation', 'render-process-gone', 'closed']) 
     const { webContents } = startup.window;
     const event = { sender: webContents, senderFrame: webContents.mainFrame };
     const open = startup.handlers.get('openpe:open-default-example')!;
-    const first = open(event, 'first') as Promise<unknown>;
+    const first = open(event, 'first', 8, true) as Promise<unknown>;
     if (reason === 'closed') startup.window.emit(reason);
     else webContents.emit(reason, { isMainFrame: true, isSameDocument: false });
     startup.release();

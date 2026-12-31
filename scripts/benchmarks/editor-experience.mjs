@@ -1982,7 +1982,7 @@ try {
           const sidebarInitiallyVisible =
             (await button('Toggle right sidebar').getAttribute('aria-pressed')) === 'true';
           if (sidebarInitiallyVisible) await button('Toggle right sidebar').click();
-          await runCanvasAction(page, 'Fit board to canvas');
+          await runCanvasAction(page, 'Fit board');
           await settle();
           const viewport = await layout.boundingBox();
           const pivot = await screen(centre);
@@ -2174,7 +2174,7 @@ try {
             return { previewRemoved: true, dirty: false };
           });
           if (sidebarInitiallyVisible) await button('Toggle right sidebar').click();
-          await runCanvasAction(page, 'Fit board to canvas');
+          await runCanvasAction(page, 'Fit board');
           await settle();
         }
         if (trackEnabled || trackPacedEnabled) {
@@ -2342,7 +2342,7 @@ try {
               'Dragging extends original spans without extra reconnect doglegs.',
             );
           };
-          await runCanvasAction(page, 'Fit board to canvas');
+          await runCanvasAction(page, 'Fit board');
           const midpoint = { x: (track.start.x + track.end.x) / 2, y: track.start.y };
           const screen = (point) =>
             layout.evaluate((svg, point) => {

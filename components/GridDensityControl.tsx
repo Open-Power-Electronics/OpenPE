@@ -55,6 +55,7 @@ export default function GridDensityControl({
 }: GridDensitySettings & { label?: string; children?: ReactNode }) {
   return (
     <span className="grid-density">
+      {children}
       <Select
         label={label}
         icon={<Grid3X3 size={14} aria-hidden="true" />}
@@ -73,7 +74,6 @@ export default function GridDensityControl({
         ]}
         onChange={(value) => onChange(value === 'off' ? null : Number(value))}
       />
-      {children}
     </span>
   );
 }

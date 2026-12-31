@@ -22,6 +22,13 @@ for (const file of [
 ]) {
   const native = await nativeProject.readNativeProject(path.resolve(file));
   sources.push(serializeProject(projectFromNativeFiles(native)));
+  if (file.endsWith('hierarchy.kicad_pro')) {
+    const sheet = native.files.find((entry) => entry.name === 'sense-divider.kicad_sch');
+    const changed = structuredClone(native);
+    changed.files.find((entry) => entry.name === sheet.name).source =
+      sheet.source.replace('(property "Value" "90k"', '(property "Value" "82k"');
+    sources.push(serializeProject(projectFromNativeFiles(changed)));
+  }
 }
 const bundle = await build({
   stdin: {
@@ -29,19 +36,20 @@ const bundle = await build({
       import React from 'react';
       import {createRoot} from 'react-dom/client';
       import {flushSync} from 'react-dom';
-      import Dialog from './components/Dialog';
       import Comparison from './components/schematic/SchematicComparison';
+      import {parseProject} from './lib/project/model';
       const root = createRoot(document.getElementById('root'));
       let state = {};
       window.renderComparison = (next) => {
         state = {...state, ...next};
-        flushSync(() => root.render(<Dialog title="Git" className="project-history-dialog" open={state.open}
-          onClose={() => window.renderComparison({open: false})}>
-          <section className="project-history-view">
-            <Comparison active={state.open} beforeSource={state.source} afterSource={state.source}
+        if (next.source) state.project = parseProject(next.source);
+        if (next.edited) state.next = parseProject(next.edited);
+        flushSync(() => root.render(<section hidden={!state.open} className="project-history-view" style={{height:'100vh'}}>
+            <Comparison active={state.open} split before={state.project} after={state.next || state.project}
+              changedFiles={new Set(state.next ? ['sense-divider.kicad_sch'] : [])}
               beforeLabel="init" afterLabel="Worktree"/>
           </section>
-        </Dialog>));
+        ));
       };
     `,
     resolveDir: process.cwd(),
@@ -109,15 +117,15 @@ try {
     await page.evaluate((theme) => {
       document.documentElement.dataset.theme = theme;
     }, theme);
-    // The comparison mounts synchronously inside a closed dialog, before showModal.
+    // Fit only the visible drawing, then keep the user's view across hide and reveal.
     await page.evaluate((source) => window.renderComparison({ open: true, source }), sources[0]);
     await checkFitted();
     await page.screenshot({ path: `${uiOutput}/schematic-comparison-native-${theme}.png` });
     const fitted = await drawings.nth(0).getAttribute('viewBox');
-    await comparison.getByRole('button', { name: 'Zoom in comparison', exact: true }).click();
+    await drawings.nth(0).press('=');
     const zoomed = await drawings.nth(0).getAttribute('viewBox');
     assert.notEqual(zoomed, fitted);
-    await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
+    await page.evaluate(() => window.renderComparison({open: false}));
     await page.evaluate(() => window.renderComparison({ open: true }));
     await comparison.waitFor();
     assert.equal(
@@ -125,13 +133,13 @@ try {
       zoomed,
       'Reopening preserves the camera.',
     );
-    await comparison.getByRole('button', { name: 'Fit comparison', exact: true }).click();
+    await drawings.nth(0).press('Space');
     await checkFitted();
-    await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
+    await page.evaluate(() => window.renderComparison({open: false}));
     await page.evaluate((source) => window.renderComparison({ source }), sources[1]);
     await page.evaluate(() => window.renderComparison({ open: true }));
     await checkFitted();
-    await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
+    await page.evaluate(() => window.renderComparison({open: false}));
   }
   await page.evaluate((source) => window.renderComparison({ source, open: true }), sources[2]);
   await checkFitted();
@@ -164,18 +172,26 @@ try {
   await page.screenshot({ path: `${uiOutput}/schematic-comparison-sheet-thumbnails.png` });
   const previews = comparison.locator('[data-schematic-sheet-preview]');
   const frames = comparison.locator('.schematic-sheet-frame');
-  const zoomOut = comparison.getByRole('button', { name: 'Zoom out comparison', exact: true });
-  for (let step = 0; step < 12 && (await previews.count()); step++) await zoomOut.click();
+  for (let step = 0; step < 12 && (await previews.count()); step++)
+    await drawings.nth(0).press('-');
   assert.equal(await previews.count(), 0, 'Zooming out hides both panes’ child thumbnails.');
   assert.equal(await frames.count(), 4, 'Both panes retain the root sheet frames.');
-  await comparison.getByRole('button', { name: 'Fit comparison', exact: true }).click();
+  await drawings.nth(0).press('Space');
   await checkFitted();
   await waitForAsync(page, () => document.querySelectorAll(
     '.schematic-compare-pane [data-schematic-sheet-preview]',
   ).length === 4);
+  await page.evaluate((edited) => window.renderComparison({ edited }), sources[3]);
+  await comparison.getByText('Changed 1', { exact: true }).waitFor();
+  const chooser = comparison.getByRole('combobox', { name: 'Schematic sheet' });
+  assert.match(await chooser.innerText(), /Sense Divider/);
+  assert.ok((await drawings.nth(1).textContent()).includes('82k'));
+  await chooser.click();
+  await page.getByRole('option', { name: 'Root', exact: true }).click();
+  await checkFitted();
   assert.deepEqual(errors, []);
   console.log(
-    'PASS: native comparisons fit after dialog reveal, preserve cameras on reopen, and hide and restore child thumbnails with zoom.',
+    'PASS: native comparisons fit on reveal, preserve cameras on reopen, and hide and restore child thumbnails with zoom.',
   );
 } catch (error) {
   if (page) {

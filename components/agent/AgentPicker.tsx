@@ -2,16 +2,11 @@ import AgentLogo from './AgentLogo';
 import { agentVersion } from './agent-version';
 import Select from '../Select';
 import { agentProviders } from '@/lib/agent/providers';
+import type { Agent } from '@/lib/agent/discovery';
 
 export type AgentPickerProps = {
   provider: string;
-  agents: {
-    id: string;
-    available: boolean;
-    installed?: boolean;
-    version?: string;
-    error?: string;
-  }[];
+  agents: Agent[];
   onChange: (provider: string) => void;
   disabled: boolean;
 };
@@ -25,8 +20,9 @@ export default function AgentPicker({
 }: AgentPickerProps & { compact?: boolean }) {
   function description(id: string) {
     const agent = agents.find((entry) => entry.id === id);
-    if (agent?.installed && !agent.available) return 'CLI detected · unavailable';
-    if (!agent?.available) return 'CLI not detected';
+    if (!agent) return 'CLI status unknown';
+    if (agent.installed && !agent.available) return 'CLI detected · unavailable';
+    if (!agent.available) return 'CLI not detected';
     const version = agentVersion(agent.version);
     return `CLI detected${version ? ` · ${version}` : ''}`;
   }

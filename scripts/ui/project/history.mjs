@@ -14,6 +14,7 @@ import {
   serializeProject,
 } from '../../../server/generated/project-format.mjs';
 import { createCheckOutput } from '../../test-support/output.mjs';
+import { checkHistoryShortcuts, waitForHistoryBar } from '../../test-support/history-bar.mjs';
 
 const uiOutput = await createCheckOutput(import.meta.url);
 
@@ -192,53 +193,125 @@ try {
     });
   const button = (name) => page.getByRole('button', { name, exact: true });
   async function checkGitPlacement() {
-    await button('Git').waitFor();
+    await button('Review mode').waitFor();
     assert.equal(
-      await button('Git').evaluate((el) => el.previousElementSibling?.getAttribute('aria-label')),
-      'List',
-      'Git immediately follows List.',
+      await button('Review mode').evaluate((el) =>
+        el.previousElementSibling?.getAttribute('aria-label'),
+      ),
+      'Annotation mode',
     );
-    const parts = await button('List').boundingBox();
-    const git = await button('Git').boundingBox();
-    assert.ok(git.x >= parts.x + parts.width && Math.abs(git.y - parts.y) < 1);
-    assert.equal(await page.locator('.editor-view-switch-host > button').count(), 0);
+    assert.equal(await page.locator('.editor-mode-actions [aria-label="Review mode"]').count(), 0);
+    const a = await button('Annotation mode').boundingBox();
+    const h = await button('Review mode').boundingBox();
+    assert.ok(h.x >= a.x + a.width && Math.abs(h.y - a.y) < 1);
   }
   await checkGitPlacement();
-
-  await button('Git').click();
-  const history = page.getByRole('region', { name: 'Git', exact: true });
+  await button('Review mode').click();
+  const history = page.getByRole('region', { name: 'Design history', exact: true });
   const comparison = history.getByRole('region', { name: 'Schematic comparison', exact: true });
-  await history.getByLabel(changedCount, { exact: true }).waitFor();
-  assert.equal(await page.getByRole('dialog', { name: 'Git', exact: true }).count(), 1);
-  assert.equal(await button('Git').getAttribute('aria-expanded'), 'true');
+  await history.waitFor();
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  assert.equal(await page.locator('.chat-panel:visible').count(), 1);
+  assert.equal(await page.locator('.nav-rail:visible').count(), 1);
+  assert.equal(await page.locator('.editor-mode-bar:visible').count(), 1);
   assert.equal(await button('Schematic').getAttribute('aria-pressed'), 'true');
-  assert.equal(
-    await page.getByRole('group', { name: 'Editor view', exact: true }).getByRole('button').count(),
-    4,
-  );
-  const closeGit = () =>
-    page
-      .getByRole('dialog', { name: 'Git', exact: true })
-      .getByRole('button', { name: 'Close dialog', exact: true })
-      .click();
+  const bar = history.locator('.history-bar');
+  const records = bar.getByRole('group', { name: 'Commit history' });
+  const tools = bar.getByRole('toolbar', { name: 'Review tools' });
+  const settled = () => waitForHistoryBar(page);
+  assert.equal(await records.isVisible(), false);
+  assert.equal(await history.getByRole('slider').count(), 0);
+  assert.equal(await history.getByRole('textbox').count(), 0);
+  assert.ok((await history.getByRole('toolbar').boundingBox()).height <= 44);
+  await page.keyboard.press('Control+Shift+s');
+  await page.locator('.chat-panel:visible').waitFor({ state: 'hidden' });
+  const openVersions = async () => {
+    if (!(await records.isVisible())) await button('Commit history').click();
+    await records.waitFor();
+    await settled();
+  };
+  await settled();
+  const compact = await bar.boundingBox();
+  const back = button('Back to review tools');
+  const initialBounds = await history.boundingBox();
+  const footer = page.locator('.file-editor-surface[data-active] footer.status-bar');
+  const docked = await footer.boundingBox();
+  const timeline = tools.getByRole('button', { name: 'Playback timeline' });
+  assert.equal(await bar.getByRole('button', { name: 'Play history' }).count(), 0);
+  assert.equal(await bar.getByRole('combobox', { name: 'Playback speed' }).count(), 0);
+  await checkHistoryShortcuts(bar);
+  assert.ok(compact.y + compact.height < docked.y);
+  assert.equal(await tools.getByRole('button').count(), 5);
+  assert.equal(await timeline.locator('svg > *').count(), 1);
+  const grip = button('Move review toolbar');
+  const handle = await grip.boundingBox();
+  await page.mouse.move(handle.x + 8, handle.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + 93, handle.y - 52, { steps: 4 });
+  await page.mouse.up();
+  assert.deepEqual(await bar.boundingBox(), { ...compact, x: compact.x + 85, y: compact.y - 64 });
+  await grip.dispatchEvent('keydown', { key: 'Home', keyCode: 229 });
+  assert.equal((await bar.boundingBox()).x, compact.x + 85);
+  await grip.press('Home');
+  assert.deepEqual(await bar.boundingBox(), compact);
+  await bar.evaluate((el) => {
+    window.historyBarSizes = [];
+    window.historySizeObserver = new ResizeObserver(() =>
+      window.historyBarSizes.push([el.offsetWidth, el.offsetHeight]),
+    );
+    window.historySizeObserver.observe(el);
+  });
+  await openVersions();
+  assert.equal(await comparison.isVisible(), false, 'Browsing commits leaves the drawing alone.');
+  await records.getByRole('button', { name: 'Worktree', exact: true }).click();
+  await comparison.waitFor();
+  const closeGit = async () => {
+    if (await back.isVisible()) await back.click();
+    await button('Exit review').click();
+  };
+  const openGit = async () => {
+    await page.keyboard.press('ControlOrMeta+6');
+    await history.waitFor();
+  };
   const reopenGit = async () => {
     await closeGit();
-    await button('Git').click();
+    await openGit();
   };
   assert.equal(await button('Refresh version history').count(), 0);
   assert.equal(
-    await history
+    await records
       .getByRole('button', { name: 'Worktree', exact: true })
       .getAttribute('aria-current'),
     'true',
   );
   assert.equal(await page.locator('.project-navigation .dirty-dot').count(), 0);
-  const sidebar = await history.locator('.history-sidebar').boundingBox();
-  const content = await history.locator('.history-comparison').boundingBox();
+  await settled();
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  assert.equal(await tools.count(), 0);
+  assert.equal(await back.count(), 1);
+  const expanded = await bar.boundingBox();
+  assert.ok(expanded.width > compact.width && expanded.height > compact.height);
+  const sizes = await page.evaluate(() => {
+    window.historySizeObserver.disconnect();
+    return window.historyBarSizes;
+  });
   assert.ok(
-    sidebar.x + sidebar.width <= content.x + 1,
-    'The worktree and versions stay left of the comparison.',
+    sizes.some(
+      ([w, h]) =>
+        w > compact.width && w < expanded.width && h > compact.height && h < expanded.height,
+    ),
+    'The original bar grows through intermediate widths and heights.',
   );
+  assert.deepEqual(await history.boundingBox(), initialBounds);
+  assert.deepEqual(await footer.boundingBox(), docked);
+  await back.click();
+  await records.waitFor({ state: 'hidden' });
+  assert.equal(
+    await button('Commit history').evaluate((el) => el === document.activeElement),
+    true,
+  );
+  await settled();
+  assert.deepEqual(await bar.boundingBox(), compact);
   const panes = comparison.locator('.schematic-compare-pane');
   const drawings = panes.locator('svg[role="img"]');
   async function checkSchematicComparison(theme) {
@@ -256,12 +329,19 @@ try {
         await part.locator('.symbol-graphic').evaluate((el) => getComputedStyle(el).color),
         colour,
       );
-      const unchanged = panes.nth(side).locator('[data-compare-part]:not([data-change]) .symbol-graphic').first();
+      const unchanged = panes
+        .nth(side)
+        .locator('[data-compare-part]:not([data-change]) .symbol-graphic')
+        .first();
       const channels = await unchanged.evaluate((el) => getComputedStyle(el).color.match(/\d+/g));
-      assert.ok(channels && new Set(channels.slice(0, 3)).size === 1, 'Unchanged symbols are gray.');
+      assert.ok(
+        channels && new Set(channels.slice(0, 3)).size === 1,
+        'Unchanged symbols are gray.',
+      );
     }
+    await drawings.nth(0).press('Space');
     const initialView = await drawings.nth(0).getAttribute('viewBox');
-    await comparison.getByRole('button', { name: 'Zoom in comparison', exact: true }).click();
+    await drawings.nth(0).press('=');
     assert.notEqual(await drawings.nth(0).getAttribute('viewBox'), initialView);
     assert.equal(
       await drawings.nth(0).getAttribute('viewBox'),
@@ -278,32 +358,51 @@ try {
       await drawings.nth(0).getAttribute('viewBox'),
       await drawings.nth(1).getAttribute('viewBox'),
     );
-    await comparison.getByRole('button', { name: 'Fit comparison', exact: true }).click();
+    await drawings.nth(0).press('Space');
     assert.equal(await drawings.nth(0).getAttribute('viewBox'), initialView);
     await page.screenshot({ path: `${uiOutput}/project-history-` + theme + '.png' });
   }
+  const compare = button('Compare versions');
+  assert.equal(await history.getByRole('slider').count(), 0);
+  assert.equal(await drawings.count(), 1, 'Git opens on a single playback frame.');
+  await compare.click();
   await checkSchematicComparison('light');
-  const files = history.getByRole('navigation', { name: 'Changed files' });
-  const versionsPanel = history.getByRole('navigation', { name: 'Project versions' });
+  const headers = page.locator('.editor-mode-bar:visible');
+  const footers = history.locator('.history-surface .status-bar:visible');
+  assert.equal(await headers.count(), 2);
+  assert.equal(await footers.count(), 2);
+  for (const i of [0, 1]) {
+    const header = await headers.nth(i).boundingBox();
+    const status = await footers.nth(i).boundingBox();
+    assert.equal(header.x, status.x);
+    assert.equal(header.width, status.width);
+    assert.equal(status.y, docked.y);
+  }
+  assert.equal(await button('Review mode').count(), 2);
+  await grip.press('ArrowUp');
+  assert.ok(
+    await timeline.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    }),
+    'The shared divider does not intercept the timeline button.',
+  );
+  await grip.dblclick();
+  const rightTab = page
+    .getByRole('group', { name: 'Right editor view' })
+    .getByRole('button', { name: 'Schematic', exact: true });
+  await openVersions();
+  await records.getByLabel(changedCount, { exact: true }).waitFor();
+  const files = records.getByRole('navigation', { name: 'Changed files' });
+  const versionsPanel = records.getByRole('navigation', { name: 'Project versions' });
   assert.deepEqual(
     await files.locator('button strong').allTextContents(),
     [...changedNames].sort((a, b) => a.localeCompare(b)),
   );
   const fileBounds = await files.boundingBox(),
     versionBounds = await versionsPanel.boundingBox();
-  const composerBounds = await history.locator('.history-create').boundingBox();
-  assert.ok(
-    composerBounds.y + composerBounds.height <= fileBounds.y + 1,
-    'Commit composer sits above the changed files.',
-  );
-  assert.ok(
-    (await history.locator('.history-graph-node').count()) >= 2,
-    'Local history renders a commit timeline.',
-  );
-  assert.ok(
-    fileBounds.y + fileBounds.height <= versionBounds.y + 1,
-    'Changed files appear above history.',
-  );
+  assert.ok((await records.locator('.history-graph-node').count()) >= 2);
+  assert.ok(versionBounds.y + versionBounds.height <= fileBounds.y + 1);
   const fileRows = await files.locator('.history-file-open').all();
   for (let index = 0; index < fileRows.length; index++) {
     const row = await fileRows[index].boundingBox();
@@ -351,19 +450,24 @@ try {
     (await fileComparison.getByRole('region', { name: 'After file' }).innerText()).includes('1k'),
   );
   await page.screenshot({ path: `${uiOutput}/project-history-files-light.png` });
-  await button('Source comparison').click();
+  assert.equal(await button('Source').count(), 2);
   assert.equal(
     await fileComparison.locator('.history-file-heading strong').innerText(),
     'rc.kicad_sch',
   );
-  await button('Schematic comparison').click();
+  await rightTab.click();
+  await back.click();
+  await button('New commit').click();
   const versionName = history.getByLabel('Commit message');
   await versionName.fill('Composition draft');
   await versionName.dispatchEvent('compositionstart');
+  await back.click();
+  assert.ok(await versionName.isVisible(), 'IME cannot leave the draft.');
+  assert.equal(await tools.count(), 0);
   await button('Commit').click();
   await versionName.dispatchEvent('keydown', { key: 'Enter', ctrlKey: true, keyCode: 229 });
   await page.keyboard.press('Escape');
-  assert.equal(await history.isVisible(), true, 'IME Escape keeps the Git window open.');
+  assert.equal(await history.isVisible(), true, 'IME Escape keeps the Git workspace open.');
   for (const key of ['Enter', 'Escape', 's'])
     await versionName.dispatchEvent('keydown', { key, keyCode: 229, ctrlKey: key === 's' });
   assert.equal(await page.evaluate(() => window.testHistory.creates.length), 0);
@@ -383,13 +487,15 @@ try {
     false,
     'Key code 229 Escape is consumed even without a composition event.',
   );
-  const versions = history.getByRole('navigation', { name: 'Project versions' });
+  await back.click();
+  await openVersions();
+  const versions = records.getByRole('navigation', { name: 'Project versions' });
   await versions.getByRole('button').filter({ hasText: 'Tune resistor' }).click();
   await versions
     .locator('button[aria-current="true"]')
     .filter({ hasText: 'Tune resistor' })
     .waitFor();
-  await history.getByLabel(changedCount, { exact: true }).waitFor();
+  await records.getByLabel(changedCount, { exact: true }).waitFor();
   assert.equal(await comparison.locator('.schematic-compare-pane > header').count(), 0);
   const restore = button('Restore rc.kicad_sch');
   const schematicRow = files.getByRole('button', { name: 'Modified · rc.kicad_sch', exact: true });
@@ -422,13 +528,17 @@ try {
   assert.equal(await readSource(page), nativeBefore.get('rc.kicad_pcb'));
   await projectFiles.getByRole('button', { name: 'rc.kicad_sch', exact: true }).click();
   await button('Schematic').click();
-  await button('Undo').click();
+  await page.getByTestId('schematic-canvas').waitFor();
+  await button('Undo').press('Enter');
   if (await history.isVisible()) await closeGit();
   await button('Source').click();
   assert.equal(await readSource(page), nativeSchematic(source));
   assert.equal(await page.locator('.project-navigation .dirty-dot').count(), 0);
-  await button('Git').click();
+  await openGit();
+  await button('Commit history').click();
   await versions.getByRole('button').filter({ hasText: 'Tune resistor' }).click();
+  await back.click();
+  await compare.click();
   await button('Restore version').press('Enter');
   await history.getByText('Version restored. Save to write it to disk.', { exact: true }).waitFor();
   await closeGit();
@@ -440,12 +550,38 @@ try {
   assert.equal(await readSource(page), changedBoard.source);
   await projectFiles.getByRole('button', { name: 'rc.kicad_sch', exact: true }).click();
   await button('Schematic').click();
-  await button('Undo').click();
+  await page.getByTestId('schematic-canvas').waitFor();
+  await button('Undo').press('Enter');
   await button('Source').click();
   assert.equal(await readSource(page), nativeSchematic(source));
   assert.equal(await page.locator('.project-navigation .dirty-dot').count(), 0);
+  await openGit();
+  await timeline.click();
+  const slider = bar.getByRole('slider', { name: 'History timeline' });
+  const rewind = button('Restore this point');
+  await slider.press('End');
+  assert.equal(await rewind.isDisabled(), true);
+  await slider.press('ArrowLeft');
+  await rewind.click();
+  const review = page.getByRole('dialog', { name: 'Restore this point?' });
+  await review.getByText('Discard 1 later edit permanently?').waitFor();
+  const confirm = review.getByRole('button', { name: 'Restore', exact: true });
+  await confirm.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
+  await review.getByRole('button', { name: 'Cancel' }).click();
+  assert.equal(await page.locator('.project-navigation .dirty-dot').count(), 0);
+  await rewind.click();
+  await confirm.click();
+  await history.waitFor({ state: 'hidden' });
+  assert.equal(await button('Interaction mode').getAttribute('aria-pressed'), 'true');
+  assert.equal(await button('Redo').isDisabled(), true);
+  await button('Source').click();
+  assert.equal(await readSource(page), nativeSchematic(changedSource));
+  await button('Schematic').click();
+  await button('Undo').click();
+  await button('Source').click();
+  assert.equal(await readSource(page), nativeSchematic(source));
   await fillSource(page, '(kicad_sch (unfinished');
-  await button('Git').click();
+  await page.keyboard.press('ControlOrMeta+6');
   assert.equal(await button('Source').getAttribute('aria-pressed'), 'true');
   assert.equal(await history.isVisible(), false, 'Invalid Source blocks entering Git.');
   assert.equal(await readSource(page), '(kicad_sch (unfinished');
@@ -462,46 +598,60 @@ try {
   await fileMenuAction(page, 'Discard changes');
   await discard.getByRole('button', { name: 'Discard', exact: true }).click();
   assert.equal(await readSource(page), nativeSchematic(source));
-  await button('Git').click();
-  await history.getByLabel(changedCount, { exact: true }).waitFor();
+  await openGit();
+  await compare.click();
+  await openVersions();
+  await records.getByLabel(changedCount, { exact: true }).waitFor();
   await versions.getByRole('button', { name: 'Worktree', exact: true }).click();
+  await back.click();
+  await button('New commit').click();
   await versionName.fill('Documented baseline');
   await versionName.press('Control+Enter');
   await history.getByText('Version created.', { exact: true }).waitFor();
-  await history.getByLabel('0 changed files', { exact: true }).waitFor();
-  await button('Source comparison').click();
-  await history.getByText('No file changes', { exact: true }).waitFor();
+  await compare.click();
+  await openVersions();
+  await records.getByLabel('0 changed files', { exact: true }).waitFor();
+  await records.getByText('No changed files', { exact: true }).waitFor();
   await page.screenshot({ path: `${uiOutput}/project-history-empty-light.png` });
-  await button('Schematic comparison').click();
+  await rightTab.click();
   assert.equal(await page.evaluate(() => window.testHistory.creates.length), 1);
   assert.equal(await page.locator('.project-navigation .dirty-dot').count(), 0);
   await closeGit();
   await button('Settings').click();
   await page.getByRole('radio', { name: 'Dark', exact: true }).check();
   await button('Done').click();
-  await button('Git').click();
-  await button('Source comparison').click();
-  await history.getByText('No file changes', { exact: true }).waitFor();
+  await openGit();
+  await compare.click();
+  await openVersions();
+  await versions.getByRole('button', { name: 'Worktree', exact: true }).click();
+  await records.getByText('No changed files', { exact: true }).waitFor();
   await page.screenshot({ path: `${uiOutput}/project-history-empty-dark.png` });
   await versions.getByRole('button').filter({ hasText: 'Tune resistor' }).click();
   await files.getByRole('button', { name: 'Modified · rc.kicad_sch', exact: true }).click();
   await fileComparison.waitFor();
   await page.screenshot({ path: `${uiOutput}/project-history-files-dark.png` });
-  await button('Schematic comparison').click();
+  await rightTab.click();
   await checkSchematicComparison('dark');
-  await comparison.getByRole('button', { name: 'Zoom in comparison', exact: true }).click();
+  await drawings.nth(0).press('=');
   const retainedView = await drawings.nth(0).getAttribute('viewBox');
+  await back.click();
+  await button('New commit').click();
   await versionName.fill('Retained draft');
   if (await history.isVisible()) await closeGit();
   await button('Source').click();
-  await button('Git').click();
+  await openGit();
   await history.waitFor();
   await page.waitForFunction(
     () => document.querySelector('.project-history-view').getAttribute('aria-busy') === 'false',
   );
+  await button('New commit').click();
   assert.equal(await versionName.inputValue(), 'Retained draft');
+  await back.click();
+  await button('Commit history').click();
+  await versions.getByRole('button', { name: 'Worktree', exact: true }).click();
+  await comparison.waitFor();
   assert.equal(await drawings.nth(0).getAttribute('viewBox'), retainedView);
-  assert.equal(await versions.locator('[aria-current="true"] strong').innerText(), 'Tune resistor');
+  assert.equal(await versions.locator('[aria-current="true"] strong').innerText(), 'Worktree');
   await page.evaluate(() => {
     window.testHistory.fail = true;
   });
@@ -512,14 +662,16 @@ try {
     window.testHistory.needsSave = true;
   });
   await reopenGit();
-  await history.getByText('Save to start version history.', { exact: true }).waitFor();
+  await button('New commit').click();
+  const saveNotice = history.getByText('Save once to enable Git commits.', { exact: true });
+  await saveNotice.waitFor();
   await button('Save project').click();
-  await history.getByText('Save to start version history.', { exact: true }).waitFor();
+  await saveNotice.waitFor();
   await page.evaluate(() => {
     window.testHistory.saveCancelled = false;
   });
   await button('Save project').click();
-  await comparison.waitFor();
+  await saveNotice.waitFor({ state: 'hidden' });
   await page.evaluate((source) => {
     window.testHistory.versions.unshift({
       id: 'd'.repeat(40),
@@ -529,9 +681,17 @@ try {
     });
   }, labelSource);
   await reopenGit();
+  await button('Commit history').click();
+  await versions.getByRole('button').filter({ hasText: 'Replace net label' }).click();
+  assert.equal(await drawings.count(), 1);
+  await back.click();
+  await compare.click();
+  await openVersions();
   await versions.getByRole('button').filter({ hasText: 'Replace net label' }).click();
   await comparison.getByText('Added 1', { exact: true }).waitFor();
   await comparison.getByText('Removed 1', { exact: true }).waitFor();
+  await back.click();
+  assert.equal(await drawings.count(), 2);
   assert.equal(
     await comparison
       .getByRole('region', { name: 'After schematic', exact: true })
@@ -539,35 +699,48 @@ try {
       .getAttribute('data-change'),
     'added',
   );
-  for (const [kind, label] of [['added', 'Added 1'], ['removed', 'Removed 1']]) {
+  for (const [kind, label] of [
+    ['added', 'Added 1'],
+    ['removed', 'Removed 1'],
+  ]) {
     const net = drawings.locator(`[data-compare-id][data-change="${kind}"] text`);
     assert.equal(await net.count(), 1);
     assert.equal(
       await net.evaluate((element) => getComputedStyle(element).fill),
-      await comparison.getByText(label, { exact: true }).evaluate((element) => getComputedStyle(element).color),
+      await comparison
+        .getByText(label, { exact: true })
+        .evaluate((element) => getComputedStyle(element).color),
     );
   }
-  assert.equal(await comparison.getByRole('combobox', { name: 'Compare schematic file' }).count(), 0);
+  assert.equal(
+    await comparison.getByRole('combobox', { name: 'Compare schematic file' }).count(),
+    0,
+  );
   await page.setViewportSize({ width: 1480, height: 920 });
   await page.screenshot({ path: `${uiOutput}/project-history-wide.png` });
   assert.equal(await history.evaluate((el) => el.scrollWidth > el.clientWidth), false);
   assert.equal(await page.locator('.project-navigation .dirty-dot').count(), 0);
   await closeGit();
   await fileMenuAction(page, 'Save as');
-  await button('Git').click();
-  await history.getByText('No versions yet.', { exact: true }).waitFor();
+  await openGit();
+  await button('Commit history').click();
+  await records.getByText('No versions yet.', { exact: true }).waitFor();
   assert.equal(await versions.locator('[aria-current="true"] strong').innerText(), 'Worktree');
+  await back.click();
+  await button('New commit').click();
   assert.equal(
     await history.getByLabel('Commit message').inputValue(),
     '',
     'Save as resets destination-bound history even when its filename is unchanged.',
   );
+  await versionName.press('Escape');
+  await tools.waitFor();
   await page.keyboard.press('Escape');
-  assert.equal(await history.isVisible(), false, 'Escape closes Git.');
+  await history.waitFor({ state: 'hidden' });
   assert.equal(
-    await button('Git').evaluate((el) => el === document.activeElement),
+    await button('Source').evaluate((el) => el === document.activeElement),
     true,
-    'Closing restores focus to Git.',
+    'Closing restores focus to Source.',
   );
   assert.equal(
     await button('Source').getAttribute('aria-pressed'),
@@ -580,17 +753,25 @@ try {
     (before) => window.testHistory.directoryReads > before,
     readsBeforeRefresh,
   );
-  await button('Git').click();
+  await openGit();
   await history.waitFor();
-  await page.mouse.click(8, 8);
-  assert.equal(await history.isVisible(), false, 'Backdrop click closes Git.');
+  await page.keyboard.press('Control+6');
+  await history.waitFor({ state: 'hidden' });
   for (const view of ['Schematic', 'Layout', 'Assembly', 'Source']) {
     await button(view).click();
-    await checkGitPlacement();
+    await page
+      .locator(
+        '.editor[data-editor-view="' +
+          { Schematic: 'canvas', Layout: 'layout', Assembly: '3d', Source: 'source' }[view] +
+          '"]',
+      )
+      .waitFor();
+    if (view === 'Source') assert.equal(await button('Review mode').count(), 0);
+    else await checkGitPlacement();
   }
   assert.deepEqual(errors, []);
   console.log(
-    'PASS: top-right Git window, close/Escape/backdrop/focus, preserved editor mode, worktree/version selection, direct light/dark schematic comparisons, native changed-file list above history, paired native excerpts and empty states, synchronized camera, retained view/drafts, restore/undo, Source gate, IME, Save and retry.',
+    'PASS: Review mode, expanding toolbar/Escape/shortcut/focus, preserved editor mode, worktree/version selection, direct light/dark schematic comparisons, commit history above Compare files, paired native excerpts and empty states, synchronized camera, retained view/drafts, restore/undo, Source gate, IME, Save and retry.',
   );
 } catch (error) {
   if (page) {

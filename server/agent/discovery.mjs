@@ -1,20 +1,25 @@
-import { execFile } from 'node:child_process';
-import { constants, statSync } from 'node:fs';
-import { access, lstat, opendir } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { access, lstat, opendir, stat } from 'node:fs/promises';
 import os from 'node:os';
 import { join, posix, win32 } from 'node:path';
-import { promisify } from 'node:util';
 import { agentName, isAgentProvider } from '../generated/agent-provider-format.mjs';
 import {
   agentLaunchers,
+  pathExecutables,
   windowsClaudeNpmLaunch,
   windowsCodexNpmLaunch,
   windowsDeepSeekDesktopLaunch,
   windowsDeepSeekNpmLaunch,
 } from './provider-runtime.mjs';
 
-const exec = promisify(execFile);
-const regular = (file) => statSync(file, { throwIfNoEntry: false })?.isFile() === true;
+async function regular(file) {
+  try {
+    return (await stat(file)).isFile();
+  } catch (error) {
+    if (!['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM', 'ELOOP'].includes(error.code)) throw error;
+    return false;
+  }
+}
 const version = /^\d{1,8}(?:\.\d{1,8}){1,3}(?:-[a-zA-Z0-9.-]{1,48})?$/;
 const hash = /^[a-f0-9]{16,64}$/i;
 const nodeVersion = /^v\d{1,4}\.\d{1,4}\.\d{1,4}$/;
@@ -75,17 +80,24 @@ export function validCliPath(id, file, platform = process.platform) {
 
 // GUI sessions may omit the Node installation needed by #!/usr/bin/env node.
 // Preserve existing priorities and extend only the child's PATH.
+function nvmBinRoot(home, env) {
+  return posix.join(
+    env.NVM_DIR && posix.isAbsolute(env.NVM_DIR) ? env.NVM_DIR : posix.join(home, '.nvm'),
+    'versions/node',
+  );
+}
+
 function posixEnv(platform, home, env, file) {
   const dirs = new Set((env.PATH || '/usr/bin:/bin').split(':'));
   const bin = posix.dirname(file);
-  if (bin.startsWith(posix.join(home, '.nvm/versions/node/')) && !bin.includes(':')) dirs.add(bin);
+  if (bin.startsWith(nvmBinRoot(home, env) + '/') && !bin.includes(':')) dirs.add(bin);
   dirs.add(posix.join(home, '.local/bin'));
   dirs.add('/usr/local/bin');
   dirs.add(platform === 'darwin' ? '/opt/homebrew/bin' : '/home/linuxbrew/.linuxbrew/bin');
   return { ...env, PATH: [...dirs].join(':') };
 }
 
-async function* candidates(id, platform, env, home, run, folders) {
+async function* candidates(id, platform, env, home, exists, folders, signal) {
   const windows = platform === 'win32';
   const path = windows ? win32 : posix;
   const { LOCALAPPDATA: local, APPDATA: roaming } = env;
@@ -93,18 +105,18 @@ async function* candidates(id, platform, env, home, run, folders) {
   const npm =
     windows && roaming && path.isAbsolute(roaming) && path.join(roaming, 'npm', command + '.cmd');
   if (npm && id === 'codex') yield npm;
-  let matches = [];
-  try {
-    const { stdout } = await run(windows ? 'where.exe' : 'which', [command], {
-      windowsHide: true,
-      timeout: 5000,
-      maxBuffer: 64 * 1024,
-    });
-    matches = stdout.trim().split(/\r?\n/).slice(0, 32);
-  } catch {
-    // Desktop launches often inherit an incomplete PATH.
+  const names = windows
+    ? [command + '.exe', ...(id === 'antigravity' ? [] : [command + '.cmd'])]
+    : [command];
+  yield* pathExecutables(platform, env, names, exists, 32, signal);
+  for (const dir of [
+    env.PNPM_HOME,
+    env.VOLTA_HOME && path.join(env.VOLTA_HOME, 'bin'),
+    env.NPM_CONFIG_PREFIX &&
+      (windows ? env.NPM_CONFIG_PREFIX : path.join(env.NPM_CONFIG_PREFIX, 'bin')),
+  ]) {
+    if (dir && path.isAbsolute(dir)) for (const name of names) yield path.join(dir, name);
   }
-  yield* matches;
   if (windows) {
     if (npm && id !== 'antigravity' && id !== 'codex') yield npm;
     if (id === 'pi') {
@@ -151,7 +163,7 @@ async function* candidates(id, platform, env, home, run, folders) {
   if (!mac) bins.push('/home/linuxbrew/.linuxbrew/bin', path.join(home, '.nix-profile/bin'));
   if (id === 'antigravity') bins.push(path.join(home, '.gemini/bin'));
   for (const bin of bins) yield path.join(bin, command);
-  const nvm = path.join(home, '.nvm/versions/node');
+  const nvm = nvmBinRoot(home, env);
   for (const dir of await folders(nvm, 'node')) yield path.join(nvm, dir, 'bin', command);
   if (!mac) return;
   if (id === 'claude') {
@@ -175,62 +187,103 @@ async function* candidates(id, platform, env, home, run, folders) {
   }
 }
 
-async function windowsShim(id, file, exists, run, env) {
+async function windowsShim(id, file, exists, run, env, signal) {
   if (id === 'codex') return windowsCodexNpmLaunch(file, exists);
   if (id === 'claude') return windowsClaudeNpmLaunch(file, exists);
   if (id === 'deepseek') {
     return (
-      windowsDeepSeekDesktopLaunch(file, exists) ??
-      windowsDeepSeekNpmLaunch(file, exists, run, env.ProgramFiles)
+      (await windowsDeepSeekDesktopLaunch(file, exists)) ??
+      windowsDeepSeekNpmLaunch(file, exists, run, env, signal)
     );
   }
   if (id === 'pi') {
     const dir = win32.dirname(file);
-    const entry = [
+    for (const entry of [
       win32.join(dir, 'pi-launcher.js'),
       ...agentLaunchers.pi.entries.map((name) => win32.join(dir, 'node_modules', name)),
-    ].find(exists);
-    if (entry)
-      return {
-        file: process.execPath,
-        args: [entry],
-        env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
-      };
+    ]) {
+      if (await exists(entry))
+        return {
+          file: process.execPath,
+          args: [entry],
+          env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+        };
+    }
   }
 }
 
 /** @returns {Promise<{file:string, args:string[], env:NodeJS.ProcessEnv, selectedPath?:string}>} */
 export async function resolveAgent(id, options = {}) {
   if (!isAgentProvider(id)) throw new Error('Unknown agent.');
+  options.signal?.throwIfAborted();
+  // stat/access cannot be interrupted. Stop waiting on a stalled filesystem
+  // and ensure its eventual completion cannot launch another process.
+  const timeout = new AbortController();
+  const signal = options.signal
+    ? AbortSignal.any([options.signal, timeout.signal])
+    : timeout.signal;
+  const cancelled = Promise.withResolvers();
+  const cancel = () => cancelled.reject(signal.reason);
+  signal.addEventListener('abort', cancel, { once: true });
+  const timer = setTimeout(
+    () =>
+      timeout.abort(new Error('CLI lookup timed out. Check the installation and detect again.')),
+    options.lookupTimeoutMs ?? 15000,
+  );
+  try {
+    return await Promise.race([findLauncher(id, { ...options, signal }), cancelled.promise]);
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', cancel);
+  }
+}
+
+async function findLauncher(id, options) {
   const platform = options.platform ?? process.platform;
   const windows = platform === 'win32';
   const env = options.env ?? process.env;
   const home = options.home ?? (windows ? env.USERPROFILE : undefined) ?? os.homedir();
-  const run = options.exec ?? exec;
-  const exists = options.exists ?? regular;
+  const { signal } = options;
+  signal?.throwIfAborted();
+  const checked = new Map();
+  const exists = (file) => {
+    const key = windows ? file.toLowerCase() : file;
+    if (!checked.has(key)) checked.set(key, (options.exists ?? regular)(file));
+    return checked.get(key);
+  };
   const manual = options.selectedPath !== undefined;
   const files = manual
     ? [options.selectedPath]
-    : candidates(id, platform, env, home, run, options.versionFolders ?? versionFolders);
+    : candidates(id, platform, env, home, exists, options.versionFolders ?? versionFolders, signal);
   const seen = new Set();
+  let nodeError;
   for await (const file of files) {
+    signal?.throwIfAborted();
     if (!validCliPath(id, file, platform)) continue;
     const key = windows ? file.toLowerCase() : file;
     if (seen.has(key)) continue;
     seen.add(key);
     try {
-      if (!exists(file)) continue;
+      if (!(await exists(file))) continue;
+      signal.throwIfAborted();
       if (windows && /\.cmd$/i.test(file)) {
-        const launch = await windowsShim(id, file, exists, run, env);
+        const launch = await windowsShim(id, file, exists, options.exec, env, signal);
         if (launch) return launch;
         continue;
       }
       if (!windows && !options.exists) await access(file, constants.X_OK);
       return { file, args: [], env: windows ? process.env : posixEnv(platform, home, env, file) };
     } catch (error) {
+      // Automatic lookup may still find a native dsh or the packaged Desktop
+      // dispatcher. A pinned npm launcher must report its own Node failure.
+      if (!manual && error.code === 'OPENPE_DEEPSEEK_NODE') {
+        nodeError = error;
+        continue;
+      }
       if (!['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM', 'ELOOP'].includes(error.code)) throw error;
     }
   }
+  if (nodeError) throw nodeError;
   const name = agentName(id);
   const commands = agentLaunchers[id].commands.join(' or ');
   throw new Error(

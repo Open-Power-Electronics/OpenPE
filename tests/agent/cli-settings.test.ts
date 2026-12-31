@@ -93,7 +93,7 @@ test('verified choices survive a restart and missing paths stay pinned until exp
   const exec = async (file: string, args: string[]) => {
     assert.ok([chosen, claude].includes(file));
     if (invalid) return { stdout: 'unexpected program' };
-    if (args[0] === '--help') return { stdout: '--effort' };
+    if (args[0] === '--help') return { stdout: '--bare --effort' };
     return { stdout: file === chosen ? 'codex-cli 0.177.4' : '2.1.332 (Claude Code)' };
   };
   const store = await createAgentCliSettings(root, { exec });

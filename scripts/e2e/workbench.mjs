@@ -1187,10 +1187,8 @@ async function checkSchematicPanels(page) {
     1,
     'Parts panel keeps the canvas mounted.',
   );
-  await list
-    .getByRole('button', { name: /^Locate / })
-    .first()
-    .click();
+  await list.locator('.parts-panel-ref').first().click();
+  await list.getByRole('button', { name: /^Locate .+ in Schematic$/ }).first().click();
   await list.waitFor({ state: 'hidden' });
   await page.getByTestId('schematic-canvas').press('e');
   const properties = page.getByRole('complementary', { name: 'Object properties', exact: true });
@@ -1296,7 +1294,8 @@ async function checkPartsListEditing(page) {
   await showSchematic(page);
   if (another) {
     await openSchematicPanel(page, 'List');
-    await button('Locate ' + another.reference).click();
+    await button(`Locate ${another.reference}`).click();
+    await button(`Locate ${another.reference} in Schematic`).click();
   }
   await openSchematicPanel(page, 'List');
   await button('Edit ' + part.reference).click();
@@ -1344,7 +1343,6 @@ async function checkPartsListEditing(page) {
   assert.equal(await properties.getByRole('button', { name: /^(Apply|Cancel)$/ }).count(), 0);
   assert.equal(await properties.isVisible(), true);
   await openSchematicPanel(page, 'List');
-  assert.ok((await button('Edit ' + editedRef).innerText()).includes(footprint));
   const list = page.getByRole('dialog', { name: 'List', exact: true });
   const content = list.locator('.dialog-content');
   assert.equal(
@@ -1353,13 +1351,13 @@ async function checkPartsListEditing(page) {
     'Long fields do not cause horizontal scrolling.',
   );
   const listBounds = await list.boundingBox();
-  const locateBounds = await button('Locate ' + editedRef).boundingBox();
+  const locateBounds = await button(`Locate ${editedRef}`).boundingBox();
   assert.ok(
     locateBounds.x >= listBounds.x &&
       locateBounds.x + locateBounds.width <= listBounds.x + listBounds.width,
   );
-  const footprintCell = button('Edit ' + editedRef).locator('.parts-panel-footprint');
-  assert.equal(await footprintCell.getAttribute('aria-description'), footprint);
+  const footprintCell = list.getByRole('cell', { name: footprint, exact: true });
+  assert.equal(await footprintCell.getAttribute('title'), footprint);
   assert.equal(
     await footprintCell.evaluate((el) => el.scrollWidth > el.clientWidth),
     true,

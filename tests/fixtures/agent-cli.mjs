@@ -110,6 +110,11 @@ if (mode.startsWith('claude-catalog')) {
       models.push({ value: 'claude-fixture-opus-1', supportsEffort: false });
     if (mode === 'claude-catalog-conflicting-unknown-effort')
       models.push({ value: 'claude-fixture-opus-1' });
+    if (mode === 'claude-catalog-many')
+      models = Array.from({ length: 720 }, (_, index) => ({
+        value: 'vendor/claude-' + index,
+        description: 'Detailed metadata '.repeat(185),
+      }));
     send({
       type: 'control_response',
       response: {
@@ -183,12 +188,15 @@ if (mode.startsWith('claude-catalog')) {
   });
 } else {
   const input = createInterface({ input: process.stdin });
+  const configRequested = Promise.withResolvers();
   input.on('line', async (line) => {
     const e = JSON.parse(line);
     if (e.method === 'initialize' && mode !== 'handshake-hang') send({ id: e.id, result: {} });
     if (e.method === 'config/read') {
       assert.equal(e.params.includeLayers, false);
       assert.equal(realpathSync(e.params.cwd), realpathSync(process.cwd()));
+      configRequested.resolve();
+      if (['catalog-stalled-config', 'catalog-eof', 'catalog-crash'].includes(mode)) return;
       return send(
         mode === 'catalog-config-error'
           ? { id: e.id, error: { message: 'Config unavailable' } }
@@ -196,7 +204,7 @@ if (mode.startsWith('claude-catalog')) {
               id: e.id,
               result: {
                 config: {
-                  model: ['catalog-no-default', 'catalog-recommended'].includes(mode)
+                  model: ['catalog-no-default', 'catalog-recommended', 'catalog-many'].includes(mode)
                     ? null
                     : 'configured-model',
                 },
@@ -207,8 +215,32 @@ if (mode.startsWith('claude-catalog')) {
     if (e.method === 'model/list') {
       assert.equal(e.params.includeHidden, true);
       if (mode === 'catalog-hang') return;
+      if (mode === 'catalog-eof' || mode === 'catalog-crash') {
+        await configRequested.promise;
+        const reply = { id: e.id, result: { data: [{ model: 'fixture', isDefault: true }] } };
+        return process.stdout.write(JSON.stringify(reply) + '\n', () =>
+          process.exit(mode === 'catalog-eof' ? 0 : 1),
+        );
+      }
       if (mode === 'catalog-error')
-        return send({ id: e.id, error: { message: 'Fixture catalog error' } });
+        return send({ id: e.id, error: { message: 'Fixture error: secret=private' } });
+      if (mode === 'catalog-many') {
+        await configRequested.promise;
+        const page = Number(e.params.cursor ?? '0');
+        assert.ok(page >= 0 && page <= 11);
+        const data = Array.from({ length: 100 }, (_, index) => ({
+          model: 'vendor/model-' + (100 * page + index),
+          isDefault: page === 11 && index === 99,
+          displayName: '  ',
+          supportedReasoningEfforts: [{ reasoningEffort: 'high' }, { reasoningEffort: 'high' }],
+        }));
+        return send({
+          id: e.id,
+          result: { data, nextCursor: page === 11 ? null : String(page + 1) },
+        });
+      }
+      if (mode === 'catalog-loop')
+        return send({ id: e.id, result: { data: [{ model: 'partial' }], nextCursor: 'loop' } });
       if (mode === 'catalog-approval')
         return send({ id: 99, method: 'account/chatgptAuthTokens/refresh', params: {} });
       if (!e.params.cursor)
@@ -244,6 +276,8 @@ if (mode.startsWith('claude-catalog')) {
         id: e.id,
         result: {
           data: [
+            { model: 'fixture-model' },
+            { model: 'image-input', inputModalities: ['text'] },
             {
               model: 'gpt-6.2-sol',
               displayName: 'GPT-6.2 Sol',

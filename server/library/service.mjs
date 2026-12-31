@@ -298,7 +298,7 @@ export function createStepParserPool({
   }
   function acquire(preload = false) {
     const available = [...parsers].find((parser) => !parser.pending);
-    if (available) return available;
+    if (available && !preload) return available;
     if (parsers.size >= 2) throw new Error('Two 3D previews are loading. Try again shortly.');
     const parser = {
       worker: createWorker(preload),
@@ -333,15 +333,26 @@ export function createStepParserPool({
     parser.idleTimer.unref?.();
   }
   return {
-    // Overlap an explicit EasyEDA transfer with cold OCCT setup. An idle
-    // worker remains available to other requests throughout the transfer.
-    prepare() {
-      if (closed || parsers.size) return;
-      const parser = acquire(true);
-      idle(parser);
-      return () => {
-        if (!parser.pending && !parser.jobs) retire(parser);
+    // Overlap a STEP transfer or local CAD generation with cold OCCT setup.
+    // An idle worker remains available to other requests.
+    prepare(capacity = 1) {
+      if (closed || parsers.size >= capacity) return;
+      const started = [];
+      const release = () => {
+        for (const parser of started)
+          if (!parser.pending && !parser.jobs) retire(parser);
       };
+      try {
+        while (parsers.size < Math.min(capacity, 2)) {
+          const parser = acquire(true);
+          started.push(parser);
+          idle(parser);
+        }
+        return release;
+      } catch (error) {
+        release();
+        throw error;
+      }
     },
     /**
      * @param {Uint8Array} bytes
@@ -754,7 +765,7 @@ export function createLibraryService({
       }
     });
   }
-  async function modelBytes(relative, onProgress) {
+  async function modelBytes(relative, onProgress, localOnly = false) {
     // Only validated official resource references, never renderer paths or URLs.
     validateOfficialModelPath(relative);
     const cache = dataDir ? path.join(dataDir, 'library-models', LIBRARY_VERSION) : undefined;
@@ -771,6 +782,7 @@ export function createLibraryService({
         if (e.code !== 'ENOENT') throw e;
       }
     }
+    if (localOnly) return null;
     if (!allowModelDownloads || !cache)
       throw new Error('Prepare the bundled KiCad 3D models before previewing this package.');
     // The host owns the official library cache write even after a preview closes.
@@ -841,7 +853,7 @@ export function createLibraryService({
     if (!model) throw new Error('No model is assigned to this footprint.');
     return resolveModelBytes(id, index, model, signal);
   }
-  async function resolveModelBytes(id, index, model, signal, onProgress) {
+  async function resolveModelBytes(id, index, model, signal, onProgress, localOnly = false) {
     signal?.throwIfAborted();
     if (id.startsWith('JLCPCB:')) return jlcpcb.modelBytes(model.path, signal, onProgress);
     if (id.startsWith('NextPCB:') && allowModelDownloads) {
@@ -853,12 +865,15 @@ export function createLibraryService({
       .replace(/^\$\{KIPRJMOD\}\/(?:(?:footprints\/)?models|footprints)\//, '')
       .replace(/\.wrl$/i, '.step');
     const bytes = (await exampleModelBytes(id, relative, packed)) ??
-      (await modelBytes(relative, onProgress));
+      (await modelBytes(relative, onProgress, localOnly));
     signal?.throwIfAborted();
     return bytes;
   }
-  async function loadModel(id, index, signal, encode, onProgress) {
+  async function loadModel(id, index, signal, encode, onProgress, localOnly = false) {
     if (closed || signal?.aborted) throw new Error('Preview cancelled.');
+    // A project open may warm local geometry. Even looking up a vendor
+    // footprint can require a network request, so stop before its detail read.
+    if (localOnly && onlineFootprintLibrary(id)) return null;
     if (modelJobs >= 2) throw new Error('Two 3D previews are loading. Try again shortly.');
     modelJobs++;
     try {
@@ -870,8 +885,9 @@ export function createLibraryService({
           ? stepParsers.prepare()
           : undefined;
         try {
-          const bytes = await resolveModelBytes(id, index, model, work, notify);
+          const bytes = await resolveModelBytes(id, index, model, work, notify, localOnly);
           if (work?.aborted || closed) throw new Error('Preview cancelled.');
+          if (localOnly && bytes === null) return null;
           const result = await stepParsers.run(bytes, work, {
             usePrepared: true,
             responseModel: encode ? model : undefined,
@@ -910,7 +926,8 @@ export function createLibraryService({
       return stepParsers.run(await modelBytes(relative), signal);
     },
     model: (id, index, signal) => loadModel(id, index, signal, false),
-    modelResponse: (id, index, signal, onProgress) => loadModel(id, index, signal, true, onProgress),
+    modelResponse: (id, index, signal, onProgress, localOnly) =>
+      loadModel(id, index, signal, true, onProgress, localOnly),
     close() {
       closed = true;
       shutdown.abort();

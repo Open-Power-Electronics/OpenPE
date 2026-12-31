@@ -17,6 +17,7 @@ import {
   vertices,
   type Page,
   type Box,
+  type XY,
 } from './drawings';
 import { plans } from './sheet-plans';
 import { inlineBench } from './testbench';
@@ -203,6 +204,55 @@ export function mountingPanel(root: SExpr, holes: SExpr) {
   joinPanel(root, 'battery-balancer', holes, 0, 0);
 }
 
+function arrangePfcSensing(root: SExpr, items: SExpr[], key: string) {
+  // Offsets on the routed 50 mil grid. Move each pin group as a unit,
+  // including the unused NAND's three no-connects and both supply returns.
+  function offset([px, py]: XY): XY {
+    const x = Math.round(px / 1.27);
+    const y = Math.round(py / 1.27);
+    if (y >= 201) return [-120, 5]; // C6–C8
+    if (y >= 175) return [-57, 28]; // U1B and U1E
+    if (x >= 140 && y >= 150) return y < 164 ? [-18, 53] : [25, 45]; // U5D and U5E
+    if (x >= 155 && y <= 121) return [0, 11]; // Driver supply
+    if (x >= 130 && y >= 118) return [x <= 158 ? 6 : 0, 36]; // U6 and U3
+    if (y >= 130) return x < 75 ? [1, 13] : [4, 15]; // Current and voltage sense
+    return [0, 6]; // Comparator and latch
+  }
+  const captions: Record<string, XY> = {
+    'OVERCURRENT COMPARATOR': [16, 92],
+    'LOCAL RESET LATCH': [77, 92],
+    'GATE DRIVER': [144, 139],
+    'CURRENT SENSE': [16, 139],
+  };
+  for (const item of items) {
+    const caption = item[0] === 'text' && captions[val(item)];
+    if (caption) {
+      child(item, 'at')!.splice(1, 2, ...caption.map((v) => mm(v * 1.27)));
+      child(child(item, 'effects')!, 'justify')!.splice(2);
+      continue;
+    }
+    if (item[0] === 'wire') {
+      // Extend the driver supply lead and shorten the U6 to U3 connection.
+      for (const vertex of vertices(item)) {
+        const [x, y] = coord(vertex);
+        const [dx, dy] = offset([x, y]);
+        vertex.splice(1, 2, mm(x + dx * 1.27), mm(y + dy * 1.27));
+      }
+    } else {
+      const [dx, dy] = offset(point(item));
+      moveElement(item, dx * 1.27, dy * 1.27);
+    }
+  }
+  root.push(
+    textAt(key + ':driver-supply', 'DRIVER SUPPLY', 144 * 1.27, 92 * 1.27),
+    textAt(key + ':voltage', 'VOLTAGE SENSE', 77 * 1.27, 139 * 1.27),
+    textAt(key + ':bypass', 'LOCAL BYPASS', 16 * 1.27, 195 * 1.27),
+    textAt(key + ':supply', 'U1 SUPPLY', 77 * 1.27, 195 * 1.27),
+    textAt(key + ':logic-supply', 'U5 SUPPLY', 144 * 1.27, 195 * 1.27),
+    textAt(key + ':unused-gate', 'Unused gate', 149 * 1.27, 221 * 1.27, 1.27),
+  );
+}
+
 export function pfcSheet(root: SExpr, pages: Page[]) {
   const stem = 'boost-pfc';
   // Three equal baselines for the AC input, rectifier and DC bus. The
@@ -255,32 +305,7 @@ export function pfcSheet(root: SExpr, pages: Page[]) {
     const [left, top, right, bottom, originX, originY] = layout[i];
     const items = nodes(root.slice(start));
     routePanel('pfc-' + i, items, originX - l / 1.27, originY - t / 1.27);
-    // The local bypass bank and the remaining U1 units form a separate
-    // row below the sensing chains. No conductor crosses either boundary.
-    if (i === 3) {
-      for (const item of items) {
-        const points = item[0] === 'wire' ? vertices(item).map(coord) : [point(item)];
-        const rows = points.map(([, y]) => (y >= 201 * 1.27 ? 2 : y >= 175 * 1.27 ? 1 : 0));
-        assert.ok(rows.every((row) => row === rows[0]));
-        if (rows[0] === 2) moveElement(item, -110 * 1.27, 4 * 1.27);
-        if (rows[0] === 1) moveElement(item, 0, 28 * 1.27);
-      }
-      // Centre unused gate U5D above U5E, keeping its three no-connects on the pins.
-      const u5 = items.filter((item) => item[0] === 'symbol' && ref(item) === 'U5');
-      const gate = u5.find((item) => val(child(item, 'unit')) === '4')!;
-      const supply = u5.find((item) => val(child(item, 'unit')) === '5')!;
-      const [x, y] = point(gate);
-      const [cx, cy] = point(supply);
-      const marks = items.filter(
-        (item) => item[0] === 'no_connect' && inside(point(item), [x - 8, y - 3, x + 8, y + 3]),
-      );
-      assert.equal(marks.length, 3);
-      for (const item of [gate, ...marks]) moveElement(item, cx - x, cy - 19.05 - y);
-      root.push(
-        textAt(key + ':bypass', 'LOCAL BYPASS', 16 * 1.27, 190 * 1.27, 1.5, true),
-        textAt(key + ':supply', 'U1 SUPPLY', 149 * 1.27, 190 * 1.27, 1.5, true),
-      );
-    }
+    if (i === 3) arrangePfcSensing(root, items, key);
     // Keep connector assignments, the non-isolated interface warning and
     // individual sense/drive captions. The section title identifies the power stages.
     for (const note of children(root.slice(start), 'text')) {

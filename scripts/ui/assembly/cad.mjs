@@ -120,7 +120,7 @@ modelCad:modelCadFromProject(snapshot.project),source:snapshot.source,pcb:JSON.s
 setActive:value=>{enabled=value;setActive(value);},setSidebarVisible,setGrid,setGridSpacing,camera:()=>view.current,
 newObject:kind=>newModelCadObject(core.getSnapshot().project.pcb,kind)};window.THREE=THREE;
 return <div className="editor" style={{position:'relative',display:'flex',flexDirection:'column',height:'calc(100vh - var(--workbench-gutter))'}}>
-<div className="editor-mode-bar"><div className="editor-mode-actions" role="group" aria-label="Project actions"><button className="tool-button" aria-label="List">☷</button><button className="tool-button" aria-label="Git">⑂</button><SidebarToggle visible={sidebarVisible} onToggle={()=>setSidebarVisible(value=>!value)} className="editor-sidebar-toggle"/></div></div>
+<div className="editor-mode-bar"><div className="editor-mode-actions" role="group" aria-label="Project actions"><button className="tool-button" aria-label="List">☷</button><SidebarToggle visible={sidebarVisible} onToggle={()=>setSidebarVisible(value=>!value)} className="editor-sidebar-toggle"/></div></div>
 <div style={{position:'relative',flex:1,minHeight:0}}><Preview canvasModes={modes} board={snapshot.project.pcb} schematic={snapshot.project.schematic}
 defaultMaskColor={${JSON.stringify(boardTint)}}
 grid={grid} gridSpacing={gridSpacing}
@@ -2359,7 +2359,7 @@ try {
   );
   await assertToolbarSidebarPlacement(
     preview.getByRole('group', { name: 'Assembly tools', exact: true }),
-    ['List', 'Git', 'Toggle right sidebar'],
+    ['List', 'Toggle right sidebar'],
   );
   const originalDockWidth = (await sidebar.boundingBox()).width;
   const resize = sidebar.locator('..').getByRole('button', {

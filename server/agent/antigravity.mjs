@@ -9,6 +9,7 @@ import {
   agentQuestionTool,
 } from './agent-capabilities.mjs';
 import { isProviderReasoningEffort } from '../generated/agent-provider-format.mjs';
+import { acpSelectOptions } from './acp-options.mjs';
 
 // Use a private workspace agent, never the user's default autonomous agent.
 // The only tools added by OpenPE are the per-turn ACP MCP server below.
@@ -108,15 +109,8 @@ export function antigravityThinking(session) {
   if (!controls.length) return { efforts: [] };
   const [{ type, options, currentValue }] = controls;
   const invalid = () => new Error('Antigravity CLI returned invalid thinking levels.');
-  if (
-    controls.length !== 1 ||
-    type !== 'select' ||
-    !Array.isArray(options) ||
-    !options.length ||
-    options.length > 64
-  )
-    throw invalid();
-  const values = options.map((option) => option?.value);
+  if (controls.length !== 1 || type !== 'select') throw invalid();
+  const values = acpSelectOptions(options, 64, invalid).map((option) => option.value);
   if (
     values.some(
       (value) =>

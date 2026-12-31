@@ -4,10 +4,12 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
+import { tsImport } from 'tsx/esm/api';
 import { waitForAsync } from '../../async-browser-test-helpers.mjs';
 import { createCheckOutput } from '../../test-support/output.mjs';
 
 const uiOutput = await createCheckOutput(import.meta.url);
+const { agentModelLimit } = await tsImport('../../../lib/agent/providers.ts', import.meta.url);
 
 const catalogs = {
   codex: {
@@ -66,6 +68,22 @@ const catalogs = {
         label: 'Pi reasoning',
         efforts: ['off', 'high', 'max'],
       },
+      { id: 'one/shared', label: 'Common name' },
+      { id: 'two/shared', label: 'Common name' },
+      { id: 'deepseek/deepseek-flash', label: 'DeepSeek V4.1 Flash' },
+      { id: 'deepseek/deepseek-v4-pro', label: 'DeepSeek V4 Pro' },
+      { id: 'one/vision', label: 'Vision only', textInput: false },
+    ],
+  },
+  antigravity: {
+    defaultModel: 'gemini-helium',
+    models: [
+      { id: 'gemini-helium', label: 'Gemini Helium', efforts: ['medium', 'high'] },
+      ...Array.from({ length: agentModelLimit - 2 }, (_, index) => ({
+        id: 'fixture-' + index,
+        label: 'Fixture ' + index,
+      })),
+      { id: 'gemini-4-hydrogen', label: 'Gemini Hydrogen' },
     ],
   },
 };
@@ -74,7 +92,7 @@ const bundle = await build({
     contents: `import React, {useState} from 'react';
       import {createRoot} from 'react-dom/client';
       import AgentComposer from './components/agent/AgentComposer';
-      import {resetAgentModelCatalogs} from './components/agent/ModelSelect';
+      import {resetAgentModelCatalogs} from './components/agent/model-catalog';
       import {defaultAgentPreferences,selectAgentProvider} from './lib/workspace-state';
       const submissions = [], settingsOpens = [];
       function Fixture() {
@@ -119,11 +137,13 @@ try {
   let releaseDeepSeekReasoning;
   let deepseekReasoningRequests = 0;
   let failDeepSeekReasoning = true;
+  const preferredModels = [];
   let failCodex = false;
   let updatedCodex = false;
   let holdCodexList = false;
   let releaseCodexList;
   let codexRequests = 0;
+  const antigravityQueries = [];
   await page.addInitScript(() => {
     window.openpe = { connection: async () => ({ base: 'http://localhost', token: 'fixture' }) };
   });
@@ -132,6 +152,26 @@ try {
     if (url.pathname === '/api/models') {
       const provider = url.searchParams.get('provider');
       const selectedModel = url.searchParams.get('model');
+      const preferredModel = url.searchParams.get('preferredModel');
+      if (preferredModel !== null) {
+        assert.equal(provider, 'deepseek');
+        assert.equal(selectedModel, null);
+        preferredModels.push(preferredModel);
+        const [, configured, plain] = catalogs.deepseek.models;
+        if (preferredModel === configured.id)
+          return route.fulfill({
+            json: { ...catalogs.deepseek, reasoningUnavailable: configured.id },
+          });
+        if (preferredModel === plain.id)
+          return route.fulfill({
+            json: {
+              ...catalogs.deepseek,
+              models: catalogs.deepseek.models.map((item) =>
+                item.id === plain.id ? { ...item, deepseekReasoning: null } : item,
+              ),
+            },
+          });
+      }
       if (provider === 'deepseek' && selectedModel !== null) {
         deepseekReasoningRequests++;
         const [, configured, plain] = catalogs.deepseek.models;
@@ -165,6 +205,16 @@ try {
             ),
           },
         });
+      }
+      if (provider === 'antigravity') {
+        antigravityQueries.push(selectedModel);
+        if (selectedModel !== null)
+          return route.fulfill({
+            json: {
+              defaultModel: catalogs.antigravity.defaultModel,
+              models: [{ ...catalogs.antigravity.models.at(-1), efforts: ['high'] }],
+            },
+          });
       }
       if (provider === 'codex') codexRequests++;
       if (provider === 'codex' && initialCodex) {
@@ -712,6 +762,21 @@ try {
   await chooseEffort('Off');
   await submitEffort('off');
   assert.equal((await submissions()).at(-1).model, 'fixture/pi');
+  await chooseModel('Common name · two/shared');
+  await submitEffort(null);
+  assert.equal((await submissions()).at(-1).model, 'two/shared');
+  await openModelList();
+  assert.deepEqual(await modelList.getByRole('option').allTextContents(), [
+    'Pi reasoning',
+    'Common name · one/shared',
+    'Common name · two/shared',
+    'DeepSeek V4.1 Flash',
+    'DeepSeek V4 Pro',
+  ]);
+  await modelList.getByRole('option', { name: 'DeepSeek V4 Pro', exact: true }).click();
+  await closeSettings();
+  await submitEffort(null);
+  assert.equal((await submissions()).at(-1).model, 'deepseek/deepseek-v4-pro');
   await patch({ provider: 'claude', model: '' });
   await assertSendBlocked();
   await openModelList();
@@ -819,15 +884,18 @@ try {
   );
   await input.focus();
   const beforeRetry = codexRequests;
+  const retryCatalog = page.getByRole('button', { name: 'Retry models', exact: true });
   const beforeDraft = await input.inputValue();
   await input.evaluate((field) => field.setSelectionRange(2, 8, 'backward'));
   await input.dispatchEvent('compositionstart');
+  await retryCatalog.dispatchEvent('click');
   await settings.click();
   assert.equal(codexRequests, beforeRetry);
   assert.equal(await settingsList.count(), 0);
   assert.equal(await settingsPanel.count(), 0);
   assert.ok(await input.evaluate((field) => document.activeElement === field));
   await input.dispatchEvent('compositionend');
+  await retryCatalog.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
   await settings.dispatchEvent('keydown', { key: 'ArrowDown', keyCode: 229 });
   assert.equal(codexRequests, beforeRetry);
   await settings.press('ArrowDown');
@@ -836,7 +904,8 @@ try {
   await closeSettings();
   failCodex = false;
   holdCodexList = true;
-  await redetect();
+  await retryCatalog.click();
+  assert.equal(await input.evaluate((field) => document.activeElement === field), true);
   await settings.press('ArrowDown');
   await loadingOption.waitFor();
   await page.getByPlaceholder('Loading models…', { exact: true }).waitFor();
@@ -987,10 +1056,7 @@ try {
     const menu = document.querySelector('[role="listbox"][aria-label="Choose model"]');
     return menu && menu.scrollTop > 0;
   });
-  assert.equal(
-    await modelList.getByRole('option', { name: /^Orion Vision/ }).getAttribute('aria-disabled'),
-    'true',
-  );
+  assert.equal(await modelList.getByRole('option', { name: /^Orion Vision/ }).count(), 0);
   await modelList.getByRole('option', { name: 'GPT-6.2 Astra', exact: true }).click();
   await checkCompactModelTrigger();
   await assertNoEffortChoices();
@@ -1014,6 +1080,41 @@ try {
   await patch({ requiresAgent: false });
   await page.getByRole('status', { name: 'Model list unavailable', exact: true }).waitFor();
   await submitEffort(null);
+  failCodex = false;
+  await retryCatalog.click();
+  await modelLabel.filter({ hasText: 'GPT-6.2 Sol' }).waitFor();
+  const reasoningBeforeRestore = deepseekReasoningRequests;
+  const [, configured, plain] = catalogs.deepseek.models;
+  await patch({ provider: 'deepseek', model: plain.id, requiresAgent: true });
+  await modelLabel.filter({ hasText: plain.label }).waitFor();
+  await submitEffort(null);
+  assert.equal((await submissions()).at(-1).model, plain.id);
+  assert.equal(deepseekReasoningRequests, reasoningBeforeRestore);
+  await patch({ available: false, model: configured.id });
+  await redetect();
+  await patch({ available: true });
+  await retryReasoning.waitFor();
+  await assertSendBlocked();
+  await chooseModel('DeepSeek Flash');
+  await waitEffort('Provider default');
+  assert.deepEqual(preferredModels, [plain.id, configured.id]);
+  // The original menu must reach the final concrete choice at the catalog limit.
+  await patch({ provider: 'antigravity', model: '' });
+  await waitEffort('Medium');
+  await openModelList();
+  await modelBranch.press('End');
+  await waitForAsync(page, () => {
+    const activeId = document
+      .querySelector('[aria-label="Choose model"][role="combobox"]')
+      ?.getAttribute('aria-activedescendant');
+    return activeId && document.getElementById(activeId)?.textContent === 'Gemini Hydrogen';
+  });
+  await modelBranch.press('Enter');
+  await waitEffort('High');
+  await closeSettings();
+  await submitEffort('high');
+  assert.equal((await submissions()).at(-1).model, 'gemini-4-hydrogen');
+  assert.deepEqual(antigravityQueries, [null, 'gemini-4-hydrogen']);
   assert.deepEqual(errors, []);
   console.log(
     'PASS: combined model picker and discrete effort scale, independent Agent preferences, shared catalogs, DeepSeek reasoning and retry, bounded menus, exact submitted values, offline Home and keyboard/IME behavior.',

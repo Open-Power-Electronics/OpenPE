@@ -2,11 +2,32 @@
 
 [Documentation](../README.md) · [Development](../DEVELOPMENT.md)
 
-[Offline kernel benchmarks](#offline-kernel-benchmarks) · [Interaction latency measurements](#interaction-latency-measurements)
+[Agent discovery](#agent-discovery) · [Offline kernel benchmarks](#offline-kernel-benchmarks) · [Interaction latency measurements](#interaction-latency-measurements)
 
 Use the [development guide](checks.md#performance-and-size-checks) for build and size comparisons. The [offline kernel benchmarks](#offline-kernel-benchmarks) measure Schematic, Layout and Assembly computations in Node. The [interaction checks](#interaction-latency-measurements) measure editor behavior on a specified renderer and host.
 
 Follow the [verification and opt-in requirements](../../AGENTS.md#verification-and-delivery) for native, graphical and performance checks.
+
+## Agent discovery
+
+Only with explicit permission for real provider measurements, run
+`node --import tsx scripts/benchmarks/agent-discovery.mjs --run`. The
+[probe](../../scripts/benchmarks/agent-discovery.mjs) starts the authenticated
+local service with a fresh temporary profile and automatic CLI discovery. It
+times detection and then queries available catalogs one at a time. Installed
+CLIs may use the network and their own sign-in state. The probe sends no
+prompt or project content and prints only status, versions, timings and
+aggregate catalog information. It does not verify authentication or chat.
+
+Append a single Agent ID to measure one selected catalog as soon as its
+probe completes. `detectedMs` measures availability of that row,
+`scanMs` measures the entire scan, and `catalogMs` measures one model
+request. On a successful targeted run, `readyMs` measures from the start
+of detection through the catalog response. These times exclude renderer
+startup and workspace recovery. Compare repeated runs of the same kind
+on the same idle host, alternating builds. Report CLI prerelease versions
+alongside the timings. The catalog count includes all distinct service IDs
+before the [chat picker exclusions](../agent/composer.md#provider-catalogs-and-defaults).
 
 ## Offline kernel benchmarks
 
@@ -114,6 +135,31 @@ The instrumentation leaves individual point probes untouched. These checks
 use local data and leave native projects unchanged.
 
 ## Interaction latency measurements
+
+### Project opening and first visits
+
+With [desktop permission](../../AGENTS.md#verification-and-delivery) and a
+current production build, run
+`node scripts/benchmarks/project-open.mjs emc-flyback 5 0`. The arguments
+select `emc-flyback` or `boost-pfc`, one to nine independent Electron launches
+and a pause in milliseconds after Schematic is usable. Compare zero with
+4000 to distinguish an immediate switch from one after local preparation.
+An optional fourth argument chooses the first destination (`Assembly` by
+default, `Layout` or `Source`). Run each as the first switch to measure
+it without the preparation time spent visiting other editors.
+Each run uses a private native project copy and a sibling profile. The check
+compares design bytes after closing and records a JSON report in
+`test-results/benchmarks/project-open/`.
+
+The renderer measures trusted clicks through two animation frames after the
+requested surface is present, active and free of its loading screen. Assembly
+requires the WebGPU canvas and records detailed model completion separately.
+The report includes the first and second visits in the same order, actual
+Assembly click time and elapsed time from Open through editor and model
+readiness. Compare medians on the same host. These observations exclude time
+spent choosing a path and cannot establish physical display latency.
+
+### Editor interactions
 
 Desktop measurements require [explicit authorization](../../AGENTS.md#verification-and-delivery)
 and isolated profiles. [benchmarks/editor-experience.mjs](../../scripts/benchmarks/editor-experience.mjs)

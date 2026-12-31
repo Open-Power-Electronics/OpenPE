@@ -4588,26 +4588,27 @@ isArray(value);if(array&&value.length*2+1>budget)return;let entries=array?value:
 entries.length;index++){index&&(text2+=",");let entry=entries[index];array||(text2+=JSON.stringify(entry[0])+":");let item=compactJson(array?entry:entry[1],budget-
 text2.length-1);if(item===void 0)return;text2+=item}return text2.length+1<=budget?text2+(array?"]":"}"):void 0}function formatProjectJson(document){return new ProjectJson(
 document).source}var ProjectJson=class{body;active;constructor(document){this.body=formatBody(document)}get source(){return this.active??=this.body+`
-`}releaseText(){this.active=void 0}};function formatBody(document){let format2=(value,depth)=>{let object2=value&&typeof value=="object"&&!Array.isArray(value)?
-value:void 0,reusable=!!value&&typeof value=="object"&&isOwnedProjectNode(value)&&(Array.isArray(value)?value.length>=8:Object.keys(value).length>2||object2&&Object.
-values(object2).some(item=>typeof item=="string"&&item.length>=1024)),cached2=reusable?ownedNodeJson.get(value)?.get(depth):void 0;if(cached2!==void 0)return ownedNativeSourceJson.
-delete(value),cached2;let text2=formatValue(value,depth);if(reusable){let entries=ownedNodeJson.get(value)??new Map;for(entries.set(depth,text2);entries.size>3;)
-entries.delete(entries.keys().next().value);ownedNodeJson.set(value,entries)}return text2},formatValue=(value,depth)=>{if(value===null||typeof value!="object")return JSON.
-stringify(value);let indent="  ".repeat(depth),next=indent+"  ";if(Array.isArray(value)){if(!value.length)return"[]";let compact=compactJson(value,100-indent.length);
-if(compact!==void 0)return compact;let decoded=isOwnedPointList(value),ordered2=!0;if(decoded||value.every(item=>{if(!item||Array.isArray(item)||typeof item.x!=
-"number"||typeof item.y!="number")return!1;let keys3=Object.keys(item);return keys3.length!==2?!1:((keys3[0]!=="x"||keys3[1]!=="y"||!Number.isFinite(item.x)||!Number.
-isFinite(item.y))&&(ordered2=!1),!0)})){let rows=[],row="";for(let item of value){let point3=ordered2?`{ "x": ${item.x}, "y": ${item.y} }`:format2(item,depth+1);
-row&&next.length+row.length+2+point3.length+1>100&&(rows.push(row),row=""),row+=(row?", ":"")+point3}return row&&rows.push(row),`[
+`}releaseText(){this.active=void 0}};function formatBody(document){let labels=new Map,format2=(value,depth)=>{if(value===null||typeof value!="object")return JSON.
+stringify(value);let reusable=isOwnedProjectNode(value)&&(Array.isArray(value)?value.length>=8:Object.keys(value).length>2||Object.values(value).some(item=>typeof item==
+"string"&&item.length>=1024)),cached2=reusable?ownedNodeJson.get(value)?.get(depth):void 0;if(cached2!==void 0)return ownedNativeSourceJson.delete(value),cached2;
+let text2=formatValue(value,depth);if(reusable){let entries=ownedNodeJson.get(value)??new Map;for(entries.set(depth,text2);entries.size>3;)entries.delete(entries.
+keys().next().value);ownedNodeJson.set(value,entries)}return text2},formatValue=(value,depth)=>{let indent="  ".repeat(depth),next=indent+"  ";if(Array.isArray(
+value)){if(!value.length)return"[]";let compact=compactJson(value,100-indent.length);if(compact!==void 0)return compact;let decoded=isOwnedPointList(value),ordered2=!0;
+if(decoded||value.every(item=>{if(!item||Array.isArray(item)||typeof item.x!="number"||typeof item.y!="number")return!1;let keys3=Object.keys(item);return keys3.
+length!==2?!1:((keys3[0]!=="x"||keys3[1]!=="y"||!Number.isFinite(item.x)||!Number.isFinite(item.y))&&(ordered2=!1),!0)})){let rows=[],row="";for(let item of value){
+let point3=ordered2?`{ "x": ${item.x}, "y": ${item.y} }`:format2(item,depth+1);row&&next.length+row.length+2+point3.length+1>100&&(rows.push(row),row=""),row+=(row?
+", ":"")+point3}return row&&rows.push(row),`[
 `+rows.map(line=>next+line).join(`,
 `)+`
 `+indent+"]"}let text3=`[
 `;for(let i2=0;i2<value.length;i2++)i2&&(text3+=`,
 `),i2 in value&&(text3+=next+format2(value[i2],depth+1));return text3+`
-`+indent+"]"}let entries=Object.entries(value).filter(([,item])=>item!==void 0),sourceJson=entries.some(([key])=>key==="source")?takeNativeSourceJson(value):void 0;
-if(!entries.length)return"{}";if(entries.length===2&&entries.every(([key,item])=>["x","y"].includes(key)&&typeof item=="number"))return"{ "+entries.map(([key,item])=>`${JSON.
-stringify(key)}: ${JSON.stringify(item)}`).join(", ")+" }";let text2=`{
+`+indent+"]"}let entries=Object.entries(value).filter(([,item])=>item!==void 0);if(!entries.length)return"{}";if(entries.length===2&&entries.every(([key,item])=>(key===
+"x"||key==="y")&&typeof item=="number")){let[[a,first],[b,second]]=entries;return`{ "${a}": ${JSON.stringify(first)}, "${b}": ${JSON.stringify(second)} }`}let text2=`\
+{
 `;for(let i2=0;i2<entries.length;i2++){let[key,item]=entries[i2];i2&&(text2+=`,
-`),text2+=next+JSON.stringify(key)+": ",text2+=key==="source"&&sourceJson!==void 0?sourceJson:format2(item,depth+1)}return text2+`
+`);let label=labels.get(key);label||(label=JSON.stringify(key)+": ",labels.size<256&&key.length<64&&labels.set(key,label)),text2+=next+label;let sourceJson=key===
+"source"?takeNativeSourceJson(value):void 0;text2+=sourceJson??format2(item,depth+1)}return text2+`
 `+indent+"}"};return format2(document,0)}var encoding;function countBytes(source,limit){if(!/[^\x00-\x7f]/.test(source))return source.length;let{encoder,scratch}=encoding??={encoder:new TextEncoder,scratch:new Uint8Array(
 65536)},read=0,bytes=0;for(;read<source.length;){let next=encoder.encodeInto(source.slice(read),scratch);if(read+=next.read,bytes+=next.written,bytes>limit)break}
 return bytes}function utf8ByteLength(source){return countBytes(source,1/0)}function exceedsUtf8ByteLimit(source,limit){if(!Number.isSafeInteger(limit)||limit<0)
@@ -5361,26 +5362,26 @@ data);if(JSON.stringify(existingModels??[])!==JSON.stringify(project.simulationM
 variables[MODEL_VARIABLE]=JSON.stringify(project.simulationModels.map(model=>model.file)):delete variables[MODEL_VARIABLE],data.text_variables=variables,settingsChanged=
 !0}settingsChanged&&(settings=JSON.stringify(data,null,2)+`
 `),files2.unshift({name:entry,source:settings});let schematic=project.schematic,previousSchematic=parsed?.schematic,original=previousSchematic?.circuit.id===schematic.
-id?previousSchematic:void 0,schematicName=original?rename(original.file.name):targetStem+".kicad_sch",unchanged=original&&(original.fingerprint??=nativeSchematicFingerprint(
-project,original.circuit))===nativeSchematicFingerprint(project,schematic,original.circuit),projectName=targetStem.split("/").at(-1),source=unchanged?original.file.
-source:exportKiCadSchematicTree(project);if(original&&!unchanged){let paper=child(original.root,"paper");paper&&source.push(paper)}let renamedSchematicSource;if(!unchanged||
-projectRenamed){let reusable=unchanged&&isOwnedProject(project)&&isOwnedProjectNode(original.file),cached3=reusable?ownedRenamedSchematicSources.get(schematic)?.
-get(projectName):void 0;cached3&&cached3.original===original?.file?source=cached3.source:(source=schematicProjectInstances(source,original?.root,schematic,projectName,
-isOwnedProject(project)),reusable&&(renamedSchematicSource=source))}files2.push({name:schematicName,source});let childrenByFile=new Map;for(let page of parsed?.
-pages.slice(1)??[]){let siblings=childrenByFile.get(page.file.name)??[];siblings.push(page),childrenByFile.set(page.file.name,siblings)}for(let siblings of childrenByFile.
-values()){let page=siblings[0];files2.push({...page.file,source:projectRenamed?schematicProjectInstances(page.file.source,page.root,page.circuit,projectName,!1,
-siblings):page.file.source})}let owned=isOwnedProject(project),pendingBoard,encodeBoardSource;if(project.pcb){let previous2=retained?.files.find(file=>ext(file.
-name,".kicad_pcb")),name2=previous2?rename(previous2.name):targetStem+".kicad_pcb",boardSchematic=projectSchematicSymbols(project),generated=!owned&&previous2&&
-parsed?.board===project.pcb&&parsed.schematic?.circuit===project.schematic?previous2.source:serializePCB(project.pcb,boardSchematic),basis=previous2&&!parsed?.schematic?
-project:retained,cached3=owned?ownedNativeBoards.get(project.pcb):void 0;if(cached3&&cached3.basis===basis&&cached3.generated===generated)files2.push(cached3.file.
-name===name2?cached3.file:{name:name2,source:cached3.file.source});else{let originalSchematic=parsed?.pages.length?schematicSymbols(parsed.pages):project.schematic,
-keepLayers=JSON.stringify(parsed?.board?.layers)===JSON.stringify(project.pcb.layers),unchanged2=!1;if(parsed?.board){let source2=parsed.board;if(previous2?.source===
-generated)unchanged2=!0;else if("comparison"in source2)unchanged2=source2.comparison===generated;else{let comparison=serializePCB(source2,originalSchematic);unchanged2=
-comparison===generated,owned&&parsed.schematic&&(parsed.board={layers:source2.layers,groupLocks:source2.groupLocks,comparison:unchanged2?generated:comparison})}}
-let boardSource2=generated;if(previous2&&unchanged2)boardSource2=previous2.source,owned&&(pendingBoard={basis,generated,clean:{original:previous2,keepLayers,schematicId:originalSchematic.
-id}});else if(previous2){let incremental=owned&&generated.length>=262144;incremental&&(yield,yield*preparePCBTree(project.pcb,boardSchematic),yield);let merge=prepareBoardMerge(
-previous2,generated,keepLayers,originalSchematic.id,boardSchematic,project.pcb),merged=incremental?yield*merge:complete(merge);boardSource2=writeSExpr(merged)+`\
-
+id?previousSchematic:void 0,schematicName=original?rename(original.file.name):targetStem+".kicad_sch",unchanged=original&&(original.circuit===schematic||(original.
+fingerprint??=nativeSchematicFingerprint(project,original.circuit))===nativeSchematicFingerprint(project,schematic,original.circuit)),projectName=targetStem.split(
+"/").at(-1),source=unchanged?original.file.source:exportKiCadSchematicTree(project);if(original&&!unchanged){let paper=child(original.root,"paper");paper&&source.
+push(paper)}let renamedSchematicSource;if(!unchanged||projectRenamed){let reusable=unchanged&&isOwnedProject(project)&&isOwnedProjectNode(original.file),cached3=reusable?
+ownedRenamedSchematicSources.get(schematic)?.get(projectName):void 0;cached3&&cached3.original===original?.file?source=cached3.source:(source=schematicProjectInstances(
+source,original?.root,schematic,projectName,isOwnedProject(project)),reusable&&(renamedSchematicSource=source))}files2.push({name:schematicName,source});let childrenByFile=new Map;
+for(let page of parsed?.pages.slice(1)??[]){let siblings=childrenByFile.get(page.file.name)??[];siblings.push(page),childrenByFile.set(page.file.name,siblings)}
+for(let siblings of childrenByFile.values()){let page=siblings[0];files2.push({...page.file,source:projectRenamed?schematicProjectInstances(page.file.source,page.
+root,page.circuit,projectName,!1,siblings):page.file.source})}let owned=isOwnedProject(project),pendingBoard,encodeBoardSource;if(project.pcb){let previous2=retained?.
+files.find(file=>ext(file.name,".kicad_pcb")),name2=previous2?rename(previous2.name):targetStem+".kicad_pcb",boardSchematic=projectSchematicSymbols(project),generated=!owned&&
+previous2&&parsed?.board===project.pcb&&parsed.schematic?.circuit===project.schematic?previous2.source:serializePCB(project.pcb,boardSchematic),basis=previous2&&
+!parsed?.schematic?project:retained,cached3=owned?ownedNativeBoards.get(project.pcb):void 0;if(cached3&&cached3.basis===basis&&cached3.generated===generated)files2.
+push(cached3.file.name===name2?cached3.file:{name:name2,source:cached3.file.source});else{let originalSchematic=parsed?.pages.length?schematicSymbols(parsed.pages):
+project.schematic,keepLayers=JSON.stringify(parsed?.board?.layers)===JSON.stringify(project.pcb.layers),unchanged2=!1;if(parsed?.board){let source2=parsed.board;
+if(previous2?.source===generated)unchanged2=!0;else if("comparison"in source2)unchanged2=source2.comparison===generated;else{let comparison=serializePCB(source2,
+originalSchematic);unchanged2=comparison===generated,owned&&parsed.schematic&&(parsed.board={layers:source2.layers,groupLocks:source2.groupLocks,comparison:unchanged2?
+generated:comparison})}}let boardSource2=generated;if(previous2&&unchanged2)boardSource2=previous2.source,owned&&(pendingBoard={basis,generated,clean:{original:previous2,
+keepLayers,schematicId:originalSchematic.id}});else if(previous2){let incremental=owned&&generated.length>=262144;incremental&&(yield,yield*preparePCBTree(project.
+pcb,boardSchematic),yield);let merge=prepareBoardMerge(previous2,generated,keepLayers,originalSchematic.id,boardSchematic,project.pcb),merged=incremental?yield*merge:
+complete(merge);boardSource2=writeSExpr(merged)+`
 `,owned&&(encodeBoardSource=()=>'"'+writeSExprJsonPayload(merged)+'\\n"')}files2.push({name:name2,source:boardSource2}),owned&&!unchanged2&&(pendingBoard={basis,
 generated})}let model=modelCadFromProject(project);model&&files2.push({name:!projectRenamed&&parsed?.assembly?parsed.assembly.name:targetStem+".FCStd",source:assemblyDocument(
 model),encoding:"fcstd"})}let previous=owned?new Map(retained?.files.map(file=>[rename(file.name),file])):void 0,renamedFiles=[],bundle=owned?ownProjectData({entry,

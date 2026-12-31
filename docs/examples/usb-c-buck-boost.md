@@ -23,10 +23,11 @@ is retained on all four copper layers.
 
 ## Enclosure
 
-The 26-solid assembly uses a chamfered white shell with a black waist,
-five finger grooves along each side and a fluted encoder dial. Two banks
-of seven straight slots flank the center rib. The grille and dial seat
-are recessed 0.8 mm into the instrument cover.
+The 27-solid assembly uses a chamfered white shell with a black waist,
+five finger grooves along each side and a fluted encoder dial. The dial
+seat is recessed 0.8 mm into the white cover. The **Power bridge window**
+sits flush over L2 and Q2–Q5. Two banks of seven straight slots flank
+the center rib of the 60 × 42 mm PMMA panel.
 
 J1 projects about 0.6 mm past the PCB. The left wall drops below the USB-C
 mouth and RESET, leaving room for the plug body. The right cutout reaches

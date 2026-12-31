@@ -73,10 +73,6 @@ import type { AgentThermalContext } from '@/context/agent-thermal-context';
 import ThermalField, { ThermalFieldMarkers } from '../plugins/layout-thermal/renderer/ThermalField';
 import ThermalComponentHighlight from '../plugins/layout-thermal/renderer/ThermalComponentHighlight';
 import {
-  AssemblyIcon,
-  SchematicIcon,
-  EditProjectIcon,
-  GitIcon,
   GlobalLabelIcon,
   GroundIcon,
   NetLabelIcon,
@@ -91,9 +87,7 @@ import ThermalLayoutResults, {
 } from '../plugins/layout-thermal/renderer/ThermalLayoutResults';
 import {
   AlertCircle,
-  CircuitBoard,
   ClipboardCheck,
-  Code2,
   List,
   PencilRuler,
   RotateCw,
@@ -109,7 +103,7 @@ import {
   type SchematicAgentAction,
 } from './schematic/schematic-agent-actions';
 import { guardButtonActivation } from './button-activation';
-import { cachedAgentModel } from './agent/ModelSelect';
+import { agentModelCatalog } from './agent/model-catalog';
 import {
   hasSchematicHierarchy,
   maxSchematicPages,
@@ -120,10 +114,10 @@ import {
   SheetProperties,
   SchematicSheetPath,
   referenceSheetDetails,
-  schematicPagePath,
   type SheetDetails,
   type SheetPropertiesDraft,
 } from './schematic/SchematicSheets';
+import { schematicPageLabel } from './schematic/sheet-path';
 import { api, type NativeProjectOpenProgress } from '@/lib/bridge';
 import { downloadBytes, downloadText, prepareProjectDownloads } from '@/lib/download';
 import { projectExportFormats, type ProjectExportFormat } from '@/lib/export/formats';
@@ -167,6 +161,7 @@ import {
 } from '@/lib/project/model';
 import { applyProposal, type Operation } from '@/lib/agent/proposals';
 import { compareProjectFiles, restoreHistoryFile } from '@/lib/project/history';
+import { HistorySession, type ReviewBoundary } from './project/history-session';
 import {
   selectedField,
   objectPosition,
@@ -179,7 +174,7 @@ import {
   saveLabel,
 } from '@/lib/schematic/edit';
 import Select from './Select';
-import SidebarToggle, { ClosePaneIcon, SplitEditorIcon } from './SidebarToggle';
+import SidebarToggle, { SplitEditorIcon } from './SidebarToggle';
 import { editorShortcut, editorShortcutKeys, type EditorShortcut } from './editor-shortcuts';
 import EditorHistoryButtons from './EditorHistoryButtons';
 import PluginLogo from './PluginLogo';
@@ -196,7 +191,7 @@ import CanvasCoordinates, { createCanvasCoordinates } from './CanvasCoordinates'
 import ModelSketchCoordinates, {
   createModelSketchCoordinates,
 } from './assembly/cad/ModelSketchCoordinates';
-import type { Agent } from './agent/Chat';
+import type { Agent } from '@/lib/agent/discovery';
 import ConversationSession from './agent/ConversationSession';
 import {
   createSession,
@@ -214,7 +209,8 @@ import PartIdentity from './parts/PartIdentity';
 import AppHeader from './AppHeader';
 import NavigationRail from './NavigationRail';
 import { SettingsDialog } from './settings-loader';
-import EditorViewSwitch, { editorViewLabels, type EditorView } from './EditorViewSwitch';
+import EditorViewSwitch, { editorViewIcons, editorViewLabels, type EditorView } from './EditorViewSwitch';
+import type { HistoryDisplay } from './project/ProjectHistoryView';
 import {
   initialEditorPanes,
   selectEditor,
@@ -226,12 +222,11 @@ import {
 import { paintLoading } from '@/lib/paint-loading';
 import RevealButton from './RevealButton';
 import EditorStatusBar from './EditorStatusBar';
-import CanvasModeSwitch, { useCanvasModes } from './CanvasModeSwitch';
+import CanvasModeSwitch, { CanvasHistory, useCanvasModes } from './CanvasModeSwitch';
 import { bindToolbarWheel } from './toolbar-scroll';
 import RuleStatus from './rules/RuleStatus';
 import type { LayoutAnalysisTerminal } from './layout/LayoutEditor';
-const loadLayoutEditor = () => import('./layout/LayoutEditor');
-const LayoutEditor = lazy(loadLayoutEditor);
+import { useProjectEditors, type OpeningEditors } from './project/useProjectEditors';
 import type { PCB3DViewState } from './assembly/PCBModelPreview';
 import {
   applyAssemblyRuleSeverities,
@@ -242,7 +237,6 @@ import {
 } from './assembly/model-checks';
 import type { RuleCheckKind } from './rules/RuleCheckPanel';
 import type { RuleSettingsDraft, RuleTab } from './rules/RuleSettings';
-const PCBModelPreview = lazy(() => import('./assembly/PCBModelPreview'));
 import { type PCB, type Footprint } from '@/lib/pcb/board';
 import { findPCBGraphic } from '@/lib/pcb/layout';
 import { PCBProjectSync, type LayoutSyncStatus, type SyncedProject } from '@/lib/pcb/project-sync';
@@ -271,7 +265,11 @@ import { homeExampleCatalog, type HomeExampleId as ExampleId } from '@/lib/home-
 import { hasOpenOverlay } from './Dialog';
 import DeferredDialog from './DeferredDialog';
 import type { ComponentDrawingHandle } from './parts/ComponentDrawingEditor';
-import { drawingModes, drawingTabForView, type DrawingTab } from './parts/component-drawing-modes';
+import {
+  drawingModes,
+  drawingTabForView,
+  type DrawingTab,
+} from './parts/component-drawing-modes';
 import { defaultDrawingPresentation } from './parts/component-drawing-presentation';
 import DesktopTitlebar, {
   titlebarMenuOptions,
@@ -289,6 +287,8 @@ import {
 import WorkspaceDivider from './WorkspaceDivider';
 import type { useAppearance } from './useAppearance';
 import PartsList from './schematic/PartsList';
+import type { PartsTarget } from './schematic/parts-list';
+import { defaultPartsList, rememberPartsList, type PartsListPreferences } from '@/lib/parts-list-preferences';
 import PropertiesEmptyState, { propertyHints } from './PropertiesEmptyState';
 import ConfirmationDialog, { type CloseLoss, type ConfirmationKind } from './ConfirmationDialog';
 import RenameDialog from './RenameDialog';
@@ -387,7 +387,6 @@ declare global {
   var OPENPE_DESKTOP_PACKAGE: boolean | undefined;
 }
 
-const SourceEditor = lazy(() => import('./project/SourceEditor'));
 const ProjectFolderFile = lazy(() => import('./project/ProjectFolderFile'));
 const SpiceModelDownloads = lazy(
   () => import('../plugins/spice-simulation/renderer/SpiceModelDownloads'),
@@ -415,9 +414,6 @@ const ProjectHistoryView = lazy(() => import('./project/ProjectHistoryView'));
 const PluginsPage = lazy(() => import('./PluginsPage'));
 const AboutDialog = lazy(() => import('./AboutDialog'));
 const SchematicCanvas = memo(Canvas);
-const RetainedLayoutEditor = memo(LayoutEditor);
-const RetainedModelPreview = memo(PCBModelPreview);
-const RetainedSourceEditor = memo(SourceEditor);
 const RetainedProjectHistory = memo(
   ProjectHistoryView,
   (previous, next) => !previous.visible && !next.visible,
@@ -484,6 +480,7 @@ type Modal =
 type DrawingTransition = 'opening' | 'closing';
 type Confirmation = {
   kind: ConfirmationKind;
+  review?: ReviewBoundary;
   loss?: CloseLoss;
   documentTitle?: string;
   action: (saveFirst?: boolean) => void | Promise<void>;
@@ -552,6 +549,7 @@ export default function Workbench({
   initialState: providedInitialState,
   getInitialState,
   getInitialProject,
+  openingEditors,
   initialBrowserAssembly,
   fileId,
   initiallyDirty,
@@ -589,6 +587,7 @@ export default function Workbench({
   documentId: string;
   active: boolean;
   initialState?: DocumentState;
+  openingEditors?: OpeningEditors;
   getInitialState?: (id: string) => DocumentState | undefined;
   getInitialProject?: (id: string, source: string) => Project | undefined;
   initialBrowserAssembly?: BrowserAssembly;
@@ -610,7 +609,7 @@ export default function Workbench({
     name: string,
     dirty: boolean,
     brief?: HomeBrief,
-    fileId?: string,
+    pendingGrant?: Promise<string>,
     openKey?: string,
     browserAssembly?: BrowserAssembly,
     saved?: SavedProject,
@@ -625,7 +624,7 @@ export default function Workbench({
   agents: Agent[];
   detecting: boolean;
   agentError: string;
-  detectAgents: () => Promise<void>;
+  detectAgents: (options?: { changed: string }) => Promise<void>;
   setPreferences: React.Dispatch<React.SetStateAction<AgentPreferences>>;
   appearanceSettings: ReturnType<typeof useAppearance>;
   startup?: (LoadingStatus & { resumeId?: string }) | null;
@@ -641,7 +640,7 @@ export default function Workbench({
   const prepareProject = useRef<(next: Project, previous: Project | null, retainSchematicPCB: boolean) => Project>(
     (next) => next,
   );
-  const [pcbDisplay] = useState(createPCBDisplaySession);
+  const [pcbDisplay] = useState(() => openingEditors?.display ?? createPCBDisplaySession());
   useEffect(() => {
     void prepareOpenPEKernel();
   }, []);
@@ -781,6 +780,7 @@ export default function Workbench({
   const [explicitPropertiesId, setExplicitPropertiesId] = useState<string | null>(null);
   const [propertiesDismissed, setPropertiesDismissed] = useState(false);
   const canvasModes = useCanvasModes();
+  const openHistory = useEditorAction((mode: EditorView) => openProjectHistory(undefined, mode));
   const { annotating, setAnnotating } = canvasModes;
   const [schematicTool, setSchematicTool] = useState<Exclude<Tool, 'annotate'>>('select');
   const tool: Tool = annotating ? 'annotate' : schematicTool;
@@ -920,16 +920,26 @@ export default function Workbench({
   }>();
   const [modal, setModal] = useState<Modal>(null);
   const drawingOpen = modal === 'drawing';
+  const historyOpen = modal === 'history';
+  const [historyDisplay, setHistoryDisplay] = useState<HistoryDisplay>(null);
+  const comparing = historyOpen && historyDisplay === 'compare';
+  const playbackView = historyOpen && historyDisplay !== 'compare' ? historyDisplay : null;
+  const [comparisonPane, setComparisonPane] = useState<EditorPane>('right');
+  const [comparisonDocks, setComparisonDocks] = useState({ left: false, right: false });
+  function toggleComparisonDock(side: EditorPane) {
+    setComparisonPane(side);
+    setComparisonDocks((current) => ({ ...current, [side]: !current[side] }));
+  }
+  const historyCommand = useRef<((action: EditorShortcut, close?: EditorPane) => void) | null>(null);
   const [drawingPending, setDrawingPending] = useState(false);
   const [drawingSavedRevision, setDrawingSavedRevision] = useState<string>();
   const preparingDrawingSave = useRef(false);
   const [drawingTab, setDrawingTab] = useState<DrawingTab>('symbol');
   const [drawingTransition, setDrawingTransition] = useState<DrawingTransition | null>(null);
-  const drawingPanelId = useId();
   const drawingEditor = useRef<ComponentDrawingHandle>(null);
   const toggleSourceFiles = useRef<() => void>(null);
   const drawingPresentation = useRef(defaultDrawingPresentation);
-  const drawingHost = useRef<HTMLDivElement>(null);
+  const [drawingHost, setDrawingHost] = useState<HTMLDivElement | null>(null);
   const drawingTrigger = useRef<HTMLButtonElement>(null);
   const projectEditorVisible = !drawingOpen || drawingTransition !== null;
   const workspaceElement = useRef<HTMLDivElement>(null);
@@ -975,6 +985,30 @@ export default function Workbench({
     [assemblySidebarSize],
   );
   const [partsSize, setPartsSize] = useState<InspectorSize>({});
+  const [partsProjectKey, setPartsProjectKey] = useState(initialState?.projectKey);
+  const [sessionPartsList, setSessionPartsList] = useState<PartsListPreferences>();
+  const partsKey = partsProjectKey ?? (
+    typeof window !== 'undefined' && !window.openpe && project &&
+    /^[A-Za-z0-9._:-]{1,128}$/.test(project.schematic.id)
+      ? 'drawing:' + project.schematic.id
+      : undefined
+  );
+  const savedLists = appearanceSettings.appearance.partsLists;
+  const partsPreferences = sessionPartsList ?? (partsKey ? savedLists?.[partsKey] : undefined) ?? defaultPartsList;
+  function changePartsPreferences(next: PartsListPreferences, key = partsKey) {
+    setSessionPartsList(next);
+    if (!key || !appearanceSettings.ready || appearanceSettings.error) return;
+    appearanceSettings.update({
+      ...appearanceSettings.appearance,
+      partsLists: rememberPartsList(savedLists, key, next),
+    });
+  }
+  const partsProjectSaved = useEditorAction((key: string) => {
+    if (key === partsProjectKey) return;
+    setPartsProjectKey(key);
+    if (sessionPartsList || partsPreferences !== defaultPartsList)
+      changePartsPreferences(partsPreferences, key);
+  });
   const [schematicSections, setSchematicSectionOpen] = useEditorSidebarSections(
     simulationEnabled ? SPICE_PLUGIN_ID : schematicAnalysis === 'power' ? POWER_SIMULATION_PLUGIN_ID : null,
   );
@@ -998,15 +1032,20 @@ export default function Workbench({
   const [savingProject, setSavingProject] = useState(false);
   const browserAssembly = useRef<BrowserAssembly | null>(initialBrowserAssembly ?? null);
   const confirmBusyRef = useRef(false);
-  const [editors, setPanes] = useState(() =>
+  const [liveEditors, setPanes] = useState(() =>
     initialEditorPanes(sourceDraft !== null ? 'source' : 'canvas'),
   );
+  // Playback borrows one editor without replacing the user's retained split.
+  const editors = playbackView ? selectEditor(liveEditors, playbackView, 'single') : liveEditors;
   const [preparing, setPreparing] = useState<{ view: EditorView; pane: EditorPane } | null>(null);
   // Reserve the new column before preparing its contents. Only committed views render.
   const panes =
     !editors.right && preparing?.pane === 'right' ? { ...editors, right: preparing.view } : editors;
   const { view } = panes;
-  const split = panes.right !== null;
+  const historyView = useRef(view);
+  historyView.current = liveEditors.view;
+  const [historySession] = useState(() => new HistorySession(core));
+  const split = panes.right !== null || comparing;
   const showing = (mode: EditorView) => editors.left === mode || editors.right === mode;
   const paneOf = (mode: EditorView): EditorPane => (panes.right === mode ? 'right' : 'left');
   function setView(next: EditorView, target?: EditorTarget) {
@@ -1030,7 +1069,18 @@ export default function Workbench({
   useEffect(() => {
     if (modal === 'spice-models' && !canDownloadModels) setModal(null);
   }, [modal, canDownloadModels]);
-  const preparingLayout = preparing?.view === 'layout' || showing('layout');
+  const prepareEditors = Boolean(
+    project &&
+    active &&
+    screen === 'workspace' &&
+    !modal &&
+    !confirmation &&
+    !projectClosing &&
+    !coreSnapshot.editingBlocked &&
+    sourceDraft === null,
+  );
+  const preparingLayout =
+    (prepareEditors && coreSnapshot.revision === 0) || preparing?.view === 'layout' || showing('layout');
   useEffect(() => {
     if (
       !active ||
@@ -1048,6 +1098,7 @@ export default function Workbench({
     return scheduleProjectSteps(
       () => steps.next().done === true,
       () => steps.return(undefined),
+      'background',
     ).cancel;
   }, [active, screen, preparingLayout, project, sourcePending, coreSnapshot.editingBlocked]);
   const canShowParasitics =
@@ -1091,15 +1142,20 @@ export default function Workbench({
       setPowerIntegrityOverlay(null);
     }
   }, [active, canShowPowerIntegrity, powerIntegrityAvailable]);
-  // Source stays mounted after first use, retaining its text history across views.
-  const [sourceOpened, setSourceOpened] = useState(sourceDraft !== null);
+  const {
+    RetainedLayoutEditor, RetainedModelPreview, RetainedSourceEditor,
+    sourceOpened, setSourceOpened,
+    layoutOpened, setLayoutOpened, prepareLayout,
+    assemblyPhase, setAssemblyPhase,
+  } = useProjectEditors(prepareEditors, project?.pcb ?? undefined, sourceDraft !== null, pcbDisplay, openingEditors);
   const [gitOpened, setGitOpened] = useState(false);
+  const gitFromSource = useRef(false);
   const [gitDestination, setGitDestination] = useState(0);
   // A file from the evidence of an answer covers the project's own Source files.
   const [openedCitation, setOpenedCitation] = useState<Opened | null>(null);
   const citation = showing('source') ? openedCitation : null;
   const sourcePresented =
-    active && screen === 'workspace' && showing('source') && !citation && !drawingOpen;
+    active && screen === 'workspace' && showing('source') && !citation && !drawingOpen && !historyOpen;
   const sourceActive = sourcePresented && view === 'source';
   const retainedNativeSource = useRef<ReturnType<ProjectCore['getNativeFiles']>>({
     entry: '',
@@ -1107,20 +1163,19 @@ export default function Workbench({
   });
   const nativeSource = useMemo(() => {
     if (!project) return { entry: '', files: [] };
-    if (sourcePresented || sourceDraft !== null) return core.getNativeFiles();
+    if (sourcePresented || sourceDraft !== null || (sourceOpened && !retainedNativeSource.current.entry))
+      return core.getNativeFiles();
     // Hidden editors keep their presentation snapshot. Reveal reads the current
     // Core synchronously, before CodeMirror's layout-effect synchronization.
     return retainedNativeSource.current;
-  }, [core, project, sourceDraft, sourcePresented]);
+  }, [core, project, sourceDraft, sourcePresented, sourceOpened]);
   useLayoutEffect(() => {
     // An abandoned render cannot publish an uncommitted Source baseline.
     retainedNativeSource.current = nativeSource;
   }, [nativeSource]);
   const sourceFileFrom = (files: ReturnType<ProjectCore['getNativeFiles']>['files']) =>
     files.find((file) => file.name === selectedSourceFile) ?? files[0];
-  const [layoutOpened, setLayoutOpened] = useState(false);
-  const [assemblyPhase, setAssemblyPhase] = useState<'closed' | 'opening' | 'open'>('closed');
-  const finishOpeningAssembly = useCallback(() => setAssemblyPhase('open'), []);
+  const finishOpeningAssembly = useCallback(() => setAssemblyPhase('open'), [setAssemblyPhase]);
   const [modelDrawingBlocked, setModelDrawingBlocked] = useState(false);
   const pcb3DView = useRef<PCB3DViewState | null>(null);
   const layoutAgentContext = useRef<Record<string, unknown> | null>(null);
@@ -1133,10 +1188,11 @@ export default function Workbench({
   }, []);
   const toggleRightSidebar = useCallback((mode?: EditorView) => {
     setPanes((current) => {
+      if (playbackView && current.right) return { ...current, sidebar: !current.sidebar };
       const target = mode ?? current.view;
       return setEditorSidebar(current, target, !sidebarShown(current, target));
     });
-  }, []);
+  }, [playbackView]);
   const drawingSidebarSizing = view === '3d' ? assemblySidebarSizing : planarSidebarSizing;
   const schematicNavigationEligible = Boolean(
     schematicNavigationRequest &&
@@ -1155,16 +1211,17 @@ export default function Workbench({
     if (schematicNavigationRequest && !schematicNavigationEligible)
       setSchematicNavigationRequest(null);
   }, [schematicNavigationRequest, schematicNavigationEligible]);
-  function queueSchematicNavigation(nextTool: Tool, partId?: string, cancelPending = false) {
+  function queueSchematicNavigation(nextTool: Tool, target?: PartsTarget, cancelPending = false) {
     const snapshot = core.getSnapshot();
-    const basis = snapshot.project && doc ? findSchematic(snapshot.project, doc.id) : null;
+    const sheetId = target?.sheetId ?? doc?.id;
+    const basis = snapshot.project && sheetId ? findSchematic(snapshot.project, sheetId) : null;
     if (
       !active ||
       screen !== 'workspace' ||
       !basis ||
       snapshot.sourceDraft !== null ||
       snapshot.editingBlocked ||
-      (partId && !basis.parts.some((part) => part.id === partId))
+      (target && !basis.parts.some((part) => part.id === target.id))
     )
       return;
     setPropertiesFocusRequest(null);
@@ -1173,7 +1230,7 @@ export default function Workbench({
       basis,
       revision: snapshot.revision,
       tool: nextTool,
-      ...(partId ? { partId } : {}),
+      ...(target && { partId: target.id }),
       ...(cancelPending ? { cancelPending } : {}),
     });
   }
@@ -1232,14 +1289,14 @@ export default function Workbench({
   }, [project?.pcb]);
   const ruleKind: RuleCheckKind = view === '3d' ? 'model' : view === 'layout' ? 'drc' : 'erc';
   const [openRuleView, setOpenRuleView] = useState<EditorView | null>(null);
-  const rulesOpen = openRuleView === view ? ruleKind : null;
+  const ruleFooterActive = active && screen === 'workspace' && !split;
+  const rulesOpen = ruleFooterActive && openRuleView === view ? ruleKind : null;
   const rulePanelId = useId();
   const ruleStatusButton = useRef<HTMLButtonElement>(null);
   const ruleSettingsOpen = modal === 'rules';
   const [ruleSettingsTab, setRuleSettingsTab] = useState<RuleTab>('schematic');
   const ruleOpenRefresh = useRef<EditorView | null>(null);
-  const rulePanelVisible =
-    rulesOpen !== null && active && screen === 'workspace' && !modal && !confirmation;
+  const rulePanelVisible = rulesOpen !== null && !modal && !confirmation;
   const [modelCheckReport, setModelCheckReport] = useState<ModelCheckReport | null>(null);
   const [modelCheckFocus, setModelCheckFocus] = useState<ModelCheckFocus | null>(null);
   const modelCheckRecheck = useRef<(() => boolean) | null>(null);
@@ -1428,7 +1485,7 @@ export default function Workbench({
     resume: null as (() => void) | null,
   });
   useEffect(() => {
-    if (!active || screen !== 'workspace') return;
+    if (!ruleFooterActive) return;
     const input = ruleInput.current;
     const noteActivity = () => {
       input.lastActivity = performance.now();
@@ -1462,23 +1519,24 @@ export default function Workbench({
       window.removeEventListener('blur', resetPointers);
       resetPointers();
     };
-  }, [active, screen]);
-  const ruleLifetime = useRef({ active, screen, view, schematicId: project?.schematic.id });
-  ruleLifetime.current = { active, screen, view, schematicId: project?.schematic.id };
+  }, [ruleFooterActive]);
+  const ruleContext = { active, screen, ruleFooterActive, view, schematicId: project?.schematic.id };
+  const ruleLifetime = useRef(ruleContext);
+  ruleLifetime.current = ruleContext;
   useEffect(() => {
     ruleWork.current?.abort();
     ruleWork.current = null;
     setRuleBusy(null);
-    if (!active || screen !== 'workspace') {
+    if (!ruleFooterActive) {
       ruleOpenRefresh.current = null;
       setOpenRuleView(null);
     }
     return () => ruleWork.current?.abort();
-  }, [active, screen, view, project, sourceDraft, coreSnapshot.editingBlocked]);
+  }, [ruleFooterActive, view, project, sourceDraft, coreSnapshot.editingBlocked]);
   useEffect(() => {
     setRuleFocus(null);
     setModelCheckFocus(null);
-  }, [active, screen, project, sourceDraft, coreSnapshot.editingBlocked]);
+  }, [active, screen, split, project, sourceDraft, coreSnapshot.editingBlocked]);
   useEffect(() => {
     if (ruleOpenRefresh.current !== view) ruleOpenRefresh.current = null;
     setOpenRuleView((current) => (current === view ? current : null));
@@ -1512,8 +1570,7 @@ export default function Workbench({
   const openRuleChecks = useEditorAction(() => {
     const snapshot = core.getSnapshot();
     if (
-      !active ||
-      screen !== 'workspace' ||
+      !ruleFooterActive ||
       modal ||
       confirmation ||
       snapshot.sourceDraft !== null ||
@@ -1530,7 +1587,7 @@ export default function Workbench({
   });
   async function runRuleChecks(kind: 'erc' | 'drc', automatic = false) {
     const snapshot = core.getSnapshot();
-    if (!ruleLifetime.current.active || ruleLifetime.current.screen !== 'workspace') return;
+    if (!ruleLifetime.current.ruleFooterActive) return;
     if (!snapshot.project || !doc || ruleWork.current) return;
     if (snapshot.sourceDraft !== null || snapshot.editingBlocked) return;
     const severities = readRuleSeverities();
@@ -1555,8 +1612,7 @@ export default function Workbench({
       return (
         !controller.signal.aborted &&
         ruleWork.current === controller &&
-        lifetime.active &&
-        lifetime.screen === 'workspace' &&
+        lifetime.ruleFooterActive &&
         lifetime.view === view &&
         lifetime.schematicId === schematicId &&
         readRuleSeverities()[kind] === severities[kind] &&
@@ -1620,8 +1676,7 @@ export default function Workbench({
       core.getSnapshot().sourceDraft !== null ||
       core.getSnapshot().editingBlocked ||
       current.current?.id !== schematicId ||
-      !ruleLifetime.current.active ||
-      ruleLifetime.current.screen !== 'workspace' ||
+      !ruleLifetime.current.ruleFooterActive ||
       schematicComposing.current ||
       (kind === 'erc' && propertiesDraftPending())
     )
@@ -1684,7 +1739,8 @@ export default function Workbench({
       !matchesAssemblyReport(report, latest.project)
     )
       return false;
-    if (signal) setOpenRuleView('3d');
+    if (!signal && !ruleLifetime.current.ruleFooterActive) return false;
+    if (signal && ruleLifetime.current.ruleFooterActive) setOpenRuleView('3d');
     setModelCheckFocus({
       request: ++ruleFocusSequence.current,
       board: report.board,
@@ -2085,6 +2141,10 @@ export default function Workbench({
   const activeDrawingId = useRef(doc?.id);
   activeDrawingId.current = doc?.id;
   useLayoutEffect(
+    () => core.subscribe((event) => historySession.observe(event, historyView.current)),
+    [core, historySession],
+  );
+  useLayoutEffect(
     () =>
       core.subscribe((event) => {
         const snapshot = core.getSnapshot();
@@ -2123,7 +2183,7 @@ export default function Workbench({
     const disposeParasitics = registerLayoutParasiticsCapability(
       capabilityHost,
       core.getSnapshot,
-      (project) => core.commitProject(project),
+      (project, actor) => core.commitProject(project, { actor, command: 'parasitics.importSchematic' }),
     );
     const disposeEmc = registerEmcCapabilities(
       capabilityHost,
@@ -2197,11 +2257,19 @@ export default function Workbench({
       canvasFocus.revision === coreSnapshot.revision
         ? canvasFocus
         : null;
+    // List sets the destination selection before the new sheet mounts. Properties
+    // can also inspect a hidden part without selecting it on the canvas.
+    const locatingPart = schematicNavigationEligible && schematicNavigationRequest?.partId;
+    const inspectingPart =
+      inspectedPartId &&
+      propertiesFocusRequest?.schematicId === doc?.id &&
+      propertiesFocusRequest?.objectId === inspectedPartId;
     // References carry selectable IDs. Change links already filtered their selection
     // separately from the object they center, which may be hidden.
     if (incoming?.selectOnOpen) setSchematicSelection(incoming.objectIds);
-    else if (!incoming?.sessionId) setSchematicSelection(emptySelection);
-    setInspectedPartId(null);
+    else if (!incoming?.sessionId && !locatingPart && !inspectingPart)
+      setSchematicSelection(emptySelection);
+    if (!inspectingPart) setInspectedPartId(null);
     setExplicitPropertiesId(null);
     setPropertiesDismissed(!!incoming?.sessionId);
     setSchematicTool('select');
@@ -2329,9 +2397,9 @@ export default function Workbench({
     });
     return () => registerController(documentId, null);
   }, [documentId, registerController, readCloseSnapshot, core, capabilityHost, cancelProjectOpen]);
-  function commitProject(next: Project) {
+  function commitSimulationModels(next: Project, actor: CapabilityActor) {
     try {
-      return core.commitProject(next);
+      return core.commitProject(next, { actor, command: 'simulation.run' });
     } catch (error) {
       reportError((error as Error).message);
       return false;
@@ -2478,8 +2546,13 @@ export default function Workbench({
     if (showLoading && editComposing.current) return false;
     const intent = cancelPendingNavigation();
     const pane = !target || target === 'single' ? paneOf(view) : target;
+    const needsPreparation =
+      (next !== 'source' && core.getSnapshot().sourceDraft !== null) ||
+      (next === 'layout' && !layoutOpened) ||
+      (next === '3d' && !!project?.pcb && assemblyPhase === 'closed') ||
+      (next === 'source' && !sourceOpened);
     const request: typeof editorPreparation.current =
-      showLoading && !showing(next) && active && screen === 'workspace' && !document.hidden
+      showLoading && needsPreparation && !showing(next) && active && screen === 'workspace' && !document.hidden
         ? { controller: new AbortController(), pane, focusedPeer: null }
         : null;
     const navigationSignal = request?.controller.signal ?? signal;
@@ -2490,10 +2563,7 @@ export default function Workbench({
         await paintLoading(request.controller.signal);
         const opening = core.getSnapshot();
         if (next === 'layout' && !layoutOpened && opening.sourceDraft === null && opening.project?.pcb) {
-          // Read existing pours while the editor module loads. Source and
-          // navigation are rechecked below before changing the active view.
-          void loadLayoutEditor().catch(() => undefined);
-          await pcbDisplay.open(opening.project.pcb, request.controller.signal);
+          await prepareLayout(opening.project.pcb, request.controller.signal);
         }
       }
       if (request && editComposing.current) return false;
@@ -2534,12 +2604,18 @@ export default function Workbench({
       return;
     setLayoutRetry((value) => value + 1);
   }
-  async function openProjectHistory(signal?: AbortSignal) {
+  async function openProjectHistory(signal?: AbortSignal, mode: EditorView = view) {
     signal?.throwIfAborted();
     const intent = cancelPendingNavigation();
     if (!(await applySource(signal))) return false;
     signal?.throwIfAborted();
     if (intent !== navigationIntent.current) return false;
+    gitFromSource.current = mode === 'source';
+    setHistoryDisplay(null);
+    setComparisonPane('right');
+    setComparisonDocks({ left: false, right: false });
+    setView(mode === 'source' ? 'canvas' : mode);
+    setTool('select');
     setGitOpened(true);
     setModal('history');
     return true;
@@ -2602,7 +2678,7 @@ export default function Workbench({
       )
         throw new Error('The project changed while the version was prepared. Try again.');
       requireFileReady();
-      core.commitHistoryRestore(candidate);
+      core.commitHistoryRestore(candidate, actor);
       pcbSync.current.retainNativeSnapshot(core.getSnapshot().project!);
       setSelection([]);
       setSelected(null);
@@ -2747,7 +2823,11 @@ export default function Workbench({
         if (!result) return 'cancelled';
         wroteProject = true;
         onProjectSaved?.(documentId, result);
-        if (saveAs || renameTo) setGitDestination((current) => current + 1);
+        partsProjectSaved(result.projectKey);
+        if (saveAs || renameTo) {
+          historySession.reset();
+          setGitDestination((current) => current + 1);
+        }
         savedName = result.name;
         setFilename(result.name);
         setLocalExample(result.localExample ?? (saveAs || renameTo ? false : localExample));
@@ -2953,7 +3033,7 @@ export default function Workbench({
         requestAnimationFrame(() => {
           if (!originRef.current.active || document.activeElement !== document.body) return;
           const target = drawingOpen
-            ? drawingHost.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+            ? drawingHost?.querySelector<HTMLElement>('[data-active] [role="tab"][aria-selected="true"]')
             : workspaceElement.current?.querySelector<HTMLElement>(
                 '.editor-mode-bar[data-active] .editor-view-switch [aria-pressed="true"]',
               );
@@ -3063,40 +3143,50 @@ export default function Workbench({
           : null,
         async (opening) => {
           const { report } = opening;
-          const reading = ({ stage, name, progress }: NativeProjectOpenProgress) =>
+          let validating: Promise<void> | undefined;
+          const reading = ({ stage, name, progress }: NativeProjectOpenProgress) => {
             report({
               label: stage === 'reading' ? 'Reading project files' : 'Validating project files',
               detail: recentName ?? projectDisplayName(name),
               progress,
             });
+            // Paint this stage while the host validates. A cancelled picker
+            // or rejected read may never consume the pending frame.
+            validating = stage === 'validating' ? opening.ready() : undefined;
+            void validating?.catch(() => undefined);
+          };
           const result = recentId
             ? await bridge.openRecent(recentId, reading)
             : await bridge.open(reading, format);
           if (!result || opening.signal.aborted) return;
+          if (validating) await validating;
           if ('fileId' in result) {
             await opening.ready();
             await onSelectFile(result.fileId, { ...opening, rename });
             return;
           }
-          report({
-            label: 'Validating project',
-            detail: recentName ?? projectDisplayName(result.name),
-          });
+          if (!validating)
+            report({
+              label: 'Validating project',
+              detail: recentName ?? projectDisplayName(result.name),
+            });
+          // Settings can open after the validation frame was painted.
           await opening.ready();
           const loaded = importDocumentForAdmission(result.source);
+          opening.prepareEditors(loaded);
           report({
             label: 'Opening project',
             detail: projectDisplayName(result.name, loaded),
           });
           await opening.ready();
-          const grant = await bridge.acceptOpen(result.openId);
+          const pendingGrant = bridge.acceptOpen(result.openId);
           await onAddProject(
             { ...opening, rename },
             loaded,
             result.name,
             false,
             undefined,
-            grant,
+            pendingGrant,
             undefined,
             undefined,
             result,
@@ -3113,6 +3203,9 @@ export default function Workbench({
       void openDocument({ recentId: example, rename });
       return;
     }
+    // Selecting a retained example already cancels the previous opener. It
+    // doesn't need a second set of workers or a detached graphics device.
+    if (example && !rename && onSelectExample(`example:${example}`)) return;
     const exampleTitle = example && homeExampleCatalog.find((entry) => entry.id === example)?.title;
     const name = example ? (exampleTitle ?? 'KiCad project') : DEFAULT_PROJECT_FILENAME;
     void runProjectOpen(
@@ -3121,7 +3214,6 @@ export default function Workbench({
         detail: example ? (openingProjectName(example) ?? exampleTitle) : DEFAULT_PROJECT_NAME,
       },
       async (opening) => {
-        if (example && !rename && onSelectExample(`example:${example}`)) return;
         const createNext = async () => {
           if (!example) return createBlankProject();
           if (!globalThis.OPENPE_DESKTOP_PACKAGE)
@@ -3149,37 +3241,60 @@ export default function Workbench({
       },
     );
   }
-  async function openProperties(id: string) {
+  async function openSchematicPart(id: string, action: 'properties' | 'locate', sheetId = doc?.id) {
+    const basis = core.getSnapshot();
     if (
       !doc ||
+      !sheetId ||
       !active ||
       screen !== 'workspace' ||
+      current.current !== doc ||
+      basis.revision !== coreSnapshot.revision ||
+      basis.sourceDraft !== null ||
+      basis.editingBlocked ||
       schematicComposing.current ||
+      editComposing.current ||
       propertiesDraftPending()
     )
       return;
-    const schematicId = doc.id;
-    if (!(await changeView('canvas'))) return;
+    const opening = changeView('canvas');
+    const intent = navigationIntent.current;
+    if (!(await opening) || intent !== navigationIntent.current) return;
     const snapshot = core.getSnapshot();
-    const sheet = snapshot.project ? findSchematic(snapshot.project, schematicId) : null;
+    const sheet = snapshot.project ? findSchematic(snapshot.project, sheetId) : null;
     if (
       !contextActive.current ||
-      current.current?.id !== schematicId ||
+      current.current !== doc ||
+      snapshot.revision !== basis.revision ||
       snapshot.sourceDraft !== null ||
       snapshot.editingBlocked ||
       schematicComposing.current ||
+      editComposing.current ||
       propertiesDraftPending() ||
       !sheet?.parts.some((part) => part.id === id)
     )
       return;
-    showRightSidebar();
-    setSchematicSectionOpen('properties', true);
-    setCanvasSelection(visibleSchematicIds(sheet, layers).has(id) ? [id] : emptySelection);
+    if (sheet.id !== doc.id) {
+      setRuleFocus(null);
+      setSchematicMoveRequest(null);
+      setSchematicFileId(sheet.id);
+    }
+    const inspect = action === 'properties';
+    const eligible = inspect
+      ? visibleSchematicIds(sheet, layers)
+      : selectableSchematicIds(sheet, layers, selectionFilters);
+    setCanvasSelection(eligible.has(id) ? [id] : emptySelection);
     setPropertiesDismissed(false);
     setExplicitPropertiesId(null);
-    setInspectedPartId(id);
+    setInspectedPartId(inspect ? id : null);
     setTool('select');
     setModal(null);
+    if (!inspect) {
+      queueSchematicNavigation('select', { sheetId, id });
+      return;
+    }
+    showRightSidebar();
+    setSchematicSectionOpen('properties', true);
     setPropertiesFocusRequest({ schematicId: sheet.id, objectId: id });
   }
   function openObjectProperties(id: string) {
@@ -3197,7 +3312,7 @@ export default function Workbench({
     const field = selectedField(id);
     const propertyId = field?.field === 'Sheetname' ? field.id : id;
     if (doc.parts.some((part) => part.id === id)) {
-      openProperties(id);
+      void openSchematicPart(id, 'properties');
       return;
     }
     if (
@@ -3315,7 +3430,8 @@ export default function Workbench({
     }
     try {
       const next = applyProposal(latest, ops);
-      if (!commit(next)) return false;
+      if (!core.replaceSchematic(next, undefined, { actor: 'agent', command: 'schematic.operations' }))
+        return false;
       return true;
     } catch (e) {
       reportError((e as Error).message);
@@ -3335,22 +3451,107 @@ export default function Workbench({
   const showSettings = useEditorAction(() => {
     if (canUseEditCommands()) setModal('settings');
   });
+  const closeHistory = useEditorAction(() => {
+    setModal((current) => (current === 'history' ? null : current));
+    if (gitFromSource.current) setView('source');
+    requestAnimationFrame(() => {
+      workspaceElement.current
+        ?.querySelector<HTMLButtonElement>('.file-editor-surface[data-active] .canvas-mode-switch [aria-label="Review mode"], .editor-mode-bar[data-active] [aria-label="Source"][aria-pressed="true"]')
+        ?.focus({ preventScroll: true });
+    });
+  });
+  const exitHistoryMode = useEditorAction((annotation: boolean) => {
+    gitFromSource.current = false;
+    if (playbackView) setView(playbackView);
+    closeHistory();
+    setTool(annotation ? 'annotate' : 'select');
+  });
+  const reviewBlocked = useEditorAction(() =>
+    !active || screen !== 'workspace' || !playbackView || closingDocument.current ||
+    nativeFileBusy.current || directoryEditorRef.current.saving || drawingPending ||
+    modelDrawingBlocked || propertiesDraftPending() || layoutChangeBlock.current?.() ||
+    assemblyChangeBlock.current?.() || schematicComposing.current || editComposing.current,
+  );
+  function requestRewind(review: ReviewBoundary) {
+    if (!playbackView || confirmationRef.current || !project) return;
+    const { frames, target, position } = review;
+    const baseline = cleanSourceRef.current;
+    setConfirmError('');
+    setConfirmation({
+      kind: 'rewind-review',
+      review,
+      documentTitle: position + ' · ' + (project.name ?? project.schematic.title),
+      action: () => {
+        if (reviewBlocked())
+          throw new Error('Finish pending edits and file operations before restoring this point.');
+        if (originRef.current.fileId !== fileId || cleanSourceRef.current !== baseline ||
+            core.getSnapshot() !== coreSnapshot)
+          throw new Error('The project changed. Select the review point again.');
+        if (directoryEditorRef.current.pendingRevision() !== null &&
+            compareProjectFiles(projectNativeFiles(project), projectNativeFiles(target.project))
+              .some(({ name }) => directoryEditorRef.current.hasPendingFile(name)))
+          throw new Error('Save or discard pending edits to files affected by this restore.');
+        cancelPendingNavigation();
+        historySession.rewind(frames, target, coreSnapshot.revision);
+        pcbSync.current.retainNativeSnapshot(target.project);
+        setSelection([]);
+        setSelected(null);
+        exitHistoryMode(false);
+      },
+    });
+  }
+  // Follow the recording in the active pane. The read-only preview owns
+  // preparation, so seeking never applies Source or retries layout sync.
+  const showHistoryDisplay = useEditorAction((next: HistoryDisplay) => {
+    if (next && next !== 'compare' && (!historyOpen || sourcePending || core.getSnapshot().editingBlocked)) return;
+    if (playbackView && !liveEditors.right && (next === 'compare' || next === null))
+      setView(playbackView);
+    if (next === 'layout') setLayoutOpened(true);
+    if (next === '3d') setAssemblyPhase('open');
+    setHistoryDisplay(next);
+  });
+  const canvasHistory = useMemo(() => ({
+    active: historyOpen && view !== 'source' ? view : undefined,
+    open: openHistory,
+    exit: exitHistoryMode,
+  }), [historyOpen, view, openHistory, exitHistoryMode]);
   const runEditorShortcut = useEditorAction((action: EditorShortcut) => {
-    if (
-      screen !== 'workspace' ||
-      !doc ||
-      projectOpening ||
-      schematicComposing.current ||
-      !canUseEditCommands()
-    )
-      return;
-    if (action === 'leftPanel') return toggleSidebar();
-    if (action === 'rightPanel') {
-      if (drawingOpen) drawingEditor.current?.toggleSidebar();
-      else if (rightSidebarAvailable) toggleRightSidebar();
+    if (historyOpen) {
+      if (
+        !active ||
+        screen !== 'workspace' ||
+        projectOpening ||
+        confirmation ||
+        editComposing.current ||
+        schematicComposing.current ||
+        hasOpenOverlay()
+      )
+        return;
+      if (action === 'leftPanel') return toggleSidebar();
+      if (action === 'rightPanel')
+        return comparing ? toggleComparisonDock(comparisonPane) : toggleRightSidebar();
+      if (action === 'history') return closeHistory();
+      if (action === 'canvas' || action === 'layout' || action === '3d') {
+        void selectEditorView(action);
+        return;
+      }
+      return historyCommand.current?.(action);
+    }
+    if (screen !== 'workspace' || !doc || projectOpening || schematicComposing.current) return;
+    if (drawingOpen) {
+      if (!active || confirmation || editComposing.current || hasOpenOverlay() ||
+          drawingTransition === 'closing') return;
+      if (action === 'leftPanel') toggleSidebar();
+      if (action === 'rightPanel') drawingEditor.current?.toggleSidebar();
+      if (action === 'split') drawingEditor.current?.toggleSplit();
       return;
     }
-    if (drawingOpen) return;
+    if (!canUseEditCommands()) return;
+    if (action === 'leftPanel') return toggleSidebar();
+    if (action === 'rightPanel') {
+      if (rightSidebarAvailable) toggleRightSidebar();
+      return;
+    }
     switch (action) {
       case 'sourceFiles':
         if (sourceActive) toggleSourceFiles.current?.();
@@ -3364,7 +3565,7 @@ export default function Workbench({
         void openPartsList();
         return;
       case 'history':
-        void openHistory();
+        void openHistory(view);
         return;
       case 'rules':
         openRuleSettings();
@@ -3447,6 +3648,13 @@ export default function Workbench({
       if (saveShortcut) {
         e.preventDefault();
         if (screen === 'workspace' && !modal && !confirmation) void save(saveShortcut === 'saveAs');
+        return;
+      }
+      if (historyOpen) {
+        if (e.key === 'Escape' && !confirmation && !e.repeat) {
+          e.preventDefault();
+          closeHistory();
+        }
         return;
       }
       if (input || screen === 'plugins' || el.closest('.chat-panel')) return;
@@ -4108,7 +4316,9 @@ export default function Workbench({
     historyRead: async (id) => {
       if (!fileId || !window.openpe)
         throw new Error('Open the desktop project to access local version history.');
-      return serializeProject(parseProject(await window.openpe.historyRead({ fileId, id })));
+      // The desktop host returns validated canonical text. The player admits
+      // it once across views. Restore re-reads and validates separately.
+      return window.openpe.historyRead({ fileId, id });
     },
     historyCreate: async (message) => {
       const snapshot = core.getSnapshot();
@@ -4120,7 +4330,13 @@ export default function Workbench({
         throw new Error('A project file operation is already in progress.');
       nativeFileBusy.current = true;
       try {
-        return await window.openpe.historyCreate({ fileId, source: snapshot.source, message });
+        const result = await window.openpe.historyCreate({
+          fileId,
+          source: snapshot.source,
+          message,
+        });
+        historySession.committed(snapshot.revision);
+        return result;
       } finally {
         nativeFileBusy.current = false;
       }
@@ -4576,14 +4792,9 @@ export default function Workbench({
                 ? [
                     {
                       label: 'Sheet hierarchy',
-                      items: pages.map(({ circuit, parentId }) => ({
-                        label: parentId
-                          ? schematicPagePath(pages, circuit.id)
-                              .slice(1)
-                              .map(({ name }) => name)
-                              .join(' › ')
-                          : 'Home',
-                        run: () => requestAnimationFrame(() => navigateSheet(circuit.id)),
+                      items: pages.map((page) => ({
+                        label: schematicPageLabel(pages, page),
+                        run: () => requestAnimationFrame(() => navigateSheet(page.circuit.id)),
                       })),
                     },
                   ]
@@ -4710,7 +4921,7 @@ export default function Workbench({
       try {
         const workspace = await readWorkspaceContext(control.signal, 'progressive');
         checkCurrent();
-        const model = cachedAgentModel(provider, models[provider] || '');
+        const model = agentModelCatalog(provider).selection(models[provider] || '').selected;
         const applied = await requestSchematicAction({
           action,
           instructions,
@@ -4730,6 +4941,7 @@ export default function Workbench({
           apply: (plan) => {
             checkCurrent();
             const result = core.execute(action.command, plan, {
+              actor: 'agent',
               expectedRevision: revision,
               signal: control.signal,
             });
@@ -5603,6 +5815,7 @@ export default function Workbench({
     ],
   );
   const ruleStatus = useMemo(() => {
+    if (split) return null;
     const disabled =
       !active ||
       screen !== 'workspace' ||
@@ -5667,6 +5880,7 @@ export default function Workbench({
       />
     );
   }, [
+    split,
     ruleKind,
     project?.pcb,
     ruleReports,
@@ -5690,8 +5904,7 @@ export default function Workbench({
   ]);
   useEffect(() => {
     if (
-      !active ||
-      screen !== 'workspace' ||
+      !ruleFooterActive ||
       !project ||
       !doc ||
       sourcePending ||
@@ -5747,8 +5960,7 @@ export default function Workbench({
       if (idle !== undefined) window.cancelIdleCallback(idle);
     };
   }, [
-    active,
-    screen,
+    ruleFooterActive,
     view,
     ruleKind,
     project,
@@ -5886,28 +6098,31 @@ export default function Workbench({
     );
     return { canvas: control('canvas'), layout: control('layout'), '3d': control('3d') };
   }, [appearanceSettings.error, editorGrids, reportError]);
+  function componentHighlightBlock(snapshot = core.getSnapshot()) {
+    if (!active || screen !== 'workspace' || snapshot.editingBlocked)
+      return 'The project is not available for navigation.';
+    if (snapshot.sourceDraft !== null)
+      return 'Apply or discard Source drafts before highlighting a component.';
+    if (schematicComposing.current) return 'Finish composing text before highlighting a component.';
+    if (propertiesDraftPending())
+      return 'Apply or discard the Properties edits before highlighting a component.';
+    if (modelDrawingBlocked) return 'Finish the Assembly draft before highlighting a component.';
+    if (layoutSyncStatus.pending || layoutSyncStatus.error)
+      return 'Wait for PCB synchronization before highlighting a component.';
+    return '';
+  }
   const highlightComponent = useEditorAction(
     async (origin: ComponentHighlightOrigin, mode: ComponentMode) => {
       const snapshot = core.getSnapshot();
-      if (
-        !active ||
-        screen !== 'workspace' ||
-        !snapshot.project ||
-        snapshot.sourceDraft !== null ||
-        snapshot.editingBlocked ||
-        modelDrawingBlocked ||
-        layoutSyncStatus.pending ||
-        layoutSyncStatus.error ||
-        schematicComposing.current ||
-        propertiesDraftPending()
-      )
-        return;
+      if (!snapshot.project || componentHighlightBlock(snapshot)) return;
       const target = resolveComponentHighlight(snapshot.project, origin, mode);
       const source = target.view === 'source'
         ? locateSourceRecord(core.getNativeFiles().files, target)
         : undefined;
       setModelCheckFocus(null);
-      if (!(await changeView(target.view))) return;
+      const opening = changeView(target.view);
+      const intent = navigationIntent.current;
+      if (!(await opening) || intent !== navigationIntent.current) return;
       const current = core.getSnapshot();
       if (
         !contextActive.current ||
@@ -5918,6 +6133,7 @@ export default function Workbench({
         propertiesDraftPending()
       )
         return;
+      if (modal === 'parts') setModal(null);
       if (target.view === 'source') {
         if (!source) return;
         setSelectedSourceFile(source.file);
@@ -5963,24 +6179,11 @@ export default function Workbench({
     (origin: ComponentHighlightOrigin): CanvasMenuAction[] => {
       const snapshot = core.getSnapshot();
       if (!snapshot.project) return [];
-      const icons = { canvas: SchematicIcon, layout: CircuitBoard, '3d': AssemblyIcon, source: Code2 };
+      const blocked = componentHighlightBlock(snapshot);
       return (['canvas', 'layout', '3d', 'source'] as const)
         .filter((mode) => mode !== origin.view)
         .map((mode) => {
-          let reason =
-            !active || screen !== 'workspace' || snapshot.editingBlocked
-              ? 'The project is not available for navigation.'
-              : snapshot.sourceDraft !== null
-                ? 'Apply or discard Source drafts before highlighting a component.'
-                : schematicComposing.current
-                  ? 'Finish composing text before highlighting a component.'
-                  : propertiesDraftPending()
-                    ? 'Apply or discard the Properties edits before highlighting a component.'
-                    : modelDrawingBlocked
-                      ? 'Finish the Assembly draft before highlighting a component.'
-                      : layoutSyncStatus.pending || layoutSyncStatus.error
-                        ? 'Wait for PCB synchronization before highlighting a component.'
-                        : '';
+          let reason = blocked;
           if (!reason) {
             try {
               resolveComponentHighlight(snapshot.project!, origin, mode);
@@ -5993,7 +6196,7 @@ export default function Workbench({
             id: `highlight-${mode}`,
             group: 'highlight',
             label: editorViewLabels[mode],
-            icon: icons[mode],
+            icon: editorViewIcons[mode],
             disabled: !!reason,
             description: reason || undefined,
             run: async () => {
@@ -6041,7 +6244,6 @@ export default function Workbench({
     setPropertiesDismissed(true);
     setModal('parts');
   });
-  const openHistory = useEditorAction(() => openProjectHistory());
   const guardRuleSettingsKey = useCallback((event: ReactKeyboardEvent<HTMLButtonElement>) => {
     if (
       schematicComposing.current ||
@@ -6052,54 +6254,6 @@ export default function Workbench({
       event.stopPropagation();
     }
   }, []);
-  const projectWindowActions = useMemo(
-    () => (
-      <>
-        <ToolButton
-          label="List"
-          shortcut="parts"
-          opensDialog
-          active={modal === 'parts'}
-          onClick={openPartsList}
-        >
-          <List size={17} aria-hidden="true" />
-        </ToolButton>
-        <ToolButton
-          label="Git"
-          shortcut="history"
-          opensDialog
-          active={modal === 'history'}
-          onClick={openHistory}
-        >
-          <GitIcon size={17} aria-hidden="true" />
-        </ToolButton>
-        <ToolButton
-          label="Rules"
-          shortcut="rules"
-          opensDialog
-          active={ruleSettingsOpen}
-          disabled={Boolean(coreSnapshot.editingBlocked)}
-          onKeyDown={guardRuleSettingsKey}
-          onKeyUp={guardRuleSettingsKey}
-          onPointerDown={(event) => {
-            if (schematicComposing.current) event.preventDefault();
-          }}
-          onClick={() => openRuleSettings()}
-        >
-          <ClipboardCheck size={17} aria-hidden="true" />
-        </ToolButton>
-      </>
-    ),
-    [
-      modal,
-      openPartsList,
-      openHistory,
-      ruleSettingsOpen,
-      coreSnapshot.editingBlocked,
-      guardRuleSettingsKey,
-      openRuleSettings,
-    ],
-  );
   const activateSchematicTool = useEditorAction(async (next: Tool) => {
     if (next === 'place-sheet' && !canNavigateSheets()) return;
     if (!(await changeView('canvas'))) return;
@@ -6134,6 +6288,7 @@ export default function Workbench({
         annotationDisabled={sourcePending}
         onInteraction={() => activateSchematicTool('select')}
         onAnnotation={() => activateSchematicTool('annotate')}
+        drawing="canvas"
       />
     ),
     [tool, sourcePending, activateSchematicTool],
@@ -6221,27 +6376,40 @@ export default function Workbench({
   );
   const selectEditorView = useEditorAction((next: EditorView, pane?: EditorPane) => {
     cancelProjectOpen();
-    return changeView(next, undefined, true, false, null, pane);
+    if (playbackView && next !== 'source') {
+      if (editComposing.current) return false;
+      showHistoryDisplay(next);
+      return true;
+    }
+    if (comparing && pane) {
+      setComparisonPane(pane);
+      pane = undefined;
+    }
+    if (historyOpen && next === view) historyCommand.current?.(next);
+    return changeView(next, undefined, true, historyOpen && next !== 'source', null, pane);
   });
   const keepEditor = useEditorAction((next: EditorView) =>
     changeView(next, undefined, true, false, next === 'source' ? citation : null, 'single'),
   );
   function openEditorSplit() {
+    if (historyOpen) return historyCommand.current?.('split');
     void selectEditorView(view === 'canvas' ? 'layout' : 'canvas', 'right');
   }
   function editorModeBar(side: EditorPane, mode: EditorView) {
-    const other = side === 'left' ? panes.right : panes.left;
+    const other = comparing ? view : side === 'left' ? panes.right : panes.left;
+    const selected = comparing ? side === comparisonPane : mode === view;
     return (
       <div
         className="editor-mode-bar"
         data-pane={side}
-        data-active={mode === view || undefined}
+        data-active={selected || undefined}
         hidden={!projectEditorVisible}
         inert={drawingOpen}
+        aria-hidden={drawingOpen || undefined}
       >
         <EditorViewSwitch
           view={mode}
-          active={mode === view}
+          active={selected}
           pane={split ? side : undefined}
           onChange={selectEditorView}
         />
@@ -6267,9 +6435,9 @@ export default function Workbench({
           )}
           {(mode === 'canvas' || (mode !== 'source' && Boolean(project?.pcb))) && (
             <SidebarToggle
-              visible={sidebarShown(panes, mode)}
-              shortcut={mode === view ? 'rightPanel' : undefined}
-              onToggle={() => toggleRightSidebar(mode)}
+              visible={comparing ? comparisonDocks[side] : sidebarShown(panes, mode)}
+              shortcut={selected ? 'rightPanel' : undefined}
+              onToggle={() => comparing ? toggleComparisonDock(side) : toggleRightSidebar(mode)}
               className="editor-sidebar-toggle"
             />
           )}
@@ -6277,12 +6445,14 @@ export default function Workbench({
             <ToolButton
               className="editor-pane-close"
               label={side === 'left' ? 'Close left pane' : 'Close right pane'}
-              shortcut={mode === view ? 'split' : undefined}
+              shortcut={selected ? 'split' : undefined}
               onKeyDown={guardButtonActivation}
               onKeyUp={guardButtonActivation}
-              onClick={() => void keepEditor(other)}
+              onClick={() =>
+                comparing ? historyCommand.current?.('split', side) : void keepEditor(other)
+              }
             >
-              <ClosePaneIcon side={side} />
+              <X size={17} aria-hidden="true" />
             </ToolButton>
           )}
         </div>
@@ -6355,7 +6525,6 @@ export default function Workbench({
     if (await changeView('source', undefined, true, drawingOpen, opened))
       if (drawingOpen) setDrawingTransition('closing');
   });
-  const closeHistory = useCallback(() => setModal(null), []);
   const saveCurrentProject = useEditorAction((saveAs?: boolean) => save(saveAs));
   const runHeaderFileAction = useEditorAction((value: string) =>
     runTitlebarMenuAction(titlebarMenus[0].items, value),
@@ -6363,9 +6532,16 @@ export default function Workbench({
   const closeHeaderProject = useEditorAction(requestProjectClose);
   const drawingDisabled =
     sourcePending || Boolean(coreSnapshot.editingBlocked) || modelDrawingBlocked;
+  const restoreDrawingFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (!drawingOpen && restoreDrawingFocus.current) {
+      restoreDrawingFocus.current = false;
+      drawingTrigger.current?.focus({ preventScroll: true });
+    }
+  }, [drawingOpen]);
   const finishClosingDrawing = useCallback(() => {
     setModal((current) => (current === 'drawing' ? null : current));
-    drawingTrigger.current?.focus({ preventScroll: true });
+    restoreDrawingFocus.current = true;
   }, []);
   const drawingEntryTab = project?.pcb ? drawingTabForView[view] : 'symbol';
   const closeComponentDrawing = useEditorAction(async (target?: EditorView) => {
@@ -6386,12 +6562,17 @@ export default function Workbench({
     }
   });
   useLayoutEffect(() => {
-    if (!drawingTransition) return;
-    const host = drawingHost.current;
-    if (!drawingOpen || !active || screen !== 'workspace' || !host) {
+    const host = drawingHost;
+    if (!drawingTransition) {
+      host?.style.removeProperty('opacity');
+      return;
+    }
+    if (!drawingOpen || !active || screen !== 'workspace') {
       setDrawingTransition(null);
       return;
     }
+    // Keep the project in place until the lazy drawing editor has mounted.
+    if (!host) return;
 
     let current = true;
     const finish = () => {
@@ -6399,22 +6580,77 @@ export default function Workbench({
       setDrawingTransition(null);
       if (drawingTransition === 'closing') finishClosingDrawing();
     };
-    const surfaces = host.parentElement?.querySelectorAll(
-      ':scope > :is(.editor-mode-bar, .editor-body, .component-drawing-host)',
+    // Flush the starting opacity so a quick Escape reverses the current fade.
+    void getComputedStyle(host).opacity;
+    host.style.opacity = drawingTransition === 'opening' ? '1' : '0';
+    const transition = host.getAnimations().find(
+      (animation) => animation instanceof CSSTransition && animation.transitionProperty === 'opacity',
     );
-    const transitions = Array.from(surfaces ?? [host])
-      .flatMap((surface) => surface.getAnimations())
-      .filter(
-        (animation) =>
-          animation instanceof CSSTransition && animation.transitionProperty === 'translate',
-      );
-    if (transitions.length)
-      void Promise.allSettled(transitions.map((transition) => transition.finished)).then(finish);
+    if (transition) void transition.finished.then(finish, finish);
     else finish();
     return () => {
       current = false;
     };
-  }, [drawingOpen, drawingTransition, active, screen, finishClosingDrawing]);
+  }, [drawingHost, drawingOpen, drawingTransition, active, screen, finishClosingDrawing]);
+  const drawingToggle = useMemo(() => {
+    const toggle = (pressed: boolean) => (
+      <ToolButton
+        label="Draw component"
+        hint={pressed ? 'Edit project' : 'Draw component'}
+        className="drawing-toggle"
+        buttonRef={pressed ? undefined : drawingTrigger}
+        active={pressed}
+        disabled={!pressed && drawingDisabled}
+        onKeyDown={guardButtonActivation}
+        onKeyUp={guardButtonActivation}
+        onClick={toggleComponentDrawing}
+      >
+        <PencilRuler size={17} aria-hidden="true" />
+      </ToolButton>
+    );
+    return { project: toggle(false), drawing: toggle(true) };
+  }, [drawingDisabled, toggleComponentDrawing]);
+  const projectWindowActions = useMemo(
+    () => (
+      <>
+        <ToolButton
+          label="List"
+          shortcut="parts"
+          opensDialog
+          active={modal === 'parts'}
+          onClick={openPartsList}
+        >
+          <List size={17} aria-hidden="true" />
+        </ToolButton>
+        <ToolButton
+          label="Rules"
+          shortcut="rules"
+          opensDialog
+          active={ruleSettingsOpen}
+          disabled={Boolean(coreSnapshot.editingBlocked)}
+          onKeyDown={guardRuleSettingsKey}
+          onKeyUp={guardRuleSettingsKey}
+          onPointerDown={(event) => {
+            if (schematicComposing.current) event.preventDefault();
+          }}
+          onClick={() => openRuleSettings()}
+        >
+          <ClipboardCheck size={17} aria-hidden="true" />
+        </ToolButton>
+        {!projectOpening && drawingToggle.project}
+      </>
+    ),
+    [
+      modal,
+      openPartsList,
+      projectOpening,
+      drawingToggle,
+      ruleSettingsOpen,
+      coreSnapshot.editingBlocked,
+      guardRuleSettingsKey,
+      openRuleSettings,
+    ],
+  );
   const hasDocument = Boolean(doc);
   const headerProjectTitle = projectOpeningStatus
     ? projectOpeningStatus.detail || (startup ? undefined : projectOpeningStatus.label)
@@ -6478,22 +6714,10 @@ export default function Workbench({
             />
           </nav>
         )}
-        {screen === 'workspace' && hasDocument && !projectOpening && !drawingOpen && split && (
-          <div className="editor-mode-actions" role="group" aria-label="Project actions">
+        {screen === 'workspace' && hasDocument && !projectOpening && projectEditorVisible && split && (
+          <div className="editor-mode-actions" role="group" aria-label="Project actions" inert={drawingOpen} aria-hidden={drawingOpen || undefined}>
             {projectWindowActions}
           </div>
-        )}
-        {screen === 'workspace' && hasDocument && !projectOpening && (
-          <RevealButton
-            className="header-project-draw"
-            icon={drawingOpen ? EditProjectIcon : PencilRuler}
-            label={drawingOpen ? 'Edit project' : 'Draw component'}
-            ref={drawingTrigger}
-            controls={drawingOpen ? drawingPanelId : undefined}
-            expanded={drawingOpen}
-            disabled={!drawingOpen && drawingDisabled}
-            onClick={toggleComponentDrawing}
-          />
         )}
         {((projectOpening && headerProjectTitle) || (screen === 'workspace' && hasDocument)) && (
           <RevealButton
@@ -6521,9 +6745,7 @@ export default function Workbench({
       split,
       projectWindowActions,
       drawingOpen,
-      drawingDisabled,
-      drawingPanelId,
-      toggleComponentDrawing,
+      projectEditorVisible,
       closeHeaderProject,
     ],
   );
@@ -6902,6 +7124,7 @@ export default function Workbench({
           <div
             ref={workspaceElement}
             className="workspace"
+            data-history-open={historyOpen || undefined}
             hidden={screen !== 'workspace'}
             onCompositionStartCapture={() => {
               schematicComposing.current = true;
@@ -6926,6 +7149,7 @@ export default function Workbench({
                 onSessionAction={onProjectSessionAction}
                 activeSessionId={activeSessionId}
                 onSelectSession={(id, sessionId) => {
+                  if (historyOpen) setModal(null);
                   setSidebarVisible(true);
                   onSelectProject(id, sessionId);
                 }}
@@ -6957,6 +7181,7 @@ export default function Workbench({
                 onOpenRead={openRead}
                 readingScope={projectFolder.scope}
                 agents={agents}
+                detectionFailed={Boolean(agentError)}
                 provider={provider}
                 effort={effort}
                 deepseekReasoning={deepseekReasoning}
@@ -6979,16 +7204,20 @@ export default function Workbench({
               data-drawing-open={drawingOpen || undefined}
               data-drawing-transition={drawingTransition ?? undefined}
             >
-              {editorModeBar('left', panes.left)}
-              {panes.right && editorModeBar('right', panes.right)}
-              {split && (
-                <WorkspaceDivider editors active={active && screen === 'workspace' && !drawingOpen} />
+              {editorModeBar('left', comparing ? view : panes.left)}
+              {comparing ? editorModeBar('right', view) : panes.right && editorModeBar('right', panes.right)}
+              {(split || liveEditors.right !== null) && (
+                <WorkspaceDivider
+                  editors
+                  active={split && active && screen === 'workspace' && !drawingOpen}
+                />
               )}
+              <CanvasHistory.Provider value={canvasHistory}>
               <div
                 key={editorReset}
                 className="editor-body"
                 data-view={view}
-                hidden={!projectEditorVisible}
+                hidden={!projectEditorVisible || comparing}
                 inert={drawingOpen || projectOpening}
               >
                 <ComponentTagProvider
@@ -7090,7 +7319,7 @@ export default function Workbench({
                           getComponentActions={schematicComponentActions}
                           ruleFocus={schematicViewFocus}
                           showRuleMarker={schematicViewFocus !== canvasFocus}
-                          active={active && screen === 'workspace' && view === 'canvas' && !drawingOpen}
+                          active={active && screen === 'workspace' && view === 'canvas' && !drawingOpen && !historyOpen}
                           visible={active && screen === 'workspace' && showing('canvas') && !drawingOpen}
                           editingBlocked={sourcePending || Boolean(coreSnapshot.editingBlocked)}
                           moveRequest={schematicMoveRequest}
@@ -7211,7 +7440,7 @@ export default function Workbench({
                             aria-label="Component properties"
                             title="Component properties"
                             disabled={!propertiesActive}
-                            onClick={() => openProperties(part.id)}
+                            onClick={() => openSchematicPart(part.id, 'properties')}
                           >
                             <SlidersHorizontal size={17} />
                           </button>
@@ -7773,6 +8002,9 @@ export default function Workbench({
                           <RetainedModelPreview
                             canvasModes={canvasModes}
                             onSceneSettled={openingAssembly ? finishOpeningAssembly : undefined}
+                            preparing={assemblyPhase === 'preparing' && prepareEditors}
+                            takeOpeningBoard={openingEditors?.takeOpeningBoard}
+                            takeOpeningViewport={openingEditors?.takeOpeningViewport}
                             defaultMaskColor={assemblyMaskColor}
                             projectTitle={editorProjectTitle}
                             revertAction={projectRevertAction}
@@ -7790,7 +8022,7 @@ export default function Workbench({
                             }
                             sidebarVisible={sidebarShown(panes, '3d')}
                             rendering={
-                              active && screen === 'workspace' && showing('3d') && !modal && !confirmation
+                              active && screen === 'workspace' && showing('3d') && (!modal || historyOpen) && !confirmation
                             }
                             sidebarSizing={assemblySidebarSizing}
                             onShowSidebar={showRightSidebar}
@@ -7831,7 +8063,7 @@ export default function Workbench({
                             capabilityHost={capabilityHost}
                             revision={String(coreSnapshot.revision)}
                             sourcePending={sourcePending || Boolean(coreSnapshot.editingBlocked)}
-                            onModelChecksChange={onModelChecksChange}
+                            onModelChecksChange={assemblyPhase === 'preparing' ? undefined : onModelChecksChange}
                             modelCheckFocus={modelCheckFocus}
                             modelCheckRecheck={modelCheckRecheck}
                           />
@@ -7910,38 +8142,23 @@ export default function Workbench({
                         key={citation.request}
                         fileId={fileId}
                         citation={citation.file}
-                        visible={active && screen === 'workspace' && !drawingOpen}
+                        visible={active && screen === 'workspace' && !drawingOpen && !historyOpen}
                         reportError={reportError}
                       />
                     </Suspense>
                   </div>
                 )}
-                {gitOpened && project && (
-                  <Suspense fallback={null}>
-                    <RetainedProjectHistory
-                      key={`${fileId}:${filename}:${gitDestination}`}
-                      visible={active && screen === 'workspace' && modal === 'history'}
-                      onClose={closeHistory}
-                      capabilityHost={capabilityHost}
-                      fileId={fileId}
-                      source={source}
-                      sourcePending={sourcePending || Boolean(coreSnapshot.editingBlocked)}
-                      onSave={saveCurrentProject}
-                    />
-                  </Suspense>
-                )}
                 {editorLoader('left')}
                 {editorLoader('right')}
               </div>
               {(drawingOpen || drawingPending) && project && doc && (
-                <div
-                  className="component-drawing-host"
-                  id={drawingPanelId}
-                  ref={drawingHost}
-                  hidden={!drawingOpen}
-                  inert={projectOpening || !drawingOpen || drawingTransition === 'closing'}
-                >
-                  <Suspense fallback={<WorkspaceLoading panel label="Loading the drawing editor" />}>
+                <Suspense fallback={null}>
+                  <div
+                    className="component-drawing-host"
+                    ref={setDrawingHost}
+                    hidden={!drawingOpen}
+                    inert={projectOpening || !drawingOpen || drawingTransition === 'closing'}
+                  >
                     <ComponentDrawingEditor
                       key={editorReset}
                       ref={drawingEditor}
@@ -7950,6 +8167,7 @@ export default function Workbench({
                       fileId={fileId}
                       capabilityHost={capabilityHost}
                       revision={String(coreSnapshot.revision)}
+                      drawingToggle={drawingOpen ? drawingToggle.drawing : null}
                       initialTab={drawingTab}
                       visible={active && drawingOpen}
                       savedRevision={drawingSavedRevision}
@@ -7974,10 +8192,36 @@ export default function Workbench({
                         void closeComponentDrawing('canvas');
                       }}
                     />
-                  </Suspense>
-                </div>
+                  </div>
+                </Suspense>
               )}
               {screen === 'workspace' && operationNotice}
+              {gitOpened && project && (
+                <Suspense fallback={null}>
+                  <RetainedProjectHistory
+                    key={`${fileId}:${filename}:${gitDestination}`}
+                    visible={active && screen === 'workspace' && historyOpen}
+                    displayMode={historyDisplay}
+                    activePane={comparisonPane}
+                    activatePane={setComparisonPane}
+                    docks={comparisonDocks}
+                    commandRef={historyCommand}
+                    onClose={closeHistory}
+                    capabilityHost={capabilityHost}
+                    session={historySession}
+                    onRewind={requestRewind}
+                    reviewTarget={confirmation?.review?.target}
+                    view={view === 'source' ? 'canvas' : view}
+                    onDisplayMode={showHistoryDisplay}
+                    project={project}
+                    fileId={fileId}
+                    source={source}
+                    sourcePending={sourcePending || Boolean(coreSnapshot.editingBlocked)}
+                    onSave={saveCurrentProject}
+                  />
+                </Suspense>
+              )}
+              </CanvasHistory.Provider>
             </section>
           </div>
         )}
@@ -8153,37 +8397,24 @@ export default function Workbench({
           <PartsList
             size={partsSize}
             onResize={setPartsSize}
-            parts={doc.parts}
-            selected={selected}
-            onEdit={openProperties}
-            onLocate={async (id) => {
-              if (schematicComposing.current || propertiesDraftPending()) return;
-              const schematicId = doc.id;
-              // A newer view can start preparing after changeView resolves
-              // but before this continuation runs. Never queue its stale fit.
-              const opening = changeView('canvas');
-              const intent = navigationIntent.current;
-              if (!(await opening) || intent !== navigationIntent.current) return;
-              const snapshot = core.getSnapshot();
-              const sheet = snapshot.project ? findSchematic(snapshot.project, schematicId) : null;
+            activeView={view}
+            pages={pages}
+            footprints={project?.pcb?.footprints}
+            preferences={partsPreferences}
+            onPreferencesChange={changePartsPreferences}
+            highlightBlocked={componentHighlightBlock()}
+            selected={selected ? { sheetId: doc.id, id: selected } : null}
+            onEdit={({ sheetId, id }) => openSchematicPart(id, 'properties', sheetId)}
+            onLocate={async ({ sheetId, id }, mode) => {
+              if (mode === 'canvas') return openSchematicPart(id, 'locate', sheetId);
+              const basis = core.getSnapshot();
               if (
-                !contextActive.current ||
-                current.current?.id !== schematicId ||
-                snapshot.sourceDraft !== null ||
-                snapshot.editingBlocked ||
-                schematicComposing.current ||
-                propertiesDraftPending() ||
-                !sheet?.parts.some((part) => part.id === id)
+                basis.revision !== coreSnapshot.revision ||
+                current.current !== doc ||
+                editComposing.current
               )
                 return;
-              const selectable = selectableSchematicIds(sheet, layers, selectionFilters);
-              setCanvasSelection(selectable.has(id) ? [id] : emptySelection);
-              setPropertiesDismissed(false);
-              setInspectedPartId(null);
-              setExplicitPropertiesId(null);
-              setTool('select');
-              setModal(null);
-              queueSchematicNavigation('select', id);
+              await highlightComponent({ view: 'canvas', sheetId, id }, mode);
             }}
             onClose={() => setModal(null)}
           />
@@ -8228,7 +8459,7 @@ export default function Workbench({
               probe={probe}
               waveformHost={waveformHost}
               onWaveformVisibilityChange={setWaveformRequested}
-              onStoreModels={(models, expectedSource) => {
+              onStoreModels={(models, expectedSource, actor) => {
                 if (!window.openpe) return true;
                 const latest = projectRef.current;
                 if (
@@ -8238,7 +8469,7 @@ export default function Workbench({
                 )
                   return false;
                 if (serializeProject(latest) !== expectedSource) return false;
-                return commitProject({ ...latest, simulationModels: models });
+                return commitSimulationModels({ ...latest, simulationModels: models }, actor);
               }}
             />
           </Suspense>
@@ -8292,6 +8523,7 @@ export default function Workbench({
           <ConfirmationDialog
             key={confirmation.kind}
             kind={confirmation.kind}
+            laterEdits={confirmation.review?.count}
             loss={confirmation.loss}
             documentTitle={confirmation.documentTitle ?? project?.name ?? project?.schematic.title}
             pendingAction={pendingConfirmationAction}

@@ -408,6 +408,9 @@ export default function Canvas({
   const gridId = `${canvasId}-grid`;
   const [view, setView] = useState(initialViewport?.view ?? { x: 0, y: 14, width: 185 });
   const [ratio, setRatio] = useState(initialViewport?.ratio ?? 0.75);
+  // The first ResizeObserver pass runs before paint. Mount a new drawing
+  // at its real scale once, avoiding a full SVG layout at the default size.
+  const [measured, setMeasured] = useState(!visible || !!initialViewport);
   const [canvasWidth, setCanvasWidth] = useState(initialViewport?.canvasWidth ?? 800);
   const [zoomBaseWidth, setZoomBaseWidth] = useState(initialViewport?.zoomBaseWidth ?? 800);
   const sheetBlocks = useMemo(() => schematicSheetBlocks(doc), [doc]);
@@ -1094,7 +1097,10 @@ export default function Canvas({
       flushSync(() => {
         if (before) {
           setView((current) => resizeDrawingView(current, before, b, anchor));
-        } else setZoomBaseWidth(b.width);
+        } else {
+          setZoomBaseWidth(b.width);
+          setMeasured(true);
+        }
         setRatio(b.height / b.width);
         setCanvasWidth(b.width);
       });
@@ -1221,14 +1227,14 @@ export default function Canvas({
     return true;
   });
   useEffect(() => {
-    if (!active || !fitKey || fittedKey.current === fitKey) return;
+    if (!active || !measured || !fitKey || fittedKey.current === fitKey) return;
     const timer = setTimeout(() => {
       if (fittedKey.current === fitKey) return;
       fit();
       fittedKey.current = fitKey;
     }, 60);
     return () => clearTimeout(timer);
-  }, [active, fitKey, ratio]);
+  }, [active, measured, fitKey, ratio]);
   const handledRuleFocus = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (!active || !ruleFocus || handledRuleFocus.current === ruleFocus.request)
@@ -1247,7 +1253,7 @@ export default function Canvas({
           Math.max(0, pixels - 16),
         );
         return {
-          x: x - (width * (pixels - occluded)) / pixels / 2,
+          x: x - (width * (pixels + occluded)) / pixels / 2,
           y: y - (width * ratio) / 2,
           width,
         };
@@ -2696,18 +2702,20 @@ export default function Canvas({
           />
         )}
         <DrawingSurface.Provider value={organizing ? null : drawingSurface}>
-          <SchematicDrawing
-            drawing={drawing}
-            libraries={doc.libraries}
-            junctions={drawingJunctions}
-            selection={selection}
-            layers={layers}
-            hitPadding={hitPadding}
-            outlineHits={outlineIds.size > 0}
-            offset={offset}
-            onPointerDown={beginRetained}
-            onPinPointerDown={pinPointerDownRetained}
-          />
+          {measured && (
+            <SchematicDrawing
+              drawing={drawing}
+              libraries={doc.libraries}
+              junctions={drawingJunctions}
+              selection={selection}
+              layers={layers}
+              hitPadding={hitPadding}
+              outlineHits={outlineIds.size > 0}
+              offset={offset}
+              onPointerDown={beginRetained}
+              onPinPointerDown={pinPointerDownRetained}
+            />
+          )}
         </DrawingSurface.Provider>
         {layers.symbols && (
           <SchematicSheetPinMarks blocks={drawingSheetBlocks} selectedPinId={selectedSheetPin?.pin.id} />

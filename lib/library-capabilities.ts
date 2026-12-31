@@ -145,7 +145,7 @@ export function registerLibraryCapabilities(
         partId,
         fields: Object.entries(fields).map(([name, value]) => ({ name, value })),
       },
-      { expectedRevision: revision },
+      { expectedRevision: revision, actor },
     );
     return actor === 'agent' ? agentCoreResult(result) : result;
   };
@@ -306,7 +306,7 @@ export function registerLibraryCapabilities(
           core.execute(
             'layout.footprint.properties',
             { boardId, footprintId, changes: { models } },
-            { expectedRevision: basis.revision },
+            { expectedRevision: basis.revision, actor: context.actor },
           );
           return {
             status: 'applied',
@@ -480,7 +480,7 @@ export function registerLibraryCapabilities(
             value: change.value,
             fields: Object.entries(change.fields).map(([name, value]) => ({ name, value })),
           },
-          { expectedRevision: basis.revision },
+          { expectedRevision: basis.revision, actor: context.actor },
         );
         return context.actor === 'agent' ? agentCoreResult(result) : result;
       },
@@ -627,7 +627,10 @@ export function registerLibraryCapabilities(
         context.signal.throwIfAborted();
         if (core.getSnapshot() !== snapshot)
           throw new Error('The project changed while preparing the symbol. Try again.');
-        core.replaceSchematic(prepareSchematicSection(next, [part.id], section), nativeFiles);
+        core.replaceSchematic(prepareSchematicSection(next, [part.id], section), nativeFiles, {
+          actor: context.actor,
+          command: 'schematic.place',
+        });
         return { id: part.id, reference: part.ref, revision: String(core.getSnapshot().revision) };
       },
     }),
@@ -672,7 +675,7 @@ export function registerLibraryCapabilities(
               partId,
               fields: Object.entries(fields).map(([name, value]) => ({ name, value })),
             },
-            { expectedRevision: snapshot.revision },
+            { expectedRevision: snapshot.revision, actor: context.actor },
           );
         } catch (error) {
           restore?.();
@@ -744,7 +747,10 @@ export function registerLibraryCapabilities(
         if (side === 'back') footprint = flipPCBFootprint(footprint);
         const boardNext = { ...board, footprints: [...board.footprints, footprint] };
         const packaged = attachOnlineFootprint({ ...snapshot.project!, pcb: boardNext }, resolved);
-        core.replaceBoard(boardNext, packaged.nativeFiles);
+        core.replaceBoard(boardNext, packaged.nativeFiles, 'edit', {
+          actor: context.actor,
+          command: 'layout.place',
+        });
         return { id: footprint.id, revision: String(core.getSnapshot().revision) };
       },
     }),

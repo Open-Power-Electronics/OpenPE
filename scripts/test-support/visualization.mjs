@@ -60,26 +60,14 @@ export async function assertTabStripDivider(header) {
 
 async function assertHeaderProjectActions(page) {
   const actions = page.locator('.app-header-actions:visible');
-  const draw = actions.locator('.header-project-draw');
+  const draw = page.getByRole('button', { name: 'Draw component', exact: true });
   const close = actions.getByRole('button', { name: 'Close project', exact: true });
   assert.equal(await draw.getAttribute('aria-label'), 'Draw component');
-  assert.equal(await draw.getAttribute('aria-expanded'), 'false');
+  assert.equal(await draw.getAttribute('aria-pressed'), 'false');
   const icon = draw.locator('svg.lucide-pencil-ruler');
-  const drawingIcon = await icon.evaluate(async (svg) => {
-    await Promise.allSettled(
-      svg.parentElement.getAnimations().map((animation) => animation.finished),
-    );
-    const probe = document.createElement('span');
-    probe.style.color = 'var(--profile-accent)';
-    svg.parentElement.append(probe);
-    const interfaceGreen = getComputedStyle(probe).color;
-    probe.remove();
-    const { width, height } = svg.getBoundingClientRect();
-    return { width, height, green: getComputedStyle(svg).color === interfaceGreen };
-  });
-  assert.deepEqual(drawingIcon, { width: 16, height: 16, green: true });
-  assert.equal(await actions.locator('.header-project-draw + .header-project-close').count(), 1);
-  assert.equal(await page.locator('.editor-mode-bar .header-project-draw').count(), 0);
+  const drawingIcon = await icon.boundingBox();
+  assert.deepEqual([drawingIcon.width, drawingIcon.height], [17, 17]);
+  assert.equal(await actions.locator('.drawing-toggle').count(), 0);
   assert.equal(await close.count(), 1);
   const closeGeometry = await close.evaluate((button) => {
     const bounds = button.getBoundingClientRect(),
@@ -97,20 +85,10 @@ async function assertHeaderProjectActions(page) {
     [closeGeometry.width, closeGeometry.height],
     [projectActionSize, projectActionSize],
   );
-  const drawBox = await draw.boundingBox();
-  const closeBox = await close.boundingBox();
-  assert.ok(
-    drawBox &&
-      drawBox.width === projectActionSize &&
-      drawBox.height === closeBox.height &&
-      Math.abs(drawBox.y - closeBox.y) < 1 &&
-      Math.abs(closeBox.x - drawBox.x - drawBox.width - 6) < 1,
-    'Draw component is on the same row immediately left of Close project.',
-  );
   const [red, green, blue] = closeGeometry.color.match(/[\d.]+/g).map(Number);
   assert.ok(red > green && red > blue, 'Header project close uses red ink.');
   const closeIcon = await close.locator('svg.lucide-x').boundingBox();
-  assert.deepEqual([closeIcon.width, closeIcon.height], [drawingIcon.width, drawingIcon.height]);
+  assert.deepEqual([closeIcon.width, closeIcon.height], [16, 16]);
   const inkSize = (button) =>
     button.locator('svg').evaluate((svg) => {
       const { width } = svg.getBBox();
@@ -235,7 +213,7 @@ export async function assertEditorViewControls(page, selectedView) {
 
 export async function assertToolbarSidebarPlacement(
   toolbar,
-  expectedActions = ['List', 'Git', 'Rules', 'Split editor', 'Toggle right sidebar'],
+  expectedActions = ['List', 'Rules', 'Draw component', 'Split editor', 'Toggle right sidebar'],
 ) {
   const editor = toolbar.locator(
     'xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " editor ")][1]',
@@ -267,14 +245,13 @@ export async function assertToolbarSidebarPlacement(
     ),
   );
   geometry.forEach((button, index) => {
-    const gap = expectedActions[index] === 'Split editor' ? 13 : 4;
+    const gap = ['Draw component', 'Split editor'].includes(expectedActions[index]) ? 13 : 4;
     if (index) assert.ok(Math.abs(button.gap - gap) <= 0.1);
   });
 }
 
 export async function assertProjectActionReveal(page, theme, uiOutput) {
   const actions = page.locator('.app-header-actions:visible');
-  const draw = actions.locator('.header-project-draw');
   const close = actions.locator('.header-project-close');
   const selectedView = page.locator('.editor-mode-bar .editor-view-switch [aria-pressed="true"]');
   const waitForLabel = (kind, expanded) =>
@@ -294,7 +271,6 @@ export async function assertProjectActionReveal(page, theme, uiOutput) {
     );
   await page.mouse.move(0, 0);
   await selectedView.focus();
-  await waitForLabel('draw', false);
   await waitForLabel('close', false);
   const closeBox = await close.boundingBox();
   const bar = await page.locator('.editor-mode-bar:visible').boundingBox();
@@ -303,7 +279,6 @@ export async function assertProjectActionReveal(page, theme, uiOutput) {
     clip: { x: bar.x, y: 0, width: page.viewportSize().width - bar.x, height: bar.y + bar.height },
   });
   const buttons = [
-    ['draw', draw, 'Draw component'],
     ['close', close, 'Close project'],
   ];
   const assertExpanded = async (kind, button) => {
@@ -312,10 +287,6 @@ export async function assertProjectActionReveal(page, theme, uiOutput) {
     assert.ok(box.width > 82 && box.height === projectActionSize);
     const current = await close.boundingBox();
     assert.ok(Math.abs(current.x + current.width - closeBox.x - closeBox.width) < 1);
-    if (kind === 'draw') {
-      assert.deepEqual(current, closeBox, 'Revealing Draw component keeps Close project fixed.');
-      assert.ok(box.x + box.width <= current.x && Math.abs(box.y - current.y) < 1);
-    }
   };
   for (const [kind, button, label] of buttons) {
     assert.equal((await button.boundingBox()).width, projectActionSize);

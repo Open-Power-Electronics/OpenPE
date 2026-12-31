@@ -86,6 +86,27 @@ assert.ok(manifest.references.some((entry) => entry.id === 'reference-lm27761-ws
 const evidence = await mkdtemp(`${uiOutput}/run-`);
 console.log(`Saving screenshots to ${evidence}.`);
 const mountFixture = await buildRendererFixture({
+  // Opening a board also prepares local Assembly models. Tag only the preview
+  // cache's metadata reads so the check still catches package replacement.
+  plugins: [
+    {
+      name: 'identify-assembly-preview-reads',
+      setup(builder) {
+        builder.onLoad(
+          { filter: /[\\/]assembly[\\/]model-preview-cache\.ts$/ },
+          async ({ path }) => {
+            const source = await readFile(path, 'utf8');
+            const lookup = 'libraries/footprints?id=';
+            assert.ok(source.includes(lookup));
+            return {
+              loader: 'ts',
+              contents: source.replace(lookup, 'libraries/footprints?fixture=preview&id='),
+            };
+          },
+        );
+      },
+    },
+  ],
   entry: aboutOnly
     ? `import React,{lazy,useState} from 'react';import{createRoot}from'react-dom/client';
         import AboutDialog from './components/AboutDialog';import DeferredDialog from './components/DeferredDialog';
@@ -167,7 +188,16 @@ try {
       return route.fulfill({ contentType: 'text/plain', body });
     }
     if (url.pathname === '/api/state') return route.fulfill({ json: null });
-    if (url.pathname === '/api/libraries/footprints') {
+    if (url.pathname === '/api/libraries/footprints' || url.pathname === '/api/library-package') {
+      if (
+        url.pathname === '/api/libraries/footprints' &&
+        route.request().method() === 'GET' &&
+        url.searchParams.get('fixture') === 'preview'
+      )
+        return route.fulfill({
+          status: 404,
+          json: { error: 'No local 3D preview in this fixture.' },
+        });
       footprintRequests++;
       return route.fulfill({
         status: 422,
@@ -275,6 +305,7 @@ try {
     await page.setViewportSize({ width: 1440, height: 1040 });
     await page.emulateMedia({ forcedColors: 'active' });
     await backdrop.waitFor({ state: 'hidden' });
+    await checkHomeMark(home, 'CanvasText', 'Highlight', 'Highlight');
 
     // Both OS and explicit reduced motion keep the decorative pulse still.
     await page.emulateMedia({
@@ -295,6 +326,7 @@ try {
       document.documentElement.dataset.motion = 'reduced';
     });
     assert.deepEqual(await animations(), Array(4).fill('none'));
+    await checkHomeMark(home, '#202020', '#47933c', '#77ce51');
     await page.screenshot({ path: `${evidence}/openpe-home-light.png` });
     console.log('Reference Home light preview check passed.');
     const button = (name) => page.getByRole('button', { name, exact: true });
@@ -309,6 +341,7 @@ try {
     }
     await theme('Dark');
     await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+    await checkHomeMark(home, '#292929', '#47933c', '#77ce51');
     await page.screenshot({ path: `${evidence}/openpe-home-dark.png` });
     console.log('Reference Home dark preview check passed.');
 
@@ -470,6 +503,32 @@ try {
   }
 } finally {
   await browser.close();
+}
+
+async function checkHomeMark(home, ink, outline, signal) {
+  const { actual, expected } = await home.locator('.home-brand .openpe-logo').evaluate(
+    (mark, colors) => {
+      const body = mark.querySelector('.openpe-logo-body');
+      const swatch = document.createElement('span');
+      swatch.style.forcedColorAdjust = 'none';
+      mark.append(swatch);
+      const expected = colors.map((color) => {
+        swatch.style.backgroundColor = color;
+        return getComputedStyle(swatch).backgroundColor;
+      });
+      swatch.remove();
+      return {
+        actual: [
+          getComputedStyle(body, '::before').backgroundColor,
+          getComputedStyle(body).backgroundColor,
+          getComputedStyle(mark.querySelector('.openpe-logo-signal')).backgroundColor,
+        ],
+        expected,
+      };
+    },
+    [ink, outline, signal],
+  );
+  assert.deepEqual(actual, expected, 'Home Signal E body, outline and waveform');
 }
 
 async function checkHomeBrief(page) {

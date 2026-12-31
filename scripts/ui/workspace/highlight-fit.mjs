@@ -244,6 +244,42 @@ try {
   await layout.locator('[data-highlight-dimming]').waitFor();
   await layout.press('Escape');
   await layout.locator('[data-highlight-dimming]').waitFor({ state: 'detached' });
+  const list = page.getByRole('dialog', { name: 'List', exact: true });
+  async function locateInActiveView() {
+    await button('List').click();
+    await button('Locate R1', list).dblclick();
+    await list.waitFor({ state: 'hidden' });
+  }
+  async function locateIn(mode) {
+    await button('List').click();
+    await button('Locate R1', list).click();
+    const group = list.getByRole('group', { name: 'Locate R1', exact: true });
+    assert.equal(await group.getByRole('button').count(), 3);
+    await button('Locate R1 in ' + mode, group).click();
+    await list.waitFor({ state: 'hidden' });
+  }
+  await locateInActiveView();
+  await layout.locator('[data-highlight-dimming]').waitFor();
+  await button('Source').click();
+  await page.locator('[data-source-file][aria-current="page"]').waitFor();
+  await locateInActiveView();
+  await mark.waitFor();
+  assert.equal(await selectedFile(), sch);
+  assert.equal(await mark.textContent(), '"R1"');
+  assert.equal(await readSource(page), beforeSource);
+  await locateIn('Assembly');
+  await model.waitFor();
+  await surface.locator('[data-tag-ref]').first().waitFor();
+  await locateInActiveView();
+  await model.waitFor();
+  await surface.locator('[data-tag-ref]').first().waitFor();
+  await locateIn('Schematic');
+  await schematic.waitFor();
+  await page.locator('[data-testid="part-R1"].is-selected').waitFor();
+  await locateInActiveView();
+  await page.locator('[data-testid="part-R1"].is-selected').waitFor();
+  await locateIn('Layout');
+  await layout.locator('[data-highlight-dimming]').waitFor();
   assert.equal(await page.locator('.project-navigation .dirty-dot').count(), 0);
   assert.deepEqual(errors, []);
   console.log('Highlight fit, submenus and native Source navigation passed.');

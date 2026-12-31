@@ -41,6 +41,14 @@ try {
   page.setDefaultTimeout(12000);
   await page.clock.install();
   await mountSchematicFixture(page, { state, plugins: bundledWorkbenchCatalog() });
+  await page.evaluate((source) => {
+    window.openpe.historyList = async () => ({
+      version: 'git fixture',
+      commits: [{ id: 'a'.repeat(40), message: 'Reference board', date: '2026-10-12T10:00:00Z' }],
+      more: false,
+    });
+    window.openpe.historyRead = async () => source;
+  }, state.documents[0].source);
   await page.route('http://localhost/api/libraries/footprints*', (route) =>
     route.fulfill({ json: { entries: [], libraries: [], total: 0 } }),
   );
@@ -60,6 +68,7 @@ try {
   const output = await createCheckOutput(import.meta.url);
   const checkSingle = async () => {
     const row = pane('left');
+    assert.equal(await button('Rule').getAttribute('aria-expanded'), 'false');
     assert.equal(await button('Split editor').count(), 1);
     assert.equal(await page.locator('.editor-mode-bar:visible').count(), 1);
     const box = await button('Split editor', row).boundingBox();
@@ -71,20 +80,30 @@ try {
     assert.ok(Math.abs(box.y + box.height / 2 - bar.y - bar.height / 2) <= 1);
   };
   const switchPane = async (side, trigger, focusSource = false) => {
-    // Hold the frame before preparation so the short loader is observable on fast machines.
+    // A prepared pane can be revealed immediately. Hold the frame for a cold
+    // switch or Source validation so its loading overlay is observable.
     const other = side === 'left' ? 'right' : 'left';
     const body = (pane) => page.locator(`.file-editor-surface[data-pane="${pane}"]:visible`);
     const peer = await body(other).elementHandle();
     const loader = page.locator('[data-editor-mode-loading]');
+    const name = await trigger.getAttribute('aria-label');
+    const selected = tab(side, name === 'Split editor' ? 'Layout' : name).and(
+      page.locator('[aria-pressed="true"]'),
+    );
     await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
     try {
       await trigger.click();
-      await loader.waitFor();
-      const bounds = await loader.boundingBox();
-      const bar = await pane(side).boundingBox();
-      assert.ok(Math.abs(bounds.x - bar.x) < 1 && Math.abs(bounds.width - bar.width) < 1);
-      assert.ok(Math.abs(bounds.y - bar.y - bar.height) < 1);
-      assert.ok(await body(side).evaluateAll((nodes) => nodes.every((node) => node.inert)));
+      await loader.or(selected).first().waitFor();
+      if (await loader.isVisible()) {
+        const bounds = await loader.boundingBox();
+        const bar = await pane(side).boundingBox();
+        assert.ok(Math.abs(bounds.x - bar.x) < 1 && Math.abs(bounds.width - bar.width) < 1);
+        assert.ok(Math.abs(bounds.y - bar.y - bar.height) < 1);
+        assert.ok(await body(side).evaluateAll((nodes) => nodes.every((node) => node.inert)));
+      } else {
+        assert.ok(await selected.isVisible());
+        assert.ok(await body(side).evaluate((node) => !node.inert));
+      }
       assert.ok(
         await peer.evaluate((node) => node.getClientRects().length && !node.closest('[inert]')),
       );
@@ -103,6 +122,9 @@ try {
     await peer.dispose();
   };
   const checkGeometry = async () => {
+    assert.equal(await button('Rule').count(), 0);
+    assert.equal(await button('Close Rule').count(), 0);
+    assert.equal(await button('Rules').count(), 1);
     assert.equal(await button('Split editor').count(), 0);
     assert.equal(await button('Close left pane', pane('left')).count(), 1);
     assert.equal(await button('Close right pane', pane('right')).count(), 1);
@@ -116,7 +138,7 @@ try {
         .locator(`.file-editor-surface[data-pane="${side}"]:visible`)
         .boundingBox();
       assert.ok(Math.abs(body.x - bar.x) < 1 && Math.abs(body.width - bar.width) < 1);
-      assert.ok(Math.abs(body.y - bar.y - bar.height) < 1);
+      assert.ok(Math.abs(body.y - bar.y - bar.height) < 1, JSON.stringify({ side, bar, body }));
       let end = bar.x;
       for (const name of ['Schematic', 'Layout', 'Assembly', 'Source']) {
         const bounds = await tab(side, name).boundingBox();
@@ -164,6 +186,8 @@ try {
   await schematic.press('Meta+Shift+s');
   assert.equal(await leftPanel.getAttribute('aria-pressed'), 'true');
   assert.equal(await composing(button('Split editor')), false);
+  await button('Rule').click();
+  await button('Close Rule').waitFor();
   await switchPane('right', button('Split editor'));
   await layout.waitFor();
   await active('layout');
@@ -178,6 +202,54 @@ try {
   assert.equal(await rightPanel('right').getAttribute('aria-pressed'), 'false');
   const initial = await leftWidth();
   await divider.press('ArrowRight');
+  assert.ok(Math.abs((await leftWidth()) - initial - 16) < 1);
+  // Compare uses the same mounted divider, headers, geometry and pane controls.
+  const footers = () =>
+    page
+      .locator('.file-editor-surface .status-bar:visible')
+      .evaluateAll((bars) => bars.map((node) => node.getBoundingClientRect().toJSON()));
+  const originalFooters = await footers();
+  assert.equal(originalFooters.length, 2);
+  await button('Review mode').last().click();
+  await button('Commit history').click();
+  const git = page.getByRole('region', { name: 'Design history', exact: true });
+  await git.getByRole('group', { name: 'Commit history' }).waitFor();
+  assert.ok(Math.abs((await leftWidth()) - initial - 16) < 1);
+  await button('Back to review tools').click();
+  await button('Playback timeline').click();
+  await divider.waitFor({ state: 'hidden' });
+  assert.equal((await footers()).length, 1);
+  await button('Back to review tools').click();
+  await divider.waitFor();
+  assert.deepEqual(await footers(), originalFooters);
+  const sharedDivider = await divider.elementHandle();
+  await button('Compare versions').click();
+  await git.locator('.history-surface:visible').first().waitFor();
+  await checkGeometry();
+  assert.ok(await divider.evaluate((node, original) => node === original, sharedDivider));
+  await sharedDivider.dispose();
+  assert.deepEqual(await footers(), originalFooters);
+  assert.equal(await button('Review mode').count(), 2);
+  assert.equal(await tab('left', 'Layout').getAttribute('aria-pressed'), 'true');
+  assert.equal(await tab('right', 'Layout').getAttribute('aria-pressed'), 'true');
+  await divider.press('ArrowLeft');
+  assert.ok(Math.abs((await leftWidth()) - initial) < 1);
+  await checkGeometry();
+  await rightPanel('left').click();
+  await git.getByRole('complementary', { name: 'Before sidebar' }).waitFor();
+  assert.equal(await rightPanel('right').getAttribute('aria-pressed'), 'false');
+  await page.keyboard.press('Control+Shift+b');
+  await git.getByRole('complementary', { name: 'Before sidebar' }).waitFor({ state: 'hidden' });
+  await page.screenshot({ path: output + '/compare.png' });
+  await divider.press('ArrowRight');
+  await button('Close left pane').click();
+  await git.locator('.history-surface:visible').first().waitFor({ state: 'hidden' });
+  await checkGeometry();
+  await button('Exit review').click();
+  await divider.waitFor();
+  await active('layout');
+  await schematic.waitFor();
+  await layout.waitFor();
   assert.ok(Math.abs((await leftWidth()) - initial - 16) < 1);
   await divider.press('Home');
   const grip = await divider.boundingBox();
@@ -346,7 +418,11 @@ try {
   await schematic.press('ControlOrMeta+Backslash');
   await active('layout');
   await divider.waitFor();
-  for (const [key, mode] of [['4', 'source'], ['3', '3d'], ['2', 'layout']]) {
+  for (const [key, mode] of [
+    ['4', 'source'],
+    ['3', '3d'],
+    ['2', 'layout'],
+  ]) {
     await page.keyboard.press('ControlOrMeta+' + key);
     await active(mode);
     await page.locator('[data-editor-mode-loading]').waitFor({ state: 'hidden' });
@@ -360,8 +436,29 @@ try {
   await active('layout');
   await page.keyboard.press('ControlOrMeta+1');
   await active('canvas');
-  for (const [key, label] of [['5', 'List'], ['6', 'Git'], ['7', 'Rules']]) {
+  for (const [key, label] of [
+    ['5', 'List'],
+    ['6', 'History'],
+    ['7', 'Rules'],
+  ]) {
     await page.keyboard.press('ControlOrMeta+' + key);
+    if (label === 'History') {
+      await git.waitFor();
+      await button('Playback timeline').click();
+      await page.keyboard.press('ControlOrMeta+2');
+      await active('layout');
+      await page.keyboard.press('ControlOrMeta+Backslash');
+      await git.getByRole('region', { name: 'Layout comparison' }).waitFor();
+      await divider.waitFor();
+      const back = button('Back to review tools');
+      if (await back.isVisible()) await back.press('Escape');
+      await button('Exit review').press('Escape');
+      await git.waitFor({ state: 'hidden' });
+      await active('layout');
+      await page.keyboard.press('ControlOrMeta+1');
+      await active('canvas');
+      continue;
+    }
     const dialog = page.getByRole('dialog');
     await dialog.waitFor();
     assert.equal(await button(label).getAttribute('aria-expanded'), 'true');

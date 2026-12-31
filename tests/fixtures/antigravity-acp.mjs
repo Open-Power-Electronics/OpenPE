@@ -27,21 +27,23 @@ const sessionId = 'fixture';
 const models = ['model one', 'model two'];
 let currentModel = models[0],
   effort = 'low';
+const choices = (values) => {
+  const options = values.map((value) => ({ value, name: value }));
+  return mode === 'grouped' ? [{ group: 'first', name: 'Group', options }] : options;
+};
 const config = () => ({
   configOptions: [
     {
       id: 'model',
       type: 'select',
       currentValue: currentModel,
-      options: models.map((value) => ({ value, name: value })),
+      options: choices(models),
     },
     {
       id: 'thought_level',
       type: 'select',
       currentValue: effort,
-      options: (currentModel === models[0] ? ['low', 'medium'] : ['low', 'xhigh', 'max']).map(
-        (value) => ({ name: value, value }),
-      ),
+      options: choices(currentModel === models[0] ? ['low', 'medium'] : ['low', 'xhigh', 'max']),
     },
   ],
 });

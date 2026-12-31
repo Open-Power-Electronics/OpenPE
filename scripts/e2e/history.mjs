@@ -52,7 +52,8 @@ try {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   const button = (name) => page.getByRole('button', { name, exact: true });
-  const history = page.getByRole('region', { name: 'Git', exact: true });
+  const back = button('Back to review tools');
+  const history = page.getByRole('region', { name: 'Design history', exact: true });
   const selectFile = (name) => selectSourceFile(page, name);
   const sourceFiles = () => readSourceTexts(page, names);
   await page.getByRole('region', { name: 'Welcome to OpenPE', exact: true }).waitFor();
@@ -61,17 +62,16 @@ try {
   }, file);
   await button('Open project').click();
   await page.getByTestId('schematic-canvas').waitFor();
-  await button('Git').click();
-  await history.getByText('No versions yet.', { exact: true }).waitFor();
+  await button('Review mode').click();
+  await button('Commit history').click();
+  await page.getByText('No versions yet.', { exact: true }).waitFor();
+  await back.click();
+  await button('New commit').click();
   await history.getByLabel('Commit message').fill('Initial design');
   await button('Commit').click();
   await history.getByText('Version created.', { exact: true }).waitFor();
   assert.equal(await page.locator('.project-navigation .dirty-dot').count(), 0);
-  if (await history.isVisible())
-    await page
-      .getByRole('dialog', { name: 'Git', exact: true })
-      .getByRole('button', { name: 'Close dialog' })
-      .click();
+  if (await history.isVisible()) await button('Exit review').click();
   await button('Source').click();
   const first = await sourceFiles();
   assert.deepEqual(first, initialFiles, 'Opening native files preserves their original bytes.');
@@ -95,12 +95,16 @@ try {
   }
   await applySourceEdits(page);
   const applied = await sourceFiles();
-  await button('Git').click();
-  await history
+  await page.keyboard.press('ControlOrMeta+6');
+  await button('Compare versions').click();
+  await button('Commit history').click();
+  await page
     .getByRole('navigation', { name: 'Changed files' })
     .getByRole('button')
     .first()
     .waitFor();
+  await back.click();
+  await button('New commit').click();
   await history.getByLabel('Commit message').fill('Tune resistor');
   await button('Commit').click();
   await history.getByText('Version created.', { exact: true }).waitFor();
@@ -109,19 +113,20 @@ try {
     initialState,
     'Creating a version never writes the native destination.',
   );
-  await history
+  await button('Compare versions').click();
+  await button('Commit history').click();
+  await page
     .getByRole('navigation', { name: 'Project versions', exact: true })
     .getByRole('button')
     .filter({ hasText: 'Initial design' })
     .click();
-  await history.getByRole('button', { name: `Modified · ${names[1]}`, exact: true }).hover();
+  await page.getByRole('button', { name: `Modified · ${names[1]}`, exact: true }).hover();
   await button(`Restore ${names[1]}`).click();
   await history.getByText('File restored. Save to write it to disk.', { exact: true }).waitFor();
-  if (await history.isVisible())
-    await page
-      .getByRole('dialog', { name: 'Git', exact: true })
-      .getByRole('button', { name: 'Close dialog' })
-      .click();
+  if (await history.isVisible()) {
+    await back.click();
+    await button('Exit review').click();
+  }
   await button('Source').click();
   assert.deepEqual(await sourceFiles(), { ...applied, [names[1]]: first[names[1]] });
   assert.equal(await page.locator('.project-navigation .dirty-dot').count(), 1);
@@ -129,7 +134,7 @@ try {
   assert.deepEqual(await sourceFiles(), applied, 'One undo reverses the selected file restoration.');
   await selectFile(names[1]);
   await fillSource(page, '(kicad_sch (unfinished');
-  await button('Git').click();
+  await page.keyboard.press('ControlOrMeta+6');
   assert.equal(await history.isVisible(), false);
   assert.equal(await button('Source').getAttribute('aria-pressed'), 'true');
   assert.equal(await readSource(page), '(kicad_sch (unfinished');
@@ -142,12 +147,17 @@ try {
   assert.deepEqual(await diskFiles(), applied);
   await button('Open project').click();
   await page.getByTestId('schematic-canvas').waitFor();
-  await button('Git').click();
-  const versions = history.getByRole('navigation', { name: 'Project versions', exact: true });
+  await page.keyboard.press('ControlOrMeta+6');
+  await button('Commit history').click();
+  const versions = page.getByRole('navigation', { name: 'Project versions', exact: true });
   await versions.getByText('Tune resistor', { exact: true }).waitFor();
   await versions.getByText('Initial design', { exact: true }).waitFor();
-  await history.getByLabel('0 changed files', { exact: true }).waitFor();
-  assert.equal(await history.locator('.history-entries > button').count(), 3);
+  await back.click();
+  await button('Compare versions').click();
+  await button('Commit history').click();
+  await versions.getByRole('button', { name: 'Worktree', exact: true }).click();
+  await page.getByLabel('0 changed files', { exact: true }).waitFor();
+  assert.equal(await page.locator('.history-entries > button').count(), 3);
   assert.deepEqual(errors, []);
   console.log(
     'PASS: actual Git, native KiCad grants and bytes, complete multi-file restore/undo, draft protection, explicit save and reopened history.',

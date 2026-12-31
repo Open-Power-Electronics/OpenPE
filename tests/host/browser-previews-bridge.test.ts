@@ -2,6 +2,44 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { api } from '../../lib/bridge';
 
+test('a failed desktop connection can be retried without replaying requests', async (t) => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  let attempts = 0;
+  const next = Promise.withResolvers<{ base: string; token: string }>();
+  const connection = async () => {
+    if (++attempts === 1) throw new Error('Service is starting.');
+    return next.promise;
+  };
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { openpe: { connection } },
+  });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'window', previous);
+    else Reflect.deleteProperty(globalThis, 'window');
+  });
+  const calls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    calls.push(url);
+    return Response.json([]);
+  });
+  await Promise.all([
+    assert.rejects(api('agents'), /Service is starting/),
+    assert.rejects(api('chat', { method: 'POST' }), /Service is starting/),
+  ]);
+  assert.equal(attempts, 1);
+  assert.equal(calls.length, 0);
+  const control = new AbortController();
+  const cancelled = api('models?provider=codex', { signal: control.signal });
+  const retry = api('agents');
+  control.abort();
+  next.resolve({ base: 'http://127.0.0.1', token: 'fixture' });
+  await assert.rejects(cancelled, { name: 'AbortError' });
+  await retry;
+  assert.equal(attempts, 2);
+  assert.deepEqual(calls, ['http://127.0.0.1/api/agents']);
+});
+
 test('browser bridge routes bounded previews and plugins through one retryable session', async (t) => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'window');
   Object.defineProperty(globalThis, 'window', { configurable: true, value: {} });

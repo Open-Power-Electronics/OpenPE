@@ -1,8 +1,9 @@
 'use client';
 
 import { MessageSquareText, MousePointer2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { createContext, useContext, useMemo, useState } from 'react';
 import { guardButtonActivation } from './button-activation';
+import { ReviewModeIcon } from './EditorIcons';
 
 /** Each Workbench owns one switch and one choice. Drawing tools stay local. */
 export function useCanvasModes() {
@@ -11,6 +12,12 @@ export function useCanvasModes() {
 }
 
 export type CanvasModes = ReturnType<typeof useCanvasModes>;
+type Drawing = 'canvas' | 'layout' | '3d';
+export const CanvasHistory = createContext<{
+  active?: Drawing;
+  open: (mode: Drawing) => void;
+  exit: (annotate: boolean) => void;
+} | null>(null);
 
 export default function CanvasModeSwitch({
   interacting,
@@ -19,6 +26,8 @@ export default function CanvasModeSwitch({
   annotationDisabled,
   onInteraction,
   onAnnotation,
+  drawing,
+  historyDisabled,
 }: {
   interacting: boolean;
   annotating: boolean;
@@ -26,7 +35,11 @@ export default function CanvasModeSwitch({
   annotationDisabled?: boolean;
   onInteraction: () => void;
   onAnnotation: () => void;
+  drawing: Drawing;
+  historyDisabled?: boolean;
 }) {
+  const git = useContext(CanvasHistory);
+  const history = git?.active === drawing;
   return (
     <div
       className="canvas-mode-switch"
@@ -40,9 +53,9 @@ export default function CanvasModeSwitch({
         className="tool-button"
         aria-label="Interaction mode"
         title="Interaction mode"
-        aria-pressed={interacting}
+        aria-pressed={!history && interacting}
         disabled={interactionDisabled}
-        onClick={onInteraction}
+        onClick={history ? () => git.exit(false) : onInteraction}
       >
         <MousePointer2 size={15} aria-hidden />
       </button>
@@ -51,12 +64,26 @@ export default function CanvasModeSwitch({
         className="tool-button"
         aria-label="Annotation mode"
         title="Annotation mode"
-        aria-pressed={annotating}
+        aria-pressed={!history && annotating}
         disabled={annotationDisabled}
-        onClick={onAnnotation}
+        onClick={history ? () => git.exit(true) : onAnnotation}
       >
         <MessageSquareText size={15} aria-hidden />
       </button>
+      {git && (
+        <button
+          type="button"
+          className="tool-button"
+          aria-label="Review mode"
+          aria-keyshortcuts="Control+6 Meta+6"
+          title="Review mode"
+          aria-pressed={history}
+          disabled={historyDisabled}
+          onClick={() => (history ? git.exit(false) : git.open(drawing))}
+        >
+          <ReviewModeIcon size={15} aria-hidden />
+        </button>
+      )}
     </div>
   );
 }

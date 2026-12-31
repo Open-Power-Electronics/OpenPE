@@ -8,6 +8,7 @@ export type ConfirmationKind =
   | 'close-project'
   | 'discard-source'
   | 'discard-file'
+  | 'rewind-review'
   | 'revert-project';
 
 // Conversations of a project without a saved location have nowhere to stay.
@@ -36,10 +37,17 @@ const draftActions = {
     Icon: RotateCcw,
     summary: 'Restore last save and discard drafts.',
   },
+  'rewind-review': {
+    title: 'Restore this point?',
+    label: 'Restore',
+    Icon: RotateCcw,
+    summary: 'Discard all later edits permanently?',
+  },
 } as const;
 
 export default function ConfirmationDialog({
   kind,
+  laterEdits,
   loss = 'changes',
   documentTitle,
   pendingAction,
@@ -48,6 +56,7 @@ export default function ConfirmationDialog({
   onConfirm,
 }: {
   kind: ConfirmationKind;
+  laterEdits?: number;
   loss?: CloseLoss;
   documentTitle?: string;
   pendingAction: CloseChoice | null;
@@ -94,7 +103,13 @@ export default function ConfirmationDialog({
           <strong>{documentTitle}</strong>
         </span>
       </div>
-      <DialogSummary>{summary}</DialogSummary>
+      {laterEdits ? (
+        <DialogSummary details="This affects the whole project, including applied Source edits. Saved files and Git commits stay unchanged.">
+          {`Discard ${laterEdits} later ${laterEdits === 1 ? 'edit' : 'edits'} permanently?`}
+        </DialogSummary>
+      ) : (
+        <DialogSummary>{summary}</DialogSummary>
+      )}
       {error && (
         <p className="dialog-error" role="alert">
           {error}

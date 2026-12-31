@@ -111,7 +111,7 @@ export function assertAgentSourceDraftSafe({ project, sourceDraft }: SourceState
 
 export function assertAgentHistoryRestoreSafe(current: Project, candidate: Project): void {
   if (privateNativeFilesChanged(current.nativeFiles, candidate.nativeFiles))
-    throw new Error('Use the Git window to restore a version that changes model or log files.');
+    throw new Error('Use Review mode to restore a version that changes model or log files.');
 }
 
 function preserveNativeBacking(incoming: unknown, current: Project | null): unknown {

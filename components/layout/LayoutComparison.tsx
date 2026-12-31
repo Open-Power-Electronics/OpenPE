@@ -1,8 +1,12 @@
 'use client';
 
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { ComparisonViewActions, useComparisonView } from '../project/ComparisonView';
-import { parseProject, type Project } from '@/lib/project/model';
+import { ComparisonPane, useComparisonView, type ComparisonProps } from '../project/ComparisonView';
+import type { Project } from '@/lib/project/model';
+import { compareLayoutVersions } from '@/lib/pcb/version-diff';
+import LayoutChanges from './LayoutChanges';
+import { planMotion } from '../project/history-geometry';
+import { useDrawingMotion } from '../project/useDrawingMotion';
 import { projectSchematicSymbols } from '@/lib/kicad/project';
 import {
   defaultPCBDisplay,
@@ -228,46 +232,69 @@ const Drawing = memo(function Drawing({
 
 export default function LayoutComparison({
   active,
-  beforeSource,
-  afterSource,
+  split,
+  motion,
+  onReady,
+  before,
+  after,
   beforeLabel,
   afterLabel,
-}: {
-  active: boolean;
-  beforeSource: string;
-  afterSource: string;
-  beforeLabel: string;
-  afterLabel: string;
-}) {
-  const [sources, setSources] = useState({ beforeSource, afterSource });
-  if (active && (sources.beforeSource !== beforeSource || sources.afterSource !== afterSource))
-    setSources({ beforeSource, afterSource });
-  const before = useMemo(() => parseProject(sources.beforeSource), [sources.beforeSource]);
-  const after = useMemo(() => parseProject(sources.afterSource), [sources.afterSource]);
+}: ComparisonProps) {
+  const { changes, counts, references, nets } = useMemo(
+    () => compareLayoutVersions(before, after),
+    [before, after],
+  );
+  const names = [...references.slice().sort(), ...nets.slice().sort()];
   const surface = useRef<HTMLElement>(null);
   const dark = useCanvasBrightness(surface);
   const [beforeNotice, setBeforeNotice] = useState('');
   const [afterNotice, setAfterNotice] = useState('');
-  const { leftRef, rightRef, svgProps, zoom, fit } = useComparisonView({
+  const plan = useMemo(
+    () => motion && planMotion(before.pcb ?? undefined, after.pcb ?? undefined, changes),
+    [motion, before, after, changes],
+  );
+  const { leftRef, rightRef, svgProps } = useComparisonView({
     active,
+    split,
     before,
     after,
     initialView: emptyView,
     emptyView,
     padding: 5,
+    drawingId: after.pcb?.id ?? before.pcb?.id,
     focusOnPointerDown: true,
     stopArrowPropagation: true,
   });
+  useDrawingMotion(rightRef, active, motion, plan, changes, onReady);
   return (
     <section
       ref={surface}
       className="layout-comparison layout-editor"
+      data-split={split}
       data-pcb-theme={dark ? 'dark' : 'light'}
       aria-label="Layout comparison"
     >
-      <div className="schematic-compare-footer">
-        <ComparisonViewActions zoom={zoom} fit={fit} />
-      </div>
+      {split && (
+        <div className="schematic-compare-header">
+          <div className="compare-legend" aria-label="Layout differences">
+            {!changes.size && <span>No highlighted layout objects</span>}
+            {names.length > 0 && (
+              <strong>
+                {names.slice(0, 6).join(' · ')}
+                {names.length > 6 && ' +' + (names.length - 6)}
+              </strong>
+            )}
+            {Object.entries(counts).map(
+              ([kind, count]) =>
+                count > 0 && (
+                  <span key={kind} data-change={kind}>
+                    {kind[0].toUpperCase() + kind.slice(1)} {count}
+                  </span>
+                ),
+            )}
+          </div>
+        </div>
+      )}
       <div className="schematic-compare-panes">
         {(
           [
@@ -288,29 +315,37 @@ export default function LayoutComparison({
               onNotice: setAfterNotice,
             },
           ] as const
-        ).map(({ project, label, side, ref, notice, onNotice }) => (
-          <section
-            key={side}
-            className="schematic-compare-pane"
-            aria-label={`${side} layout`}
-            aria-description={label}
-          >
-            {project.pcb && notice && (
-              <p className="history-preview-notice" role="status">
-                {notice}
-              </p>
-            )}
-            {project.pcb ? (
-              <svg role="img" tabIndex={0} aria-label={`${side}: ${label}`} {...svgProps}>
-                <g ref={ref}>
-                  <Drawing project={project} onNotice={onNotice} />
-                </g>
-              </svg>
-            ) : (
-              <div className="compare-sheet-missing">PCB layout not present in this version.</div>
-            )}
-          </section>
-        ))}
+        )
+          .slice(split ? 0 : 1)
+          .map(({ project, label, side, ref, notice, onNotice }) => (
+            <ComparisonPane key={side} side={side === 'Before' ? 'left' : 'right'}>
+              <section
+                className="schematic-compare-pane"
+                aria-label={`${side} layout`}
+                aria-description={label}
+              >
+                {project.pcb && notice && (
+                  <p className="history-preview-notice" role="status">
+                    {notice}
+                  </p>
+                )}
+                {project.pcb ? (
+                  <svg role="img" tabIndex={0} aria-label={`${side}: ${label}`} {...svgProps}>
+                    <g ref={ref}>
+                      <g opacity={split && changes.size ? 0.58 : 1}>
+                        <Drawing project={project} onNotice={onNotice} />
+                      </g>
+                      <LayoutChanges board={project.pcb} changes={changes} />
+                    </g>
+                  </svg>
+                ) : (
+                  <div className="compare-sheet-missing">
+                    PCB layout not present in this version.
+                  </div>
+                )}
+              </section>
+            </ComparisonPane>
+          ))}
       </div>
     </section>
   );

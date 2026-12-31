@@ -11,13 +11,15 @@ import type {
   StartComponentRuleTargetPick,
 } from '../parts/component-rule-target';
 import {
+  ModelNeedsDownload,
+  prepareOpeningPackages,
   previewAssignedModel,
   sceneStepTemplates,
   previewFootprint,
   previewModel,
   type PreviewFootprint,
 } from './model-preview-cache';
-import { useModelPreviewBudget } from './useModelPreviewBudget';
+import { readModelPreviewBudget, useModelPreviewBudget } from './useModelPreviewBudget';
 import { useModelTransparency } from './useModelTransparency';
 import PropertiesEmptyState, { propertyHints } from '../PropertiesEmptyState';
 import { AssemblyIcon } from '../EditorIcons';
@@ -29,6 +31,7 @@ import { AssemblyProperties, type PanelLabelPick } from './cad/ModelCadPanel';
 import { NumberField } from '../layout/LayoutPropertyFields';
 import SolderMaskColorField from '../SolderMaskColorField';
 import { modelReferenceKey } from '@/lib/example-model-paths';
+import { onlineFootprintLibrary } from '@/lib/library/catalog';
 import { assemblyRuleDefinitions } from '@/lib/design-rule-checks';
 import {
   memo,
@@ -57,7 +60,7 @@ import {
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { PCB } from '@/lib/pcb/board';
-import { prepareBoardSurfaces } from './model-board-preparation';
+import { prepareBoardSurfaces, startOpeningBoard, type OpeningBoard } from './model-board-preparation';
 import { attachBoardSurfaces } from './model-board-meshes';
 import type { ModelCadDisplayEdge, ModelCadSurface } from './cad/model-cad-boundaries';
 import type { Circuit } from '@/lib/circuit';
@@ -70,7 +73,9 @@ import InspectorResize, {
 import {
   modelCadColor,
   modelCadFootprints,
+  modelCadFromProject,
   modelCadMaterialColors,
+  modelCadRequiresPreparation,
   modelCadSelectableEdges,
   type ModelCAD,
   type ModelCadObject,
@@ -88,6 +93,7 @@ import {
   type ModelBoardDisplay,
 } from './model-board-display';
 import { createModelCadScene, hasModelCadPreview } from './cad/model-cad-scene';
+import { prepareOpeningCad } from './cad/model-cad-preview';
 import { createModelCadAcrylicRims } from './cad/model-cad-mesh';
 import { createModelCadOperandGhosts } from './cad/model-cad-operand-ghosts';
 import {
@@ -131,6 +137,8 @@ import type { GridDensitySettings } from '../GridDensityControl';
 import { sketchBoardDrills, snapDrill, type SketchPointer } from './cad/model-cad-sketch-snaps';
 import { useModelCadTools, type CadHit } from './cad/useModelCadTools';
 import { pcbSilkscreen } from '@/lib/pcb/silkscreen';
+import { projectSchematicSymbols } from '@/lib/kicad/project';
+import type { Project } from '@/lib/project/model';
 import { saveDrawingPNG } from '@/lib/drawing-export';
 import { useDrawingImageExport } from '../useDrawingImageExport';
 import { bareAssemblyPackage, modelPlacement, resolveFootprintModels } from '@/lib/pcb/models';
@@ -171,7 +179,7 @@ import { createModelStudioRenderer } from './model-studio-renderer';
 import { defaultRenderSettings } from './render/model-render-settings';
 import { useModelRenderSettings } from './render/useModelRenderSettings';
 import type { ModelGPUViewport } from './gpu/model-gpu-viewport';
-import { createModelViewportSession, modelViewportError } from './model-viewport';
+import { createModelViewportSession, modelViewportError, type OpeningViewport } from './model-viewport';
 import EditorDisplayDrawer from '../EditorDisplayDrawer';
 import ModelDisplayPanel from './ModelDisplayPanel';
 import { modelViewDirections, type ModelView } from './ModelViewControls';
@@ -201,10 +209,12 @@ type ModelLoadingProgress = { completed: number; total: number; reference: strin
 function ModelLoadingStatus({
   progress,
   update,
+  inline,
   waitingForRender = false,
 }: {
   progress: RefObject<ModelLoadingProgress>;
   update: RefObject<(value: ModelLoadingProgress) => void>;
+  inline: boolean;
   waitingForRender?: boolean;
 }) {
   const [value, setValue] = useState(progress.current);
@@ -214,16 +224,28 @@ function ModelLoadingStatus({
       update.current = () => {};
     };
   }, [update]);
-  return (
+  const label = waitingForRender ? 'Waiting for model import' : 'Loading components';
+  const detail = `${value.completed}/${value.total}${value.reference ? ` · ${value.reference}` : ''}`;
+  return inline ? (
     <span
       role="status"
       className="pcb-model-status"
       data-model-render-status={waitingForRender || undefined}
     >
-      {waitingForRender ? 'Waiting for model import · components' : 'Loading components'} ·{' '}
-      {value.completed}/{value.total}
-      {value.reference && ` · ${value.reference}`}
+      {label} · {detail}
     </span>
+  ) : (
+    <div className="model-loading-notice">
+      <Box size={16} aria-hidden />
+      <span
+        role="status"
+        className="pcb-model-status"
+        data-model-render-status={waitingForRender || undefined}
+      >
+        <span>{label}</span>
+        <span>{detail}</span>
+      </span>
+    </div>
   );
 }
 /** Board lacquer/text must composite before transparent assembly surfaces.
@@ -263,6 +285,34 @@ function modelViewImplementation(viewState?: RefObject<PCB3DViewState | null>) {
   return implementation;
 }
 
+export { prepareOpeningViewport } from './model-viewport';
+
+export function prepareOpeningBoard(
+  project: Project,
+  signal: AbortSignal,
+  start: () => Worker | undefined,
+  claimed: () => boolean,
+) {
+  if (!project.pcb || signal.aborted) return;
+  const cad = modelCadFromProject(project);
+  const budget = readModelPreviewBudget();
+  void prepareOpeningPackages(
+    project.pcb.footprints,
+    modelCadFootprints(cad),
+    budget.componentCoordinates,
+    signal,
+    claimed,
+  );
+  if (cad) prepareOpeningCad(cad.objects.filter(modelCadRequiresPreparation), signal);
+  return startOpeningBoard(
+    project.pcb,
+    projectSchematicSymbols(project),
+    budget.surfaceVertices,
+    signal,
+    start,
+  );
+}
+
 function PCBModelPreview({
   board: latestBoard,
   defaultMaskColor = defaultModelSolderMaskColor,
@@ -271,6 +321,9 @@ function PCBModelPreview({
   active = true,
   rendering = active,
   visible = true,
+  preparing = false,
+  takeOpeningBoard,
+  takeOpeningViewport,
   onSceneSettled,
   canvasModes,
   readOnly = false,
@@ -299,6 +352,7 @@ function PCBModelPreview({
   revision = '',
   sourcePending = false,
   modelCad: latestModelCad = null,
+  cadMotion,
   undoDepth = 0,
   redoDepth = 0,
   sidebarVisible = true,
@@ -339,6 +393,10 @@ function PCBModelPreview({
   gridSettings?: GridDensitySettings;
   /** Visibility is independent of temporary modal/interaction suspension. */
   visible?: boolean;
+  /** Initial local scene preparation, without input, drawing or exports. */
+  preparing?: boolean;
+  takeOpeningBoard?: () => OpeningBoard | undefined;
+  takeOpeningViewport?: () => OpeningViewport | undefined;
   /** While opening Assembly, Workbench covers the editor until the board is usable or fails. */
   onSceneSettled?: () => void;
   canvasModes?: CanvasModes;
@@ -349,6 +407,10 @@ function PCBModelPreview({
   revision?: string;
   sourcePending?: boolean;
   modelCad?: ModelCAD | null;
+  cadMotion?: {
+    from: ModelCAD;
+    attach: (draw: (progress: number, selected: boolean) => void) => () => void;
+  };
   undoDepth?: number;
   redoDepth?: number;
   sidebarVisible?: boolean;
@@ -372,7 +434,7 @@ function PCBModelPreview({
     modelCad: latestModelCad,
   });
   if (
-    active &&
+    (active || rendering) &&
     (snapshot.board !== latestBoard ||
       snapshot.schematic !== latestSchematic ||
       snapshot.modelCad !== latestModelCad)
@@ -421,6 +483,9 @@ function PCBModelPreview({
   activeRef.current = active;
   const renderingRef = useRef(rendering);
   renderingRef.current = rendering;
+  const loading = rendering || (preparing && board === latestBoard && !sourcePending);
+  const loadingRef = useRef(loading);
+  loadingRef.current = loading;
   const updateActivity = useRef(() => {});
   const resumeLoading = useRef(() => {});
   const host = useRef<HTMLDivElement>(null),
@@ -658,14 +723,9 @@ function PCBModelPreview({
   const redrawMeasurement = useRef(() => {});
   const measurementScale = useRef<() => number>(() => 1);
   const updateScale = useRef(() => {});
-  const readScale = useRef(() => ({
-    spacing: 1,
-    axes: [
-      { x: 1, y: 0 },
-      { x: 0, y: 1 },
-      { x: 0, y: -1 },
-    ],
-  }));
+  const readScale = useRef<
+    () => { spacing: number; axes: ReturnType<typeof modelScaleAxes> } | undefined
+  >(() => undefined);
   const closeMeasurement = useCallback(() => {
     measurement.clear();
     measurementPointer.current = null;
@@ -689,6 +749,40 @@ function PCBModelPreview({
   const installedEdges = useRef<(body: ModelCadObject) => readonly ModelCadDisplayEdge[]>(() => []);
   const installedFaces = useRef<(body: ModelCadObject) => readonly ModelCadSurface[]>(() => []);
   const [shapeVersion, setShapeVersion] = useState(0);
+  const playbackBodies = useRef<THREE.Group | null>(null);
+  const playbackSelection = useRef<string[] | null>(null);
+  // Only the read-only preview moves display meshes. Keep the document,
+  // prepared geometry and editor scene independent of the playback clock.
+  useLayoutEffect(() => {
+    if (!readOnly || !active || !ready || !cadMotion || !modelCad || !playbackBodies.current || !host.current) return;
+    const previous = new Map(cadMotion.from.objects.map(({id, position}) => [id, position]));
+    const current = new Map(modelCad.objects.map(({id, position}) => [id, position]));
+    const moving = playbackBodies.current.children.flatMap((mesh) => {
+      const { modelCadId } = mesh.userData;
+      const a = previous.get(modelCadId), b = current.get(modelCadId);
+      if (!a || !b || (a.x === b.x && a.y === b.y && a.z === b.z)) return [];
+      return [{mesh, origin: new THREE.Vector3(a.x, -a.y, a.z), target: new THREE.Vector3(b.x, -b.y, b.z)}];
+    });
+    if (!moving.length) return;
+    const selection = moving.map(({ mesh }) => mesh.userData.modelCadId as string);
+    const stop = cadMotion.attach((t, selected) => {
+      for (const {mesh, origin, target} of moving) mesh.position.lerpVectors(origin, target, t);
+      if (selected !== Boolean(playbackSelection.current)) {
+        playbackSelection.current = selected ? selection : null;
+        paintCad.current();
+      }
+      clippingBoundsDirty.current = true;
+      redraw.current();
+    });
+    return () => {
+      stop();
+      playbackSelection.current = null;
+      paintCad.current();
+      for (const {mesh, target} of moving) mesh.position.copy(target);
+      clippingBoundsDirty.current = true;
+      redraw.current();
+    };
+  }, [readOnly, active, ready, cadMotion, modelCad, shapeVersion, sceneInputs]);
   const inspectionEdges = useCallback((body: ModelCadObject) => installedEdges.current(body),[shapeVersion]);
   const inspectionFaces = useCallback((body: ModelCadObject) => installedFaces.current(body),[shapeVersion]);
   const cad = useModelCadTools({
@@ -943,7 +1037,7 @@ function PCBModelPreview({
   // Never poll a broken model or rebuild a healthy scene on every tab switch.
   const previouslyActive = useRef(active && visible);
   const previouslyShowingCad = useRef(active && visible && cadVisible);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const showing = active && visible;
     const entering = showing && !previouslyActive.current;
     const showingCad = showing && cadVisible;
@@ -1026,10 +1120,10 @@ function PCBModelPreview({
     () => null,
   );
   useEffect(() => {
-    if (!active) return;
+    if (!loading) return;
     clippingBoundsDirty.current = true;
     updateCad.current();
-  }, [modelCad, cadVisible, active]);
+  }, [modelCad, cadVisible, loading]);
   useEffect(() => {
     clippingBoundsDirty.current = true;
     updateCadPreview.current();
@@ -1117,10 +1211,10 @@ function PCBModelPreview({
   useEffect(() => {
     setSelection([]);
   }, [board]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     updateActivity.current();
-    if (rendering) resumeLoading.current();
-  }, [active, rendering]);
+    if (loading) resumeLoading.current();
+  }, [active, rendering, loading]);
   useEffect(() => {
     clippingBoundsDirty.current = true;
     models.current.visible = modelsVisible;
@@ -1237,6 +1331,7 @@ function PCBModelPreview({
       faceGroup = new THREE.Group(),
       operandGhostGroup = new THREE.Group();
     group.add(cadGroup, previewGroup, sketchGroup, edgeGroup, faceGroup, operandGhostGroup);
+    if (readOnly) playbackBodies.current = cadGroup;
     for (const transient of [previewGroup, sketchGroup, edgeGroup, faceGroup, operandGhostGroup])
       transient.userData.modelMeasurementExcluded = true;
     const operandGhosts = createModelCadOperandGhosts(operandGhostGroup);
@@ -1361,7 +1456,7 @@ function PCBModelPreview({
       );
     };
     const cadScene = createModelCadScene(cadGroup, () => cadPaint.dispose(), false, {
-      active: () => renderingRef.current,
+      active: () => loadingRef.current,
       onChange: () =>
         publishModelImport(() => {
           setShapeVersion(version=>version+1);
@@ -1403,7 +1498,7 @@ function PCBModelPreview({
       syncRenderImports();
     };
     paintCad.current = () => {
-      cadPaint.update(new Set(cadState.current.selectedBodyIds), cadState.current.darkCanvas);
+      cadPaint.update(new Set(playbackSelection.current ?? cadState.current.selectedBodyIds), cadState.current.darkCanvas);
       redraw.current();
     };
     updateCad.current = () => {
@@ -1464,10 +1559,12 @@ function PCBModelPreview({
     setRenderProgress((previous) => ({ ...previous, samples: 0 }));
     setRenderLoading(renderEnabledRef.current);
     setRenderImportStatus(renderEnabledRef.current ? 'components' : '');
-    const waitForActive = async () => {
-      if (renderingRef.current || control.signal.aborted) return;
+    const waitForActive = async (needsView = false) => {
+      const allowed = () => (needsView ? renderingRef.current : loadingRef.current);
+      if (allowed() || control.signal.aborted) return;
       await new Promise<void>((resolve) => {
         const resume = () => {
+          if (!allowed() && !control.signal.aborted) return;
           control.signal.removeEventListener('abort', resume);
           resumeLoading.current = () => {};
           resolve();
@@ -1483,15 +1580,23 @@ function PCBModelPreview({
       await waitForActive();
       if (control.signal.aborted) throw new Error('Preview cancelled.');
     };
+    const details = new Map<string, Promise<PreviewFootprint>>();
+    const readFootprint = (id: string) => {
+      if (!details.has(id)) details.set(id, previewFootprint(id, control.signal));
+      return details.get(id)!;
+    };
     void (async () => {
-      await yieldBuild();
-      // Board surfaces and device negotiation are independent. Delay both
-      // until the active project owns this build and attach only its result.
-      const [viewport, surfaces] = await Promise.all([
-        viewportSession.open().catch((error) => {
-          throw new Error(modelViewportError(error));
-        }),
-        prepareBoardSurfaces(
+      if (!loadingRef.current || renderingRef.current) await yieldBuild();
+      const readSurfaces = async () => {
+        const initial = takeOpeningBoard?.();
+        if (initial) {
+          const prepared = await initial(
+            board, schematicRef.current, previewBudget.surfaceVertices, control.signal,
+          );
+          if (prepared) return prepared;
+          await yieldBuild();
+        }
+        return prepareBoardSurfaces(
           {
             board,
             silkGraphics: pcbSilkscreen(board, schematicRef.current),
@@ -1500,7 +1605,13 @@ function PCBModelPreview({
           control.signal,
           waitForActive,
           yieldBuild,
-        ),
+        );
+      };
+      const [viewport, surfaces] = await Promise.all([
+        viewportSession.open(undefined, takeOpeningViewport?.()).catch((error) => {
+          throw new Error(modelViewportError(error));
+        }),
+        readSurfaces(),
       ]);
       renderer = viewport;
       await yieldBuild();
@@ -2246,10 +2357,16 @@ function PCBModelPreview({
         orbit.update();
       };
       let fittedSketch: ReturnType<typeof createSketchFit> | null = null;
+      let fitOnReveal = false;
       const resize = () => {
         if (!host.current || !renderer || !renderingRef.current) return;
         const { clientWidth: w, clientHeight: h } = host.current;
         if (!w || !h) return;
+        if (fitOnReveal) {
+          fitOnReveal = false;
+          fit.current();
+          return;
+        }
         renderer.setSize(w, h);
         if (camera instanceof THREE.OrthographicCamera) {
           camera.left = (-extent * w) / h / 2;
@@ -2347,7 +2464,7 @@ function PCBModelPreview({
         const aspect = (host.current?.clientWidth || 1) / (host.current?.clientHeight || 1);
         extent = b.isEmpty()
           ? (host.current?.clientHeight || 1) / pixelsPerMM
-          : Math.max(dims.y, dims.x / aspect, dims.z, 5) * 1.8;
+          : Math.max(dims.y, dims.x / aspect, dims.z, 5) * (readOnly ? 2.1 : 1.8);
         const distance = extent * 1.5;
         camera.zoom =
           camera instanceof THREE.PerspectiveCamera ? (2 * distance * tanHalfFov) / extent : 1;
@@ -2528,7 +2645,10 @@ function PCBModelPreview({
       leaveSketchView.current = () => restoreSketchCamera();
       observer = new ResizeObserver(resize);
       observer.observe(host.current);
-      fit.current();
+      // The hidden surface has no aspect ratio. Fit once at the real pane
+      // size instead of saving a placeholder camera over a retained view.
+      fitOnReveal = !renderingRef.current || !host.current.clientWidth || !host.current.clientHeight;
+      if (!fitOnReveal) fit.current();
       const saved = viewState?.current;
       // The first synchronized packages can be far from the blank preview at the origin.
       const automatic = !board.graphics.some((graphic) => graphic.layer === 'Edge.Cuts');
@@ -2537,6 +2657,7 @@ function PCBModelPreview({
         previous && (automatic || previous.automatic) && !previous.bounds.intersectsBox(boardFrame);
       lastBoardFrame.current = { bounds: boardFrame, automatic };
       if (saved?.boardId === board.id && !relocated) {
+        fitOnReveal = false;
         extent = saved.extent;
         camera.position.fromArray(saved.position);
         camera.up.fromArray(saved.up);
@@ -2552,7 +2673,7 @@ function PCBModelPreview({
         orbitPending = false;
       }
       saveView = () => {
-        if (viewState)
+        if (viewState && !fitOnReveal)
           viewState.current = {
             boardId: board.id,
             position: camera.position.toArray(),
@@ -2601,10 +2722,12 @@ function PCBModelPreview({
             )
           : null;
       measurementScale.current = () => visibleHeight() / (host.current?.clientHeight || 1);
-      readScale.current = () => ({
-        spacing: measurementScale.current(),
-        axes: modelScaleAxes(camera),
-      });
+      // The first visible frame updates the scale with the real pane height.
+      // Reading clientHeight while preloading would force a workspace layout.
+      readScale.current = () =>
+        renderingRef.current
+          ? { spacing: measurementScale.current(), axes: modelScaleAxes(camera) }
+          : undefined;
       const pickAt = (point: { x: number; y: number }, options: ModelPickOptions) => {
         if (!options.cad && !options.components && !options.board)
           return modelPickResult([], options);
@@ -2863,7 +2986,9 @@ function PCBModelPreview({
       updateActivity.current();
       applyDisplay.current = () => {
         applyModelBoardDisplay(boardGroups, displayRef.current);
-        updateReferencePlane();
+        // The plane depends on the real viewport height and is also refreshed
+        // before the next visible draw. Avoid a hidden layout measurement.
+        if (renderingRef.current) updateReferencePlane();
         clippingBoundsDirty.current = true;
         updateAnnotationView.current();
         saveView();
@@ -2929,6 +3054,8 @@ function PCBModelPreview({
       };
       try {
         await viewportSession.compile(renderer, scene);
+        if (loadingRef.current && !renderingRef.current && !control.signal.aborted && !gpuFailure)
+          renderer.prepareGeometry(group);
         if (gpuFailure) throw gpuFailure;
       } catch (error) {
         if (!gpuFailure) throw new Error(modelViewportError(error));
@@ -2969,12 +3096,27 @@ function PCBModelPreview({
         const template = await modelMeshGroupAsync(data, yieldBuild);
         vertexCount += coordinates;
         templates.add(template);
+        if (loadingRef.current && !renderingRef.current && !control.signal.aborted && !gpuFailure)
+          renderer?.prepareGeometry(template);
         return template;
       };
+      const needsDownload = new Set<string>();
       const loadModel = (id: string, index: number) => {
         const key = `${id}:${index}`;
-        if (!cache.has(key))
-          cache.set(key, previewModel(id, index, control.signal).then(buildTemplate));
+        if (!cache.has(key)) {
+          const local = !renderingRef.current;
+          if (local && needsDownload.has(key)) throw new ModelNeedsDownload();
+          const template = previewModel(id, index, control.signal, local)
+            .then(buildTemplate)
+            .catch((error) => {
+              if (error instanceof ModelNeedsDownload) {
+                needsDownload.add(key);
+                cache.delete(key);
+              }
+              throw error;
+            });
+          cache.set(key, template);
+        }
         return cache.get(key)!;
       };
       const portableTemplate = sceneStepTemplates<THREE.Group>(control.signal);
@@ -2984,7 +3126,6 @@ function PCBModelPreview({
             await previewAssignedModel(projectSource!, fileId, footprintId, index, control.signal),
           ),
         );
-      const details = new Map<string, Promise<PreviewFootprint>>();
       // Keep the board, camera and already loaded packages on CAD edits. A
       // previously covered package only needs importing on its last unlink.
       const deferred = new Set(board.footprints);
@@ -2999,12 +3140,19 @@ function PCBModelPreview({
         reportProgress(0);
         setStatus(componentLoadingStatus);
         let placementTask = performance.now();
-        for (const [completed, f] of footprints.entries()) {
+        // A missing library file or online part cannot hold up the remaining
+        // local packages. Resume at the exact missing model on first reveal.
+        const packages = footprints.map((f) => ({ f, next: 0 }));
+        let completed = 0;
+        for (const [position, task] of packages.entries()) {
+          const { f } = task;
+          const needsView = position >= footprints.length;
+          let postponed = false;
           if (performance.now() - placementTask > 8) {
             await yieldBuild();
             placementTask = performance.now();
           }
-          await waitForActive();
+          await waitForActive(needsView);
           if (control.signal.aborted) return;
           const name = f.reference || f.libraryId;
           reportProgress(completed, name);
@@ -3014,11 +3162,24 @@ function PCBModelPreview({
             if (represented.has(f.id)) continue;
             deferred.delete(f);
             if (!estimates.has(f.id)) addEstimate(f);
-            if (!details.has(f.libraryId))
-              details.set(f.libraryId, previewFootprint(f.libraryId, control.signal));
+            if (!renderingRef.current && onlineFootprintLibrary(f.libraryId))
+              throw new ModelNeedsDownload();
+            // Overlap one local catalog lookup with the current conversion.
+            // Keep model conversions and budget decisions in board order.
+            const next = footprints[position + 1];
+            if (
+              next &&
+              next.libraryId !== f.libraryId &&
+              !represented.has(next.id) &&
+              !onlineFootprintLibrary(next.libraryId) &&
+              !details.has(next.libraryId)
+            ) {
+              const upcoming = readFootprint(next.libraryId);
+              void upcoming.catch(() => details.delete(next.libraryId));
+            }
             let detail: PreviewFootprint | undefined;
             try {
-              detail = await details.get(f.libraryId)!;
+              detail = await readFootprint(f.libraryId);
             } catch (error) {
               if (f.models === undefined) throw error;
             }
@@ -3048,7 +3209,8 @@ function PCBModelPreview({
               });
               continue;
             }
-            for (const model of assigned) {
+            for (; task.next < assigned.length; task.next++) {
+              const model = assigned[task.next];
               if (model.hidden) continue;
               await waitForActive();
               if (control.signal.aborted) return;
@@ -3065,10 +3227,12 @@ function PCBModelPreview({
               }
               if (instanceCount >= previewBudget.componentInstances)
                 throw new ModelPreviewBudgetReached();
+              if (index < 0 && !renderingRef.current && !model.path.startsWith('${KIPRJMOD}/'))
+                throw new ModelNeedsDownload();
               const template =
                 index >= 0
                   ? await loadModel(f.libraryId, index)
-                  : await loadAssigned(model.path, f.id, assigned.indexOf(model));
+                  : await loadAssigned(model.path, f.id, task.next);
               instanceCount++;
               if (control.signal.aborted) return;
               const placed = new THREE.Group(),
@@ -3105,6 +3269,11 @@ function PCBModelPreview({
               publishModelImport(render);
             }
           } catch (e) {
+            if (e instanceof ModelNeedsDownload && !needsView) {
+              postponed = true;
+              packages.push(task);
+              continue;
+            }
             if (e instanceof ModelPreviewBudgetReached) {
               deferred.clear();
               issues.push({
@@ -3125,7 +3294,7 @@ function PCBModelPreview({
               });
             }
           } finally {
-            reportProgress(completed + 1);
+            if (!postponed) reportProgress(++completed);
           }
         }
         if (control.signal.aborted) return;
@@ -3165,6 +3334,7 @@ function PCBModelPreview({
       selectionPaint.dispose();
       installedEdges.current = () => [];
       installedFaces.current = () => [];
+      playbackBodies.current = null;
       cadScene.dispose();
       previewScene.dispose();
       sketchScene.dispose();
@@ -3207,14 +3377,7 @@ function PCBModelPreview({
       projectMeasurement.current = () => null;
       delete tagProjection.current.scene;
       measurementScale.current = () => 1;
-      readScale.current = () => ({
-        spacing: 1,
-        axes: [
-          { x: 1, y: 0 },
-          { x: 0, y: 1 },
-          { x: 0, y: -1 },
-        ],
-      });
+      readScale.current = () => undefined;
       cadPoint.current = () => null;
       applyDisplay.current = () => {};
       applyMaskColor.current = () => {};
@@ -3627,17 +3790,25 @@ function PCBModelPreview({
     (renderLoading ||
       renderProgress.target === 0 ||
       renderProgress.samples < renderProgress.target);
-  const statusFeedback = exportStatus ? (
-    <span className="pcb-model-status" role="status">
-      {exportStatus}
-    </span>
-  ) : renderEnabled && renderImportStatus === 'components' ? (
+  const waitingForComponents = renderEnabled && renderImportStatus === 'components';
+  const waitingForCad = renderEnabled && renderImportStatus === 'cad';
+  const loadingComponents =
+    !exportStatus &&
+    (waitingForComponents ||
+      (!waitingForCad && !renderWorking && !exporting && ready && !failed && status === componentLoadingStatus));
+  const inlineStatus = readOnly || !statusBar;
+  const statusFeedback = loadingComponents ? (
     <ModelLoadingStatus
       progress={loadingProgress}
       update={updateLoadingProgress}
-      waitingForRender
+      inline={inlineStatus}
+      waitingForRender={waitingForComponents}
     />
-  ) : renderEnabled && renderImportStatus === 'cad' ? (
+  ) : exportStatus ? (
+    <span className="pcb-model-status" role="status">
+      {exportStatus}
+    </span>
+  ) : waitingForCad ? (
     <span className="pcb-model-status" data-model-render-status role="status">
       Waiting for CAD model import…
     </span>
@@ -3652,13 +3823,9 @@ function PCBModelPreview({
       Exporting image…
     </span>
   ) : status && !failed && ready ? (
-    status === componentLoadingStatus ? (
-      <ModelLoadingStatus progress={loadingProgress} update={updateLoadingProgress} />
-    ) : (
-      <span role="status" className="pcb-model-status">
-        {status}
-      </span>
-    )
+    <span role="status" className="pcb-model-status">
+      {status}
+    </span>
   ) : null;
   const contextHasSelection = Boolean(selection.length || boardSelected || cad.selection.length);
   const boardPropertiesActive =
@@ -3703,6 +3870,8 @@ function PCBModelPreview({
       annotating={annotating}
       interactionDisabled={interactionDisabled}
       annotationDisabled={annotationDisabled || cad.selectionBlocked}
+      historyDisabled={cad.selectionBlocked}
+      drawing="3d"
       onInteraction={activateInteraction}
       onAnnotation={activateAnnotation}
     />
@@ -4184,7 +4353,7 @@ function PCBModelPreview({
                         {
                           id: 'actual-size',
                           group: 'view',
-                          label: 'Actual size (100%)',
+                          label: 'Actual size',
                           icon: Maximize,
                           disabled: !ready || failed,
                           run: () => zoom.current(null),
@@ -4307,12 +4476,15 @@ function PCBModelPreview({
                 </details>
               </div>
             )}
-            {(readOnly || !statusBar) && !errorMessage && statusFeedback}
+            {(inlineStatus || loadingComponents) && !errorMessage && statusFeedback}
           </div>
           {!readOnly && rulePanel}
           {!readOnly &&
             statusBar &&
-            cloneElement(statusBar, { center: errorMessage ? null : statusFeedback, modeActions })}
+            cloneElement(statusBar, {
+              center: errorMessage || loadingComponents ? null : statusFeedback,
+              modeActions,
+            })}
           {!statusBar && modeActions && (
             <EditorStatusBar
               mode={annotating ? 'Annotation mode' : 'Interaction mode'}
@@ -4507,7 +4679,10 @@ export default memo(PCBModelPreview, (previous, next) => {
   // The first hide still cancels tools and pauses the scene. Hidden editors have
   // no document/capability ownership; the next visible render receives all latest
   // props before editing resumes, including Source and expected-revision guards.
-  if (previouslyHidden && remainsHidden && previous.active === next.active) return true;
+  if (
+    previouslyHidden && remainsHidden && previous.active === next.active &&
+    previous.preparing === next.preparing && (!next.preparing || previous.board === next.board)
+  ) return true;
   const keys = Object.keys(previous) as (keyof typeof previous)[];
   return (
     keys.length === Object.keys(next).length &&

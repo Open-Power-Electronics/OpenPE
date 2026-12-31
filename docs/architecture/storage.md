@@ -32,7 +32,7 @@ keyboard/IME-safe Pin/Unpin and removal from the list.
 | Home stars | Desktop app data `starred-projects.json` stores native locations and example IDs. Browser development stores catalog IDs only in `localStorage` under `openpe.starredExamples`. See [Home project access](../projects/desktop.md#recent-projects-and-progress). |
 | Recent native locations and pins | App data `recent-projects.json` and `recent-pins.json`; bounded host-only path indexes, separate from recovery and live grants |
 | Project folders | App data `project-folders.json`; one host-only path for each project, separate from project files, recovery and live grants |
-| Appearance and Layout preferences | App data `appearance-v1.json` and `layout-preferences-v1.json`; independent settings |
+| Appearance and Layout preferences | App data `appearance-v1.json` includes [per-project List settings](../api/http.md#appearance-settings). `layout-preferences-v1.json` holds independent Layout preferences. |
 | Workbench lifecycle | App data `workbench-plugins-v1.json`, `workbench-power-integrity-v1.json` and `workbench-power-simulation-v1.json` |
 | Provider origin receipts | App data `plugin-installations-v1.json` |
 | Original Home projects | `examples/<stem>/` and `examples/references/<stem>/`, packaged under `examples-native/` per the [example asset rules](../examples/MAINTENANCE.md#original-project-directories-and-portable-assets) |

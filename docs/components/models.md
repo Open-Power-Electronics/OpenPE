@@ -155,10 +155,19 @@ Project component parsing and analytical CAD use the ordinary
 converter directly. Meshes carry the attribution and terms of their source
 models and stay outside editable designs, native Save and STEP export.
 
-Lazy editors remain mounted. Each Assembly view retains scene/camera/display state
-across navigation; hiding pauses rendering/new requests and defers board rebuilds
-until return. Replacement/close cancels obsolete work and disposes GPU resources;
-late models never reset the camera.
+During [project opening](../projects/home.md#opening-a-project) the initial
+Assembly scene can read local packages and prepare local CAD previews within
+the existing budgets. Desktop library reads use [local mode](../api/http.md#library-preview-progress).
+While waiting for admission, opening can read the first visible matching
+model of up to 32 distinct local footprints through the ordinary conversion
+queue. It stops starting reads on scene handoff, cancellation or exhaustion
+of the component coordinate budget. In the scene one local footprint lookup
+can run ahead of placement. Mesh conversion and budget checks follow board order.
+Vendor lookups, downloads and assigned references outside `${KIPRJMOD}/`
+wait for a visible view. The loader continues through other local packages
+and resumes at the missing model on reveal. Project STEP reads still require
+their ordinary host checks. Late models never reset the camera. See
+[retained scenes](../assembly/scene.md#retained-scenes-and-requests) for disposal.
 
 `components/assembly/model-preview-cache.ts` reads responses with a declared length of at least
 2 MiB into memory, independently of the profile's Blob storage. A one-shot

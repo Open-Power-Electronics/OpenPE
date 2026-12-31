@@ -44,6 +44,27 @@ function fixture(options: Parameters<typeof createStepParserPool>[0] = {}) {
   return { workers, pool };
 }
 
+test('a two-group preview warms both parsers and releases only unused workers', async () => {
+  const { pool, workers } = fixture();
+  try {
+    const release = pool.prepare(2);
+    assert.ok(release);
+    assert.equal(pool.prepare(2), undefined);
+    assert.deepEqual(
+      workers.map((worker) => worker.preloaded),
+      [true, true],
+    );
+    const reading = pool.run(bytes);
+    release();
+    assert.ok(!workers[0].terminated);
+    assert.ok(workers[1].terminated);
+    workers[0].complete();
+    await reading;
+  } finally {
+    pool.close();
+  }
+});
+
 test('a cold preview can prepare OCCT without reserving a slot or retaining cancelled work', async () => {
   const { pool, workers } = fixture();
   try {

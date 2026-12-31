@@ -110,6 +110,9 @@ export async function publishNotices(
     ...changes[id],
     'On 2026-12-28 OpenPE contributors organized the schematic sheets, aligned the copper routes to 45-degree increments, refilled zones and revised the enclosure and mask finish.',
     'On 2026-12-30 OpenPE contributors reshaped the enclosure around the fitted connectors and changed its colors.',
+    ...(id === 'usb-c-buck-boost'
+      ? ['On 2026-12-31 OpenPE contributors fitted a vented PMMA window over the power bridge.']
+      : []),
     '',
     'The modified hardware and enclosure are distributed under ' + spdx + '.',
     'See ' + hardwareLicense(id) + '. The project includes the editable KiCad design and the',

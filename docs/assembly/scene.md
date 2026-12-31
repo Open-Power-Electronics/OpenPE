@@ -104,9 +104,11 @@ For shared controls, see [component and solid deletion](../components/properties
 
 ## Retained scenes and requests
 
-Assembly retains each project's scene/camera/projection/visibility across
-navigation. Hiding pauses rendering/new requests and defers rebuilds; reveal
-reads current board/captions/CAD/Source/revision guards. Unrelated schematic
+Assembly retains each project's scene, camera, projection and visibility across
+navigation. [Project opening](../projects/home.md#opening-a-project) can prepare
+the initial local scene before the first visit. Once visited, hiding pauses
+rendering and new requests. Reveal checks the current board, captions, CAD,
+Source and revision before resuming. Unrelated schematic
 poses retain geometry. Solid pose/name changes retain meshes; changed shape,
 holes or appearance replace only affected resources. Commit/preview groups own
 separate resources. Replacement/close aborts obsolete work and disposes GPU
@@ -126,15 +128,20 @@ an isolated readout, outside scene geometry, picking and image
 export. A preview failure appears in a dismissible notice at the bottom right.
 Correct the geometry or reopen the view to retry. The notice has no refresh button.
 
-Board preparation and WebGPU setup start together after the first active
-checkpoint. A dedicated worker drills the substrate, clips saved copper,
-prepares solder mask and silkscreen and triangulates the surfaces. The view
-acknowledges checkpoints between stages, pausing hidden work and cancelling a
-replaced build. The worker returns the original position, normal, UV and
-index buffers with their draw groups. A workerless view runs the same stages
-locally and yields to input between them. Geometry failures remain visible.
-Shader preparation precedes readiness and component requests. Failure or the
-ten-second timeout disposes the affected renderer and rejects late completion.
+During opening, a detached WebGPU viewport prepares the common edit pipelines.
+The board worker starts from validated artwork and resolved captions. It drills
+the substrate, clips saved copper, prepares mask and silk, and triangulates
+surfaces. The opening worker can finish while Schematic mounts. Cancellation
+terminates it. The scene accepts its buffers only for the same board, schematic
+and vertex budget. Later builds acknowledge checkpoints between stages to pause
+while hidden. A workerless view runs the same stages locally and yields to input.
+
+The initial scene can prepare buffers and read [local models](../components/models.md#assembly-lifetime-and-caches)
+without drawing frames, accepting input or publishing rule checks. Fit uses
+the real pane dimensions on reveal. The scene checks every required shader
+before reporting the board ready. Geometry failures remain visible. Shader
+failure or the ten-second timeout disposes the affected renderer and rejects
+late completion.
 These boundaries do not promise graphics-driver latency. Shared CPU caches and
 worker limits belong in
 [Libraries](../components/models.md#assembly-lifetime-and-caches).

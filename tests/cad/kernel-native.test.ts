@@ -10,6 +10,9 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { uid } from '../../lib/circuit';
 import {
+  modelCadFromProject,
+  modelCadGeometryKey,
+  modelCadRequiresPreparation,
   modelCadShape,
   withModelCad,
   type ModelCadObject,
@@ -212,6 +215,40 @@ test(
       }
     } finally {
       service.close();
+    }
+  },
+);
+
+test(
+  'opening CAD groups produce the same independent meshes as single-shape kernel previews',
+  { skip: process.env.OPENPE_TEST_MODEL_CAD !== '1', timeout: 180_000 },
+  async () => {
+    // Only the fixed geometry-only kernel and STEP parser run here.
+    const single = createModelCadPreviewService();
+    const grouped = createModelCadPreviewService({
+      createStep: async () => {
+        throw new Error('Expected the verified opening cache to supply this geometry.');
+      },
+    });
+    try {
+      for (const id of ['emc-flyback-demo', 'pfc-boost-stm32']) {
+        const bodies = modelCadFromProject(readExampleProject(id))!.objects;
+        const shapes = new Map(
+          bodies
+            .filter(modelCadRequiresPreparation)
+            .map((body) => [modelCadGeometryKey(body), body]),
+        );
+        assert.ok(shapes.size > 2);
+        const batch = [...shapes.values()].slice(0, 16);
+        await grouped.prepare(batch);
+        for (const body of batch) {
+          const prepared = await grouped.preview(body);
+          assert.deepEqual(prepared, await single.preview(body), body.name);
+        }
+      }
+    } finally {
+      single.close();
+      grouped.close();
     }
   },
 );

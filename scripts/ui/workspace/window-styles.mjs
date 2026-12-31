@@ -3,7 +3,6 @@ import { readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
-import { waitForAsync } from '../../async-browser-test-helpers.mjs';
 import { createCheckOutput } from '../../test-support/output.mjs';
 
 const uiOutput = await createCheckOutput(import.meta.url);
@@ -26,29 +25,27 @@ const bundle = await build({
       import {createRoot} from 'react-dom/client';
       import {flushSync} from 'react-dom';
       import PartsList from './components/schematic/PartsList';
-      import ProjectHistoryView from './components/project/ProjectHistoryView';
+      import {defaultPartsList} from './lib/parts-list-preferences';
+      import {parseProject} from './lib/project/model';
+      import RuleSettings from './components/rules/RuleSettings';
+      import {workbenchPCBDesignRules} from './lib/design-rule-checks';
       const source=${JSON.stringify(source)};
-      const parts=${JSON.stringify(project.schematic.parts)};
+      const project=parseProject(source);
+      const pages=[{name:'Home',circuit:project.schematic}];
       const writes=[];
-      const host={
-        async query(id,input){
-          if(id==='versions.list') return {version:'mock Git',commits:[{id:'a'.repeat(40),date:'2026-11-05T10:00:00+08:00',message:'Initial design'}],more:false};
-          if(id==='versions.read') return {source};
-          throw Error('Unexpected query: '+id);
-        },
-        async execute(id,input){writes.push({id,input});throw Error('Style inspection must not edit designs');}
-      };
       function Fixture(){
-        const [config,setConfig]=useState({window:'list',open:true});
+        const [config,setConfig]=useState({window:'list',open:true,view:'canvas'});
+        const [preferences,setPreferences]=useState(defaultPartsList);
         window.windowStyles={writes,render:next=>flushSync(()=>setConfig(current=>({...current,...next})))};
         const close=()=>setConfig(current=>({...current,open:false}));
         return <>
-          {config.open && config.window==='list' && <PartsList parts={parts} selected={null}
+          {config.open && config.window==='list' && <PartsList pages={pages} selected={null} activeView={config.view}
+            preferences={preferences} onPreferencesChange={setPreferences}
+            highlightBlocked=""
             onEdit={()=>writes.push('edit')} onLocate={()=>writes.push('locate')} onClose={close}/>}
-          {config.open && config.window==='git' && <ProjectHistoryView visible source={source}
-            sourcePending={false} fileId="fixture" capabilityHost={host}
-            onSave={async()=>{writes.push('save');return 'cancelled'}}
-            onRestore={()=>writes.push('restore')} onClose={close}/>}
+          {config.open && config.window==='rules' && <RuleSettings erc={{}} arc={{}}
+            drc={workbenchPCBDesignRules} componentBounds={{}} retainedDraft={{current:null}}
+            blockedReason="" onApply={()=>writes.push('apply')} onClose={close}/>}
         </>;
       }
       createRoot(document.getElementById('root')).render(<Fixture/>);
@@ -152,16 +149,17 @@ try {
   }
   const references = {};
   for (const theme of ['light', 'dark']) {
-    await page.evaluate((theme) => (document.documentElement.dataset.theme = theme), theme);
+    const caption = theme === 'dark' ? 30 : 0;
+    await page.evaluate(
+      ({ theme, caption }) => {
+        document.documentElement.dataset.theme = theme;
+        document.body.style.setProperty('--desktop-titlebar-height', caption + 'px');
+      },
+      { theme, caption },
+    );
     await render({ open: false });
-    for (const kind of ['list', 'git']) {
+    for (const kind of ['list', 'rules']) {
       await render({ window: kind, open: true });
-      if (kind === 'git')
-        await waitForAsync(
-          page,
-          () =>
-            document.querySelector('.project-history-view')?.getAttribute('aria-busy') === 'false',
-        );
       if (kind === 'list') {
         const bounds = await dialog().boundingBox();
         assert.deepEqual(
@@ -207,7 +205,7 @@ try {
       assert.equal(actual.titleIcon.graphic.height, '20px');
       const iconClass = {
         list: 'lucide-list',
-        git: 'lucide-git',
+        rules: 'lucide-clipboard-check',
       }[kind];
       const titleLogo = dialog().locator(
         `:scope > .dialog-header > .dialog-icon > svg.${iconClass}`,
@@ -222,15 +220,129 @@ try {
       const titleBox = await dialog().locator(':scope > .dialog-header h2').boundingBox();
       assert.ok(logoBox.x + logoBox.width <= titleBox.x, 'The logo sits to the left of the title.');
       assert.equal(await dialog().locator('.dialog-resize-edge').count(), 8);
-      assert.deepEqual(actual.headerActions, ['Close dialog']);
+      assert.deepEqual(actual.headerActions, ['Full screen', 'Close dialog']);
 
       await page.screenshot({ path: `${uiOutput}/window-style-${kind}-${theme}.png` });
-      await render({ open: false });
+      if (kind === 'list') {
+        const row = dialog().locator('.parts-panel-row').first();
+        const reference = row.locator('th');
+        const header = dialog().locator('thead');
+        const before = await reference.boundingBox();
+        const popup = dialog().locator('.parts-locations');
+        assert.equal(await header.getByText('Locate', { exact: true }).count(), 0);
+        await row.locator('td').first().click();
+        const destinations = popup.getByRole('button');
+        assert.deepEqual(
+          await destinations.evaluateAll((buttons) => buttons.map((button) => button.title)),
+          ['Locate at Schematic', 'Locate at Layout', 'Locate at Assembly'],
+        );
+        assert.equal(await popup.textContent(), '');
+        assert.equal(await destinations.locator('svg').count(), 3);
+        const popupBox = await popup.boundingBox();
+        assert.ok(popupBox.width <= 116 && popupBox.height <= 44);
+        await page.keyboard.press('Escape');
+        await popup.waitFor({ state: 'detached' });
+        assert.equal(
+          await row.locator('.parts-panel-ref').evaluate((el) => el === document.activeElement),
+          true,
+        );
+        assert.deepEqual(await reference.boundingBox(), before);
+        await render({ view: 'layout' });
+        await row.locator('td').first().dblclick();
+        assert.equal(await popup.getByTitle('Locate at Layout').isDisabled(), true);
+        assert.equal(await popup.getByTitle('Locate at Schematic').isEnabled(), true);
+        assert.equal(await popup.textContent(), '');
+        await page.keyboard.press('Escape');
+        await popup.waitFor({ state: 'detached' });
+        await render({ view: 'canvas' });
+        const handle = header.getByRole('separator', { name: 'Resize Ref. column', exact: true });
+        const drag = async (delta) => {
+          const box = await handle.boundingBox();
+          const x = box.x + box.width / 2;
+          const y = box.y + box.height / 2;
+          await page.mouse.move(x, y);
+          await page.mouse.down();
+          await page.mouse.move(x + delta, y);
+          await settle();
+        };
+        await drag(44);
+        assert.equal((await reference.boundingBox()).width, before.width + 44);
+        await page.keyboard.press('Escape');
+        await page.mouse.up();
+        assert.equal((await reference.boundingBox()).width, before.width);
+        await drag(32);
+        await page.mouse.up();
+        assert.equal((await reference.boundingBox()).width, before.width + 32);
+        assert.equal(await header.locator('[aria-sort]').count(), 0);
+        await handle.dispatchEvent('keydown', { key: 'ArrowRight', keyCode: 229 });
+        assert.equal((await reference.boundingBox()).width, before.width + 32);
+        await handle.press('ArrowLeft');
+        assert.equal((await reference.boundingBox()).width, before.width + 16);
+        await handle.dblclick();
+        assert.equal((await reference.boundingBox()).width, before.width);
+        const sortRef = header.getByRole('button', { name: 'Sort by Ref.', exact: true });
+        const sortValue = header.getByRole('button', { name: 'Sort by Value', exact: true });
+        const target = await sortValue.boundingBox();
+        await sortRef.hover();
+        await page.mouse.down();
+        await page.mouse.move(target.x + target.width - 12, target.y + 10, { steps: 5 });
+        await page.mouse.up();
+        await settle();
+        assert.equal(await reference.evaluate((el) => el.cellIndex), 1);
+        assert.equal(await header.locator('[aria-sort]').count(), 0);
+        await sortRef.press('Alt+ArrowLeft');
+        assert.equal(await reference.evaluate((el) => el.cellIndex), 0);
+      }
+      const button = (name) => dialog().getByRole('button', { name, exact: true });
+      const expand = button('Full screen');
+      const restore = button('Exit full screen');
+      if (kind === 'rules') await dialog().getByRole('tab', { name: 'Layout' }).click();
+      const draft = dialog().getByLabel(
+        { list: 'Search parts', rules: 'Component clearance (mm)' }[kind],
+        { exact: true },
+      );
+      await draft.fill('1.25');
+      await button(`Resize ${kind} top left`).press('ArrowRight');
+      const previous = await dialog().boundingBox();
+      assert.equal(
+        await expand.evaluate((button) => {
+          const ime = { key: 'Enter', keyCode: 229, bubbles: true, cancelable: true };
+          return ['keydown', 'keyup'].every(
+            (type) => !button.dispatchEvent(new KeyboardEvent(type, ime)),
+          );
+        }),
+        true,
+        'IME activation cannot toggle full screen.',
+      );
+      await expand.press('Enter');
+      await restore.waitFor();
+      assert.deepEqual(await dialog().boundingBox(), {
+        x: 0,
+        y: caption,
+        width: 1440,
+        height: 960 - caption,
+      });
+      assert.equal(await dialog().locator('.dialog-resize-edge').count(), 0);
+      assert.equal(await draft.inputValue(), '1.25');
+      await draft.dispatchEvent('compositionstart');
+      await draft.press('Escape');
+      assert.equal(await restore.isVisible(), true);
+      await draft.dispatchEvent('compositionend');
+      await draft.press('Escape');
+      await expand.waitFor();
+      assert.deepEqual(await dialog().boundingBox(), previous);
+      assert.equal(await draft.inputValue(), '1.25');
+      await expand.click();
+      await restore.click();
+      assert.deepEqual(await dialog().boundingBox(), previous);
+      await expand.click();
+      await button('Close dialog').click();
+      await dialog().waitFor({ state: 'hidden' });
     }
   }
   assert.deepEqual(await page.evaluate(() => window.windowStyles.writes), []);
   assert.deepEqual(errors, []);
-  console.log('PASS: List and Git share window styling in light and dark themes.');
+  console.log('PASS: List and Rules share window styling and full screen controls.');
 } catch (error) {
   if (page) {
     await page.screenshot({ path: `${uiOutput}/window-styles-failure.png` });

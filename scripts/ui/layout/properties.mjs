@@ -216,7 +216,7 @@ async function run(name, check) {
       assert.deepEqual(errors, [], 'The real editor mounts without renderer errors.');
       throw error;
     }
-    await runCanvasAction(page, 'Fit board to canvas');
+    await runCanvasAction(page, 'Fit board');
     const filterDisclosure = page.getByRole('button', { name: 'Selection', exact: true });
     if ((await filterDisclosure.getAttribute('aria-expanded')) !== 'true')
       await filterDisclosure.click();

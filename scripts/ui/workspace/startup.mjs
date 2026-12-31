@@ -315,18 +315,27 @@ try {
   };
   await mount();
   const button = (name) => page.getByRole('button', { name, exact: true });
+  const projectEditors = new Set(['LayoutEditor', 'PCBModelPreview', 'SourceEditor']);
+  const preparedEditors = async () => {
+    for (const selector of ['.cm-editor', '[data-layout-drawing]', '.pcb-model-canvas']) {
+      const surface = page.locator(selector);
+      await surface.waitFor({ state: 'attached' });
+      assert.equal(
+        await surface.isVisible(),
+        false,
+        selector + ' prepares without selecting a tab.',
+      );
+    }
+    for (const component of projectEditors)
+      assert.ok(requested.has(chunkFor(component)), component + ' starts with the project.');
+    assert.equal(await page.locator('[data-editor-mode-loading], .dirty-dot').count(), 0);
+    assert.equal(await page.locator('.editor').getAttribute('data-editor-view'), 'canvas');
+  };
   await page.getByTestId('schematic-canvas').waitFor();
-  assert.equal(
-    await page.locator('.cm-editor').count(),
-    0,
-    'Hidden Source is not initialized during recovery.',
-  );
+  await preparedEditors();
   for (const component of chunks.keys())
-    assert.equal(
-      requested.has(chunkFor(component)),
-      false,
-      `${component} is not downloaded on startup.`,
-    );
+    if (!projectEditors.has(component))
+      assert.equal(requested.has(chunkFor(component)), false, component + ' stays deferred.');
   assert.equal(simulationChecks, 0);
   assert.equal(
     requested.has(previewChunk) || requested.has(projectChunk),
@@ -382,29 +391,26 @@ try {
   await reply.locator('strong').getByText('Output', { exact: true }).waitFor();
   await reply.locator('.katex').waitFor();
   assert.doesNotMatch(await reply.innerText(), /ops|openpe/);
-  await button('Layout').click();
-  await page.getByTestId('layout-canvas').waitFor();
-  assert.ok(requested.has(chunkFor('LayoutEditor')));
+  await preparedEditors();
   await page.evaluate(() => {
     window.originalLayout = document.querySelector('[data-testid="layout-canvas"]');
+    window.originalEditor = document.querySelector('.cm-editor');
   });
+  await button('Layout').click();
+  await page.getByTestId('layout-canvas').waitFor();
   await button('Schematic').click();
   await button('Layout').click();
   assert.ok(
     await page.evaluate(
       () => window.originalLayout === document.querySelector('[data-testid="layout-canvas"]'),
     ),
-    'Layout stays mounted after first use.',
+    'Layout reuses the board prepared before its first visit.',
   );
   await button('Schematic').click();
   await button('Source').click();
   await page.getByRole('textbox', { name: 'Project file source', exact: true }).waitFor();
-  assert.ok(requested.has(chunkFor('SourceEditor')));
   const original = await readSource(page);
   assert.equal(await page.locator('.project-navigation .dirty-dot').count(), 0);
-  await page.evaluate(() => {
-    window.originalEditor = document.querySelector('.cm-editor');
-  });
   await fillSource(page, original + ' ');
   await button('Home').click();
   await page.locator(`[data-project-id="${projectId}"] button:visible`).click();
@@ -423,7 +429,7 @@ try {
   await button('Source').click();
   assert.ok(
     await page.evaluate(() => window.originalEditor === document.querySelector('.cm-editor')),
-    'The same Source editor remains mounted after first use.',
+    'Source reuses the editor prepared before its first visit.',
   );
   await button('Schematic').click();
   assert.equal(requested.has(chunkFor('SimulationDialog')), false);
@@ -442,7 +448,7 @@ try {
   assert.equal(
     requested.has(chunkFor('model-preview-scene')),
     false,
-    '2D browsing does not load Three.js.',
+    '2D browsing does not load the library model viewer.',
   );
   assert.equal(modelRequests, 0);
   await page.evaluate(() => window.showFootprints(true));
@@ -470,7 +476,13 @@ try {
   );
   await button('Schematic').click();
   assert.equal(await readSource(page), '{unfinished', 'Invalid recovered Source remains editable.');
+  assert.equal(
+    await page.locator('.pcb-model-canvas').count(),
+    0,
+    'Source gates Assembly preparation.',
+  );
   recovery = { ...recovery, documents: [], activeDocumentId: null };
+  requested.clear();
   await mount();
   await page.getByRole('textbox', { name: 'Describe your circuit', exact: true }).waitFor();
   assert.equal(
@@ -486,6 +498,12 @@ try {
     requested.has(previewChunk),
     'Home loads bundled example data when idle previews need it.',
   );
+  for (const component of projectEditors)
+    assert.equal(
+      requested.has(chunkFor(component)),
+      false,
+      component + ' stays out of empty Home.',
+    );
   assert.equal(
     requested.has(projectChunk),
     false,
@@ -604,6 +622,7 @@ try {
   console.log('Home paging passed for all 18 examples, folding and IME.');
   await button('Open LM2596 Buck example').click();
   await page.getByTestId('schematic-canvas').waitFor();
+  await preparedEditors();
   assert.equal(
     await page.locator('.project-navigation .dirty-dot').count(),
     0,

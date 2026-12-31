@@ -220,7 +220,7 @@ try {
 
   await open({ x: -2, y: 8 });
   await assertContextMenuGroups(menu, [
-    ['Fit board to canvas', 'Fit all objects', 'Actual size (100%)', 'Zoom in', 'Zoom out'],
+    ['Fit board', 'Fit all objects', 'Actual size', 'Zoom in', 'Zoom out'],
     ['Export image'],
     ['Select all'],
   ]);
@@ -235,7 +235,7 @@ try {
     'Empty selection has no object deletion.',
   );
   assert.equal(
-    await menu.getByRole('menuitem', { name: 'Fit board to canvas', exact: true }).isEnabled(),
+    await menu.getByRole('menuitem', { name: 'Fit board', exact: true }).isEnabled(),
     true,
   );
   for (const name of ['Zoom in', 'Zoom out', 'Export image', 'Select all'])

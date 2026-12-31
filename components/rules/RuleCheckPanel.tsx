@@ -14,6 +14,7 @@ import {
   AlertCircle,
   AlertTriangle,
   CircleCheck,
+  LoaderCircle,
   Maximize2,
   Minimize2,
   RefreshCw,
@@ -36,7 +37,6 @@ import type { BoardLine, BoardZone } from '@/lib/pcb/board';
 import { padCopperLayers } from '@/lib/pcb/connectivity';
 import type { Project } from '@/lib/project/model';
 import BottomPanelResize from '../BottomPanelResize';
-import LoadingSignal from '../LoadingSignal';
 import styles from './RuleCheckPanel.module.css';
 
 function ruleLabel(id: string) {
@@ -494,12 +494,13 @@ export default function RuleCheckPanel({
           aria-label={`${code} report`}
           tabIndex={hasIssues ? 0 : undefined}
         >
-          <div className={styles.runStatus} role="status">
+          <div
+            className={styles.runStatus}
+            role="status"
+            aria-label={showProgress ? `Checking ${code}…` : undefined}
+          >
             {showProgress ? (
-              <>
-                <LoadingSignal />
-                <span>Checking {code}…</span>
-              </>
+              <LoaderCircle className="rule-spinner" size={16} aria-hidden="true" />
             ) : !current ? 'Not checked' : ''}
           </div>
           {clean && (

@@ -566,6 +566,7 @@ async function locateInspectionTarget(t, expectPickupCancelled = false) {
       'Opening List transfers focus and cancels the pickup before Locate measures the committed symbol.',
     );
   await panel.getByRole('button', { name: `Locate ${first.ref}`, exact: true }).click();
+  await panel.getByRole('button', { name: `Locate ${first.ref} in Schematic`, exact: true }).click();
   await panel.waitFor({ state: 'detached' });
   await t.canvas.waitFor({ state: 'visible' });
   await settleInspection(t.page);
@@ -1450,7 +1451,8 @@ try {
   }
 
   const vinCase = 'A wired VIN selects independently and moves to each frame edge';
-  if (!casePattern || casePattern.test(vinCase)) {
+  const projectListCase = 'List locates nested parts from Home and opens Properties on another sheet';
+  if (!casePattern || casePattern.test(vinCase) || casePattern.test(projectListCase)) {
     const fixture = new URL('../../../tests/fixtures/schematic-hierarchy/', import.meta.url);
     const entry = 'hierarchy.kicad_pro';
     const files = await Promise.all(
@@ -1458,6 +1460,32 @@ try {
         .map(async (name) => ({ name, source: await readFile(new URL(name, fixture), 'utf8') })),
     );
     const fixtureSource = serializeProject(projectFromNativeFiles({ entry, files }));
+    await run(projectListCase, async (t) => {
+      const before = await partsSearchState(t);
+      const { panel, input } = await openPartsSearch(t);
+      await expectPartsSearchRows(panel, ['R1', 'C1', 'R2', 'R3', 'R4']);
+      await panel.getByRole('button', { name: 'Filters', exact: true }).click();
+      await panel.getByLabel('Filter Sheet', { exact: true }).fill('sense');
+      await expectPartsSearchRows(panel, ['R3', 'R4']);
+      await input.fill('R3');
+      await input.press('Enter');
+      await panel.waitFor({ state: 'detached' });
+      const path = t.page.getByRole('navigation', { name: 'Sheet path', exact: true });
+      await path.getByText('Sense Divider', { exact: true }).waitFor();
+      await t.canvas.locator('[data-testid="part-R3"].is-selected').waitFor();
+      await settleInspection(t.page);
+      assert.equal(await t.canvas.evaluate((node) => document.activeElement === node), true);
+
+      const reopened = await openPartsSearch(t);
+      await expectPartsSearchRows(reopened.panel, ['R1', 'C1', 'R2', 'R3', 'R4']);
+      await reopened.panel.getByRole('button', { name: 'Edit C1', exact: true }).click();
+      await path.getByText('Input Filter', { exact: true }).waitFor();
+      const reference = t.inspector().getByLabel('Component reference', { exact: true });
+      await reference.waitFor();
+      assert.equal(await reference.inputValue(), 'C1');
+      assert.equal(await reference.evaluate((node) => document.activeElement === node), true);
+      await expectPartsSearchUnchanged(t, before);
+    }, defaultAppearance, fixtureSource);
     await run(vinCase, async (t) => {
       const sheet = t.canvas.getByRole('button', { name: 'Open sheet Input Filter', exact: true });
       const thumbnail = sheet.locator(':scope > [data-schematic-sheet-preview]');
@@ -1995,6 +2023,47 @@ try {
   );
 
   await run(
+    'List columns survive reopening while sorting and filters stay local to the dialog',
+    async (t) => {
+      const before = await partsSearchState(t);
+      const { panel, input } = await openPartsSearch(t);
+      const button = (name) => panel.getByRole('button', { name, exact: true });
+      const chooser = t.page.getByRole('dialog', { name: 'List columns', exact: true });
+      await button('Columns').click();
+      await chooser.waitFor();
+      assert.equal(await chooser.getByRole('checkbox').count(), 10);
+      for (const name of ['Price', 'Source'])
+        await chooser.getByRole('checkbox', { name, exact: true }).check();
+      await chooser.getByRole('button', { name: 'Done' }).click();
+      await button('Sort by Price').waitFor();
+      const sort = button('Sort by Ref.');
+      await sort.press('Enter');
+      await expectPartsSearchRows(panel, [first.ref, second.ref]);
+      await sort.press('Enter');
+      await expectPartsSearchRows(panel, [second.ref, first.ref]);
+      await button('Filters').click();
+      await panel.getByLabel('Filter Footprint', { exact: true }).fill('fixture');
+      await input.fill('r');
+      await expectPartsSearchRows(panel, [first.ref]);
+      await panel.getByLabel('Filter Ref.', { exact: true }).fill('=' + second.ref);
+      await expectPartsSearchRows(panel, []);
+      await button('Clear column filters').click();
+      assert.equal(await input.inputValue(), 'r');
+      await expectPartsSearchRows(panel, [second.ref, first.ref]);
+      await button('Close dialog').click();
+      await openPartsSearch(t);
+      await button('Sort by Source').waitFor();
+      await expectPartsSearchRows(panel, [first.ref, second.ref]);
+      await button('Columns').click();
+      await chooser.getByRole('button', { name: 'Reset' }).click();
+      await chooser.getByRole('button', { name: 'Done' }).click();
+      assert.equal(await button('Sort by Price').count(), 0);
+      await button('Close dialog').click();
+      await expectPartsSearchUnchanged(t, before);
+    },
+  );
+
+  await run(
     'parts search matches a resolved simulation Value instead of its native placeholder',
     async (t) => {
       await t.click(first);
@@ -2021,10 +2090,7 @@ try {
       const { panel, input } = await openPartsSearch(t);
       await input.fill('25');
       await expectPartsSearchRows(panel, [first.ref]);
-      await panel
-        .getByRole('button', { name: `Edit ${first.ref}`, exact: true })
-        .getByText('25', { exact: true })
-        .waitFor();
+      await panel.getByRole('cell', { name: '25', exact: true }).waitFor();
       await input.fill('${SIM.PARAMS}');
       await panel.getByText('No matching components', { exact: true }).waitFor();
       await expectPartsSearchRows(panel, []);
@@ -2162,21 +2228,33 @@ try {
   );
 
   await run(
-    'parts search Tab preserves separate Edit and Locate actions and native button activation',
+    'parts search Tab reaches view controls and a row opens three locations',
     async (t) => {
       const before = await partsSearchState(t);
       const { panel, input } = await openPartsSearch(t);
       await input.fill('Fixture:R');
       const clear = panel.getByRole('button', { name: 'Clear parts search', exact: true });
       const edit = panel.getByRole('button', { name: `Edit ${first.ref}`, exact: true });
-      const locate = panel.getByRole('button', { name: `Locate ${first.ref}`, exact: true });
-      for (const target of [clear, edit, locate]) {
+      const actions = ['Columns', 'Filters'].map((name) =>
+        panel.getByRole('button', { name, exact: true }),
+      );
+      const sort = panel.getByRole('button', { name: 'Sort by Ref.', exact: true });
+      for (const target of [clear, ...actions, sort]) {
         await t.page.keyboard.press('Tab');
         assert.equal(await target.evaluate((node) => document.activeElement === node), true);
       }
-      await t.page.keyboard.press('Shift+Tab');
-      assert.equal(await edit.evaluate((node) => document.activeElement === node), true);
-      await t.page.keyboard.press('Enter');
+      const locations = panel.getByRole('group', { name: 'Locate ' + first.ref, exact: true });
+      assert.equal(await locations.count(), 0);
+      await panel.getByRole('button', { name: 'Locate ' + first.ref, exact: true }).press('Enter');
+      assert.deepEqual(
+        await locations.getByRole('button').evaluateAll((buttons) =>
+          buttons.map((button) => button.getAttribute('aria-label')),
+        ),
+        ['Schematic', 'Layout', 'Assembly'].map((mode) => `Locate ${first.ref} in ${mode}`),
+      );
+      await t.page.keyboard.press('Escape');
+      await locations.waitFor({ state: 'detached' });
+      await edit.press('Enter');
       await panel.waitFor({ state: 'detached' });
       const reference = t.inspector().getByLabel('Component reference', { exact: true });
       await reference.waitFor();
@@ -2803,8 +2881,9 @@ try {
     );
 
   async function interruptListLocate(panel, stage, sourceButton = null) {
+    await panel.getByRole('button', { name: `Locate ${first.ref}`, exact: true }).click();
     await panel
-      .getByRole('button', { name: `Locate ${first.ref}`, exact: true })
+      .getByRole('button', { name: `Locate ${first.ref} in Schematic`, exact: true })
       .evaluate(
         async (button, { sourceButton, stage }) => {
           if (stage === 'opening') {

@@ -744,7 +744,7 @@ try {
     'Navigation and picking never commit PCB data.',
   );
   await canvas.press('Escape');
-  await runCanvasAction(page, 'Fit board to canvas');
+  await runCanvasAction(page, 'Fit board');
   await nextFrame();
   const heldPanLifecycles = [];
   for (const finish of ['release', 'cancel', 'lostcapture', 'blur', 'deactivate', 'rebind']) {
@@ -851,7 +851,7 @@ try {
     await canvas.press('v');
     await nextFrame();
     assert.equal(await page.evaluate(() => window.layoutContext().tool), 'select');
-    await runCanvasAction(page, 'Fit board to canvas');
+    await runCanvasAction(page, 'Fit board');
     await nextFrame();
   }
   assert.equal(
@@ -1564,7 +1564,7 @@ try {
   });
   assert.ok(fittedFarTrack, 'The canvas Fit action uses the latest changed board.');
   await page.evaluate((basis) => window.replaceLayoutBoard(basis), fitBasis);
-  await runCanvasAction(page, 'Fit board to canvas');
+  await runCanvasAction(page, 'Fit board');
   await nextFrame();
 
   const beforeEdit = await work();
@@ -1986,7 +1986,7 @@ try {
   await page.evaluate((board) => window.replaceLayoutBoard(board), overlayBoard);
   await canvas.press('Escape');
   await canvas.press('v');
-  await runCanvasAction(page, 'Fit board to canvas');
+  await runCanvasAction(page, 'Fit board');
   await nextFrame();
   assert.equal(await canvas.locator('[data-airwire]').count(), 2);
   const overlayBefore = await work();

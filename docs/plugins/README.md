@@ -41,7 +41,7 @@ Built-in plugins start installed and enabled. Use **Plugins → OpenPE** to rest
 | Local JavaScript file | Use **Install plugin from file** on desktop. Review the requested permissions before approval. Try the [Project Summary example](SDK.md#install-a-local-plugin). |
 | Agent provider | Check [provider support](MAINTENANCE.md#provider-discovery-and-management) for the available controls. DeepSeek Harness and Pi show configured packages. Antigravity appears in Agents only. |
 
-[Raw KiCad mode](../agent/README.md#raw-kicad-chat) suspends plugin operations. Return to the Workbench to use them.
+[Direct Mode](../agent/README.md#direct-mode) suspends plugin operations. Return to the Workbench to use them.
 
 ## Project files and results
 

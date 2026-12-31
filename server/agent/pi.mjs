@@ -2,11 +2,17 @@ import { createTurnAccess } from './agent-turn.mjs';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
+import { includeModel, modelLines, optionalModelWaitMs } from './catalog.mjs';
 import { performance } from 'node:perf_hooks';
 import { piIsolationFlags, piToolAllowlistFlag } from './provider-runtime.mjs';
 import { stopOwnedProcess } from '../owned-process.mjs';
 import { createEventNormalizer } from './events.mjs';
-import { providerReasoningEfforts, validModelId } from '../generated/agent-provider-format.mjs';
+import {
+  agentModelLimit,
+  providerReasoningEfforts,
+  validAgentModelId,
+  validModelId,
+} from '../generated/agent-provider-format.mjs';
 import { agentCapabilityConnection, agentCapabilityLimits } from './agent-capabilities.mjs';
 import { matchesPiToolNames, piToolNames, piToolProofType } from './pi-tools.mjs';
 import { lstat, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
@@ -20,10 +26,6 @@ import {
 } from '../host-path.cjs';
 
 const piEventLimit = 2_000_000;
-// Aggregated Pi catalogs routinely exceed 500 entries (a single OpenRouter
-// provider already publishes hundreds), so keep headroom below the 2 MB event
-// limit instead of refusing the whole catalog.
-const piModelCatalogLimit = 2_000;
 // A transcript echo can include both capability arguments and textual results
 // encoded again as JSON strings. Allow that escaping and the ordinary envelope.
 const piEchoLimit =
@@ -113,9 +115,10 @@ function piNativeFailure(phase, error, exitCode) {
 }
 
 function piModelId(model) {
-  if (!validModelId(model?.provider) || !validModelId(model?.id)) return;
+  if (!validModelId(model?.provider) || typeof model.id !== 'string' || model.id.length > 512)
+    return;
   const id = `${model.provider}/${model.id}`;
-  if (validModelId(id)) return id;
+  if (validAgentModelId('pi', id)) return id;
 }
 
 // Pi publishes its per-model native thinking-level map through the RPC catalog.
@@ -299,6 +302,8 @@ function piRPCSession(launch, cwd, signal, options, handlers) {
   };
   const abort = () => finish(new Error('Pi connection cancelled.'));
   const onTimeout = () => {
+    const catalog = handlers?.catalog?.();
+    if (catalog) return finish(null, catalog);
     finish(
       new Error(timeoutMessage || 'Pi connection timed out. Check the CLI connection and retry.'),
     );
@@ -331,7 +336,7 @@ function piRPCSession(launch, cwd, signal, options, handlers) {
       kill();
       return;
     }
-    if (line.length > piEventLimit) {
+    if (line.length > piEventLimit && !options.discovery) {
       if (!isEcho(line)) tooLarge();
       else if (line.length > piEchoLimit) echoTooLarge();
       return;
@@ -343,6 +348,16 @@ function piRPCSession(launch, cwd, signal, options, handlers) {
       return finish(new Error('Pi returned an invalid RPC event.'));
     }
     try {
+      if (
+        line.length > piEventLimit &&
+        !(
+          event?.type === 'response' &&
+          event.id === 'openpe-models' &&
+          event.command === 'get_available_models' &&
+          event.success === true
+        )
+      )
+        return tooLarge();
       if (event.type === 'response' && event.success === false)
         throw piNativeFailure(phase(), event.error);
       if (event.type === 'extension_error')
@@ -386,7 +401,6 @@ function piRPCSession(launch, cwd, signal, options, handlers) {
       if (text.trim()) kill();
       return;
     }
-    if (settled) return;
     if (discardedEchoChars) {
       const end = text.indexOf('\n');
       discardedEchoChars += end < 0 ? text.length : end;
@@ -431,8 +445,11 @@ function piRPCSession(launch, cwd, signal, options, handlers) {
     else proc.once('spawn', start);
     return waiter.promise;
   }
+  const catalogLines = options.discovery && modelLines(consume, finish);
   proc.stdout.on('data', (data) => {
-    receive(decoder.write(data));
+    if (catalogLines) {
+      if (!settled) catalogLines.write(data);
+    } else receive(decoder.write(data));
   });
   proc.stderr.on('data', (data) => {
     stderr = (stderr + data.toString()).slice(-4000);
@@ -442,8 +459,16 @@ function piRPCSession(launch, cwd, signal, options, handlers) {
   proc.on('close', (code) => {
     closed = true;
     exited.resolve();
-    receive(decoder.end());
-    if (!discardedEchoChars) consume(buffer);
+    if (catalogLines) {
+      if (!settled) catalogLines.end();
+      if (!settled && code === 0) {
+        const catalog = handlers.catalog();
+        if (catalog) finish(null, catalog);
+      }
+    } else {
+      receive(decoder.end());
+      if (!discardedEchoChars) consume(buffer);
+    }
     if (!settled) finish(piNativeFailure(phase(), stderr, code));
   });
   if (options.piSession)
@@ -618,14 +643,24 @@ export async function runPiAgent(request, prompt, launch, cwd, emit, signal, opt
 
 export async function listPiModels(launch, cwd, signal, options = {}) {
   let models,
+    stateTimer,
     defaultModel = null,
     stateReceived = false;
+  // Only a validated list can stand on its own if the optional state reply
+  // misses the deadline or the discovery process exits normally.
+  const catalog = () => models && { models, defaultModel };
   return piRPC(
     launch,
     cwd,
     signal,
-    { ...options, timeoutMs: options.timeoutMs || 15000, failurePhase: 'model discovery' },
     {
+      ...options,
+      discovery: true,
+      timeoutMs: options.timeoutMs || 15000,
+      failurePhase: 'model discovery',
+    },
+    {
+      catalog,
       start(send) {
         send({ id: 'openpe-models', type: 'get_available_models' });
         send({ id: 'openpe-state', type: 'get_state' });
@@ -633,19 +668,27 @@ export async function listPiModels(launch, cwd, signal, options = {}) {
       record(event, _send, finish) {
         if (event.type !== 'response') return;
         if (event.id === 'openpe-models') {
-          if (!Array.isArray(event.data?.models))
+          if (
+            models ||
+            event.command !== 'get_available_models' ||
+            event.success !== true ||
+            !Array.isArray(event.data?.models)
+          )
             throw new Error('Pi returned an invalid model list.');
-          if (event.data.models.length > piModelCatalogLimit)
+          if (event.data.models.length > agentModelLimit)
             throw new Error(
-              `Pi returned more than ${piModelCatalogLimit} models. Narrow the CLI configuration.`,
+              `Pi returned more than ${agentModelLimit} models. Narrow the CLI configuration.`,
             );
           const unique = new Map();
           for (const item of event.data.models) {
             const id = piModelId(item);
             if (!id) continue;
-            unique.set(id, {
+            includeModel(unique, {
               id,
-              label: typeof item.name === 'string' ? item.name.slice(0, 100) : item.id,
+              label:
+                typeof item.name === 'string' && item.name.trim()
+                  ? item.name.trim().slice(0, 100)
+                  : item.id,
               description: id,
               ...(Array.isArray(item.input) &&
                 !item.input.includes('text') && { textInput: false }),
@@ -653,13 +696,16 @@ export async function listPiModels(launch, cwd, signal, options = {}) {
             });
           }
           models = [...unique.values()];
+          if (!stateReceived) stateTimer = setTimeout(() => finish(catalog()), optionalModelWaitMs);
         }
         if (event.id === 'openpe-state') {
+          if (stateReceived || event.command !== 'get_state' || event.success !== true)
+            throw new Error('Pi returned invalid model state.');
           stateReceived = true;
           defaultModel = piModelId(event.data?.model) ?? null;
         }
-        if (models && stateReceived) finish({ models, defaultModel });
+        if (models && stateReceived) finish(catalog());
       },
     },
-  );
+  ).finally(() => clearTimeout(stateTimer));
 }

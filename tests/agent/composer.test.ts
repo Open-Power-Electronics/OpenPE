@@ -52,6 +52,16 @@ test('the composer distinguishes running, paused and attachment-only follow-ups'
   assert.match(render({}), /aria-label="Send message"/);
 });
 
+test('a failed Agent scan offers settings without reporting a pending CLI as missing', () => {
+  const pending = { available: false, agentAvailabilityKnown: false, onAgentSettings() {} };
+  assert.doesNotMatch(render(pending), /Could not check|is unavailable|Agent settings/);
+  const failed = render({ ...pending, agentDetectionFailed: true });
+  assert.match(failed, /Could not check Codex/);
+  assert.match(failed, /Agent settings/);
+  assert.match(failed, /aria-label="Send message"[^>]*disabled/);
+  assert.match(failed, /Check the output ripple\./);
+});
+
 test('draft capacity is described only near the Workbench text limit', () => {
   const draft = (length: number) => render({ input: 'x'.repeat(length) });
   assert.doesNotMatch(draft(15499), /characters left/);

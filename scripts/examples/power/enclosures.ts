@@ -14,6 +14,7 @@ import {
   box,
   caseFinish,
   edgeBay,
+  insetWindow,
   line,
   place,
   ring,
@@ -203,14 +204,16 @@ export function powerEnclosure(
       // The EC11 shaft is 7.5 mm right and 2.5 mm down from the pad datum.
       const shaft = { x: 83.25, y: 14.5 };
       cuts.push(place(round(8, 6), shaft.x, shaft.y, z));
-      // Recess the grille and dial seat by 0.8 mm. The centre web runs
-      // the full length of the grille between the two vent banks.
+      // Recess the dial seat by 0.8 mm. The two vent banks belong to
+      // the clear insert over L2 and the four switching devices.
       cuts.push(place(round(19, 2), shaft.x, shaft.y, ceiling + 3.2));
-      cuts.push(place(bevelStock(60, 42, 2, 3), 47, 49, ceiling + 3.2));
+      const window = insetWindow(cuts, 47, 49, z, 60, 42);
+      cover(shell(3), 'Instrument cover', 'plastic');
+      const grille: MachiningCut[] = [];
       for (const x of [33, 61])
         for (const { y } of line(x, 34, 7, 0, 5))
-          cuts.push(place(roundedStock(23, 2.6, 6, 1.2), x, y, z));
-      cover(shell(3), 'Instrument cover', 'plastic');
+          grille.push(place(roundedStock(23, 2.6, 6, 1.2), x, y, z));
+      add('Power bridge window', window, grille, caseFinish.window, 'pmma');
       add(
         'Recessed waist',
         place(bevelStock(114, 94, 2.5, 8), cx, cy, -4.25),

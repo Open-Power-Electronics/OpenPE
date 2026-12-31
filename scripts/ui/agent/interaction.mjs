@@ -153,6 +153,10 @@ try {
     if (url.pathname === '/api/agent-settings')
       return route.fulfill({ json: { followUpMode: 'queue' } });
     if (url.pathname === '/api/appearance') return route.fulfill({ json: defaultAppearance });
+    if (url.pathname === '/api/libraries/footprints') {
+      assert.deepEqual([...url.searchParams], [['id', 'Fixture:Pad']]);
+      return route.fulfill({ json: { footprint: ['footprint', 'Pad'], models: [] } });
+    }
     if (url.pathname === '/api/layout-preferences')
       return route.fulfill({ json: defaultLayoutPreferences });
     if (url.pathname === '/api/agents')

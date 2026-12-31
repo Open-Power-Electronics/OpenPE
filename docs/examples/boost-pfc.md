@@ -66,8 +66,8 @@ undrilled board inside a 122 × 112 mm housing with 8 mm corner chamfers.
 An inlet skirt raises the housing above a 146 × 112 mm mounting flange
 with four 14 × 5 mm slots. Its top face sits 18 mm below the PCB underside
 to clear the long D16 leads. The black cover has eight radial vents over
-L1, spaced 45° apart. Four socket screws secure a vented 35 × 60 mm
-aluminium hatch over the controller. Two cutouts run through the cover and down the side
+L1, spaced 45° apart. Four socket screws secure the vented 35 × 60 mm
+PMMA **Controller hatch** above a 23 × 46 mm opening. Two cutouts run through the cover and down the side
 walls to expose both the wire entries and screws of J1 (AC input) and
 J10 (DC output). The low front ledge exposes the three upright JSTs for
 I²C (J14), encoder (J2) and fan (J11). The two module sockets stay inside.

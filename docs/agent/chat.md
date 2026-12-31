@@ -2,7 +2,7 @@
 
 [Documentation](../README.md) · [Agent](README.md) · [API reference](../API.md)
 
-The authenticated [HTTP routes](../api/http.md#agents-and-conversations) carry Workbench chat. See [Raw KiCad](README.md#raw-kicad-transport) for the separate text-only mode and [sessions](sessions.md) for continuation and steering.
+The authenticated [HTTP routes](../api/http.md#agents-and-conversations) carry Workbench chat. See [Direct Mode](README.md#direct-mode-transport) for the separate text-only mode and [sessions](sessions.md) for continuation and steering.
 
 [Chat requests and SSE](#chat-requests-and-sse) · [Chat attachments](#chat-attachments) · [Context at submission](#context-at-submission) · [Stream events](#stream-events) · [Context usage and compaction](#context-usage-and-compaction) · [Questions and turn limits](#questions-and-turn-limits)
 
@@ -29,7 +29,7 @@ type ChatRequest = {
 
 Chat requests reject unknown top-level fields. At submission the client combines the current accepted project snapshot with the sheet fingerprint and live observations in `WorkspaceContext`. See [context at submission](#context-at-submission) for snapshot preparation. `AgentAnnotation` is the bounded immutable screenshot/selection structure in [`lib/agent/annotations.ts`](../../lib/agent/annotations.ts); up to four annotations are accepted per message.
 
-ACP images require the session's advertised image support; unsupported attachments fail visibly. ACP model discovery reads the bounded, grouped ACP session catalog. Model IDs are opaque ACP select values with a 512-code-unit bound and no control characters. OpenPE preserves them through recovery and chat admission, rechecks membership in the new session and verifies the applied choice in the returned configuration before submitting a prompt. Provider credentials, arbitrary executable paths and shell commands are not request fields.
+ACP images require the session's advertised image support. Unsupported attachments fail visibly. ACP model IDs are opaque select values with a 512-code-unit bound and no control characters. OpenPE preserves them through recovery and chat admission, rechecks membership in the new session and verifies the applied choice in the returned configuration before submitting a prompt. Pi provider-qualified IDs can contain nested namespaces, a leading `@` in the upstream ID and `+` suffixes, up to 512 code units in total. The [provider validators](../../lib/agent/providers.ts) also govern recovery and Direct Mode. Provider credentials, arbitrary executable paths and shell commands are not request fields.
 
 Workbench can include up to eight explicit design references in `context.workspace.references`, in message order. Each has `kind`, `id`, `label`, `sheetId` and `sheetName`. IDs are limited to 128 UTF-16 code units and labels to 256. Sheet names and component values retain at most the first 256 code units. [Reference capture](../../context/agent-reference-context.ts) uses the accepted schematic hierarchy.
 
@@ -57,11 +57,11 @@ Workbench accepts up to four explicitly selected files per message in addition t
 - `{name, kind:'text' | 'pdf-text', text}` carries nonempty UTF-8 text. All text attachments together may occupy 128 KiB. Supported text includes CSV, Markdown, JSON, source code and selected KiCad and SPICE text formats. These are literal references, with no import or execution.
 - The authenticated PDF endpoint accepts at most two concurrent reads. A worker with a 160 MiB old-generation limit and a 20-second deadline extracts text from up to 64 pages. No original PDF is saved or sent to the provider. Extraction omits diagrams and has no OCR. Unsupported, oversized and textless documents fail without partial delivery. This route cannot resolve URLs, paths or reviewed datasheet identities.
 
-PNG blocks follow design screenshots in file order. Prompt metadata identifies the matching image number. File names and text are untrusted data and confer no authority. The ordinary Chat and assembled provider limits still apply. Home uses the same file picker and validation for [new project drafts](../projects/home.md#home-layout). Raw KiCad has no file picker.
+PNG blocks follow design screenshots in file order. Prompt metadata identifies the matching image number. File names and text are untrusted data and confer no authority. The ordinary Chat and assembled provider limits still apply. Home uses the same file picker and validation for [new project drafts](../projects/home.md#home-layout). Direct Mode uses its own file picker.
 
 ## Context at submission
 
-[Raw KiCad mode](README.md#raw-kicad-chat) suspends each retained Core and capability host. Raw chat frames selected file text for the provider and shares the question bridge. Workbench context capture, capability calls and proposal interpretation stay outside this path.
+[Direct Mode](README.md#direct-mode) suspends each retained Core and capability host. Direct Mode frames selected file text for the provider and shares the question bridge. Workbench context capture, capability calls and proposal interpretation stay outside this path.
 
 Workbench prepares the accepted project snapshot when a Chat submission or progressive observation first needs it. An accepted Source change invalidates that preparation. The snapshot is private to that Workbench and reused only for its exact current Core Source. Opening leaves Agent execution idle. Send combines the prepared design data with the current sheet, active view, selection, Source metadata and analysis status. Turns with a capability bridge read detailed presentation and analysis only through scoped queries. Turns without a bridge capture those observations at Send. Scoped queries read current state and return independent results. Inactive-project observations cannot capture another project's visible controls. A project switch while references load rejects the observation before visible controls are captured. [API](#chat-requests-and-sse) owns the validated provider projection.
 
@@ -130,7 +130,7 @@ immediately discards displayed and pending counts and uses the exact ID for
 subsequent reports. Missing, invalid or repeated IDs and effort-only updates
 do not invalidate a count on their own.
 Apply the [provider model ID rules](../../lib/agent/providers.ts) without alias
-resolution. Codex, Claude Code and Pi IDs are bounded to 200 ASCII characters.
+resolution. Codex, Claude Code and unqualified Pi IDs are bounded to 200 ASCII characters. Provider-qualified Pi IDs can use up to 512 characters including the prefix.
 DeepSeek Harness and Antigravity use the [ACP transport limits](sessions.md#titles-and-provider-output). In Workbench, each uses one `process` ID for consecutive thought chunks. The next thought after an OpenPE capability request or reply text starts a new block. Status and usage updates leave the block intact.
 
 Both counts are integers in tokens. The range is 0 to 9,007,199,254,740,991

@@ -51,6 +51,7 @@ test('workspace recovery retains each selected Agent and its independent model p
   assert.deepEqual(Object.keys(defaultAgentPreferences.models), agentProviderIds);
   const models = Object.fromEntries(agentProviderIds.map((id) => [id, `fixture/${id}-model`]));
   models.deepseek = '["fixture-provider","vendor/model:v2"]';
+  models.pi = 'public/@group/custom+v2/' + 'a'.repeat(240);
   for (const provider of agentProviderIds) {
     const state = {
       version: 2,
@@ -201,7 +202,11 @@ test('authenticated Agent routes dispatch only catalog IDs to the selected provi
   const modelCalls: string[] = [];
   const modelSelections: unknown[] = [];
   const modelId = (provider: string) =>
-    provider === 'deepseek' ? '["fixture-provider","vendor/model:v2"]' : `fixture/${provider}`;
+    provider === 'deepseek'
+      ? '["fixture-provider","vendor/model:v2"]'
+      : provider === 'pi'
+        ? 'public/@group/custom+v2/' + 'a'.repeat(240)
+        : 'fixture/' + provider;
   const runCalls: { provider: string; request: unknown }[] = [];
   const service = await startServer({
     dataDir,
@@ -210,9 +215,16 @@ test('authenticated Agent routes dispatch only catalog IDs to the selected provi
       emit({ type: 'text-delta', delta: `Reply from ${provider}` });
       return { outcome: 'completed' };
     },
-    modelLister: async (provider, _cwd, _signal, options: { model?: string } = {}) => {
+    modelLister: async (
+      provider,
+      _cwd,
+      _signal,
+      options: { model?: string; preferredModel?: string } = {},
+    ) => {
       modelCalls.push(provider);
-      modelSelections.push(options.model);
+      modelSelections.push(
+        options.preferredModel ? { preferredModel: options.preferredModel } : options.model,
+      );
       return { models: [{ id: modelId(provider), label: `Fixture ${provider}` }] };
     },
   });
@@ -269,6 +281,10 @@ test('authenticated Agent routes dispatch only catalog IDs to the selected provi
       'provider=deepseek&model=',
       'provider=deepseek&model=a&model=b',
       'provider=deepseek&path=a',
+      'provider=claude&preferredModel=test',
+      'provider=deepseek&preferredModel=',
+      'provider=deepseek&preferredModel=first&model=second',
+      'provider=antigravity&preferredModel=a&preferredModel=b',
     ]) {
       const response = await fetch(`${service.base}/api/models?${query}`, { headers });
       assert.equal(response.status, 400, query);
@@ -324,6 +340,17 @@ test('authenticated Agent routes dispatch only catalog IDs to the selected provi
     assert.equal(response.status, 200);
     await response.json();
     assert.deepEqual(modelSelections, [...agentProviderIds.map(() => undefined), model]);
+    for (const provider of ['deepseek', 'antigravity']) {
+      const preferredModel = modelId(provider);
+      const preferred = await fetch(
+        service.base + '/api/models?' + new URLSearchParams({ provider, preferredModel }),
+        { headers },
+      );
+      assert.equal(preferred.status, 200);
+      assert.equal(preferred.headers.get('cache-control'), 'no-store');
+      await preferred.json();
+      assert.deepEqual(modelSelections.at(-1), { preferredModel });
+    }
   } finally {
     service.close();
     await rm(dataDir, { recursive: true, force: true });

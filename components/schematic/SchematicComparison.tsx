@@ -5,8 +5,7 @@ import SchematicText from './SchematicText';
 import Select from '../Select';
 import { SchematicPageDrawing } from './SchematicThumbnail';
 import { SchematicSheetCaptions, SchematicSheetPinMarks } from './SchematicSheetDrawing';
-import { ComparisonViewActions, useComparisonView } from '../project/ComparisonView';
-import { parseProject } from '@/lib/project/model';
+import { ComparisonPane, useComparisonView, type ComparisonProps } from '../project/ComparisonView';
 import { projectSchematicPages } from '@/lib/kicad/project';
 import {
   schematicSheetBlocks,
@@ -28,6 +27,8 @@ import {
 } from '@/lib/schematic/view';
 import { schematicLabelArtwork } from './schematic-label';
 import { compareSchematicVersions, type SchematicChange } from '@/lib/schematic/version-diff';
+import { planMotion } from '../project/history-geometry';
+import { useDrawingMotion } from '../project/useDrawingMotion';
 
 type View = { x: number; y: number; width: number; height: number };
 const initialView: View = { x: 0, y: 0, width: 100, height: 100 };
@@ -35,24 +36,22 @@ const emptyView: View = { x: -10, y: -10, width: 100, height: 100 };
 
 const Drawing = memo(function Drawing({
   circuit: d,
+  previous,
   changes,
   drawingRef,
   pages,
 }: {
   circuit: Circuit;
+  previous?: Circuit;
   changes: ReadonlyMap<string, SchematicChange>;
   drawingRef: RefObject<SVGGElement | null>;
   pages: readonly SheetPage[];
 }) {
   const blocks = schematicSheetBlocks(d);
+  const oldParts = new Map(previous?.parts.map((part) => [part.id, part]));
   return (
     <g ref={drawingRef}>
-      <SchematicPageDrawing
-        parentId={d.id}
-        pages={pages}
-        blocks={blocks}
-        changes={changes}
-      />
+      <SchematicPageDrawing parentId={d.id} pages={pages} blocks={blocks} changes={changes} />
       {d.wires.map((wire) => (
         <g
           key={wire.id}
@@ -76,6 +75,7 @@ const Drawing = memo(function Drawing({
         const reference = symbolAnnotation(part, library, 'Reference');
         const value = symbolAnnotation(part, library, 'Value');
         const ground = part.ref.startsWith('#');
+        const oldPart = oldParts.get(part.id);
         return (
           <g
             key={part.id}
@@ -100,6 +100,9 @@ const Drawing = memo(function Drawing({
             )}
             <text
               className="schematic-value"
+              data-previous-value={
+                oldPart && oldPart.value !== part.value ? displayPartValue(oldPart) : undefined
+              }
               x={value?.x ?? part.x + 4}
               y={value?.y ?? part.y + 2}
               textAnchor={value?.anchor ?? 'start'}
@@ -136,9 +139,7 @@ const Drawing = memo(function Drawing({
         const { rotation, elements } = schematicLabelArtwork(label);
         return (
           <g key={label.id} data-compare-id={label.id} data-change={changes.get(label.id)}>
-            <g transform={`translate(${label.x} ${label.y}) rotate(${rotation})`}>
-              {elements}
-            </g>
+            <g transform={`translate(${label.x} ${label.y}) rotate(${rotation})`}>{elements}</g>
           </g>
         );
       })}
@@ -161,20 +162,17 @@ const Drawing = memo(function Drawing({
 
 export default function SchematicComparison({
   active,
-  beforeSource,
-  afterSource,
+  split,
+  motion,
+  onReady,
+  before: leftProject,
+  after: rightProject,
+  changedFiles,
   beforeLabel,
   afterLabel,
-}: {
-  active: boolean;
-  beforeSource: string;
-  afterSource: string;
-  beforeLabel: string;
-  afterLabel: string;
-}) {
-  const before = useMemo(() => projectSchematicPages(parseProject(beforeSource)), [beforeSource]);
-  const after = useMemo(() => projectSchematicPages(parseProject(afterSource)), [afterSource]);
-  const [selected, setSelected] = useState('');
+}: ComparisonProps & { changedFiles: ReadonlySet<string> }) {
+  const before = useMemo(() => projectSchematicPages(leftProject), [leftProject]);
+  const after = useMemo(() => projectSchematicPages(rightProject), [rightProject]);
   const options = useMemo(() => {
     const sheets = new Map<string, string>();
     for (const { circuit, name, parentId } of [...after.slice(1), ...before.slice(1)])
@@ -184,7 +182,14 @@ export default function SchematicComparison({
       ...Array.from(sheets, ([value, label]) => ({ value, label })),
     ];
   }, [before, after]);
-  const sheetId = options.some(({ value }) => value === selected) ? selected : '';
+  const [choice, setChoice] = useState<{ options: typeof options; sheet: string }>();
+  // Follow the first affected native sheet. A manual selection holds for this
+  // pair only. A shared file can have several distinct editor instances.
+  const affected = [...after, ...before].find(
+    (page) => page.fileName && changedFiles.has(page.fileName),
+  );
+  const sheetId =
+    choice?.options === options ? choice.sheet : affected?.parentId ? affected.circuit.id : '';
   const left = sheetId
     ? before.find(({ circuit }) => circuit.id === sheetId)?.circuit
     : before[0].circuit;
@@ -192,18 +197,25 @@ export default function SchematicComparison({
     ? after.find(({ circuit }) => circuit.id === sheetId)?.circuit
     : after[0].circuit;
   const changes = useMemo(() => compareSchematicVersions(left, right), [left, right]);
+  const plan = useMemo(
+    () => motion && planMotion(left, right, changes),
+    [motion, left, right, changes],
+  );
   const counts = { added: 0, removed: 0, changed: 0 };
   for (const change of changes.values()) counts[change]++;
-  const { leftRef, rightRef, svgProps, zoom, fit } = useComparisonView({
+  const { leftRef, rightRef, svgProps } = useComparisonView({
     active,
+    split,
     before: left,
     after: right,
     initialView,
     emptyView,
     padding: 8,
+    drawingId: right?.id ?? left?.id,
   });
+  useDrawingMotion(rightRef, active, motion, plan, changes, onReady);
   return (
-    <section className="schematic-comparison" aria-label="Schematic comparison">
+    <section className="schematic-comparison" data-split={split} aria-label="Schematic comparison">
       <div className="schematic-compare-header">
         {options.length > 1 && (
           <div className="schematic-compare-sheet">
@@ -211,23 +223,22 @@ export default function SchematicComparison({
               label="Schematic sheet"
               value={sheetId}
               options={options}
-              onChange={setSelected}
+              onChange={(sheet) => setChoice({ options, sheet })}
             />
           </div>
         )}
-        <div className="compare-legend" aria-label="Schematic differences">
-          {changes.size === 0 && <span>No schematic changes</span>}
-          {Object.entries(counts).map(([kind, count]) =>
-            count > 0 ? (
-              <span key={kind} data-change={kind}>
-                {kind[0].toUpperCase() + kind.slice(1)} {count}
-              </span>
-            ) : null,
-          )}
-        </div>
-      </div>
-      <div className="schematic-compare-footer">
-        <ComparisonViewActions zoom={zoom} fit={fit} />
+        {split && (
+          <div className="compare-legend" aria-label="Schematic differences">
+            {changes.size === 0 && <span>No schematic changes</span>}
+            {Object.entries(counts).map(([kind, count]) =>
+              count > 0 ? (
+                <span key={kind} data-change={kind}>
+                  {kind[0].toUpperCase() + kind.slice(1)} {count}
+                </span>
+              ) : null,
+            )}
+          </div>
+        )}
       </div>
       <div className="schematic-compare-panes">
         {(
@@ -235,22 +246,31 @@ export default function SchematicComparison({
             { circuit: left, label: beforeLabel, side: 'Before', ref: leftRef, pages: before },
             { circuit: right, label: afterLabel, side: 'After', ref: rightRef, pages: after },
           ] as const
-        ).map(({ circuit, label, side, ref, pages }) => (
-          <section
-            key={side}
-            className="schematic-compare-pane"
-            aria-label={`${side} schematic`}
-            aria-description={label}
-          >
-            {circuit ? (
-              <svg role="img" tabIndex={0} aria-label={side + ': ' + label} {...svgProps}>
-                <Drawing circuit={circuit} changes={changes} drawingRef={ref} pages={pages} />
-              </svg>
-            ) : (
-              <p className="schematic-compare-no-sheet">Sheet absent in this version</p>
-            )}
-          </section>
-        ))}
+        )
+          .slice(split ? 0 : 1)
+          .map(({ circuit, label, side, ref, pages }) => (
+            <ComparisonPane key={side} side={side === 'Before' ? 'left' : 'right'}>
+              <section
+                className="schematic-compare-pane"
+                aria-label={`${side} schematic`}
+                aria-description={label}
+              >
+                {circuit ? (
+                  <svg role="img" tabIndex={0} aria-label={side + ': ' + label} {...svgProps}>
+                    <Drawing
+                      circuit={circuit}
+                      previous={plan ? left : undefined}
+                      changes={changes}
+                      drawingRef={ref}
+                      pages={pages}
+                    />
+                  </svg>
+                ) : (
+                  <p className="schematic-compare-no-sheet">Sheet absent in this version</p>
+                )}
+              </section>
+            </ComparisonPane>
+          ))}
       </div>
     </section>
   );

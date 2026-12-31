@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo } from 'react';
+import { ComparisonPane } from './ComparisonView';
 import { FileCode2 } from 'lucide-react';
 import type { HistoryFileChange } from '@/lib/project/history';
 import { utf8ByteLength } from '@/api/utf8-byte-limit';
@@ -82,60 +83,61 @@ export default function ProjectFileComparison({
           const { lines, truncated } = content[side];
           const binary = file && /[\u0000-\u0008\u000e-\u001f]/.test(file.source.slice(0, 4096));
           return (
-            <section
-              className="history-file-pane"
-              aria-label={side === 'before' ? 'Before file' : 'After file'}
-              aria-description={revision}
-              key={side}
-            >
-              <header className="history-file-revision">
-                <strong>{side === 'before' ? 'Before' : 'After'}</strong>
-                <span>{revision}</span>
-                {differentEncodings && (
-                  <strong>{file?.encoding === 'latin1' ? 'ISO-8859-1' : 'UTF-8'}</strong>
-                )}
-              </header>
-              {!file ? (
-                <div className="history-file-message">File not present in this version.</div>
-              ) : binary ? (
-                <div className="history-file-message">
-                  Binary file ·{' '}
-                  {(file.encoding === 'latin1'
-                    ? file.source.length
-                    : utf8ByteLength(file.source)
-                  ).toLocaleString()}{' '}
-                  bytes
-                </div>
-              ) : (
-                <div className="history-file-code">
-                  <pre>
-                    {lines.map((line) => (
-                      <span
-                        className="history-diff-line"
-                        data-change={
-                          line.changed ? (side === 'before' ? 'removed' : 'added') : undefined
-                        }
-                        key={line.number}
-                      >
-                        <span className="history-line-number" aria-hidden="true">
-                          {line.number}
-                          <span>{line.changed ? (side === 'before' ? '−' : '+') : ''}</span>
+            <ComparisonPane key={side} side={side === 'before' ? 'left' : 'right'}>
+              <section
+                className="history-file-pane"
+                aria-label={side === 'before' ? 'Before file' : 'After file'}
+                aria-description={revision}
+              >
+                <header className="history-file-revision">
+                  <strong>{side === 'before' ? 'Before' : 'After'}</strong>
+                  <span>{revision}</span>
+                  {differentEncodings && (
+                    <strong>{file?.encoding === 'latin1' ? 'ISO-8859-1' : 'UTF-8'}</strong>
+                  )}
+                </header>
+                {!file ? (
+                  <div className="history-file-message">File not present in this version.</div>
+                ) : binary ? (
+                  <div className="history-file-message">
+                    Binary file ·{' '}
+                    {(file.encoding === 'latin1'
+                      ? file.source.length
+                      : utf8ByteLength(file.source)
+                    ).toLocaleString()}{' '}
+                    bytes
+                  </div>
+                ) : (
+                  <div className="history-file-code">
+                    <pre>
+                      {lines.map((line) => (
+                        <span
+                          className="history-diff-line"
+                          data-change={
+                            line.changed ? (side === 'before' ? 'removed' : 'added') : undefined
+                          }
+                          key={line.number}
+                        >
+                          <span className="history-line-number" aria-hidden="true">
+                            {line.number}
+                            <span>{line.changed ? (side === 'before' ? '−' : '+') : ''}</span>
+                          </span>
+                          <code>{line.text || ' '}</code>
                         </span>
-                        <code>{line.text || ' '}</code>
-                      </span>
-                    ))}
-                  </pre>
-                </div>
-              )}
-              {file && !binary && truncated && (
-                <p className="history-preview-notice">
-                  File excerpt ·{' '}
-                  {lines.length === 1
-                    ? `Line ${lines[0].number}`
-                    : `Lines ${lines[0].number}–${lines.at(-1)!.number}`}
-                </p>
-              )}
-            </section>
+                      ))}
+                    </pre>
+                  </div>
+                )}
+                {file && !binary && truncated && (
+                  <p className="history-preview-notice">
+                    File excerpt ·{' '}
+                    {lines.length === 1
+                      ? `Line ${lines[0].number}`
+                      : `Lines ${lines[0].number}–${lines.at(-1)!.number}`}
+                  </p>
+                )}
+              </section>
+            </ComparisonPane>
           );
         })}
       </div>

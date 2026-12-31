@@ -1,4 +1,5 @@
 import { symbolRoleColors } from './schematic/symbol-role';
+import { isPartsLists, type PartsLists } from './parts-list-preferences';
 import { openpeGreen } from './openpe-palette';
 import {
   defaultLeftButtonDrag,
@@ -103,6 +104,7 @@ export type Appearance = {
   smartPunctuation: boolean;
   fullWidth: boolean;
   homeColumns?: number;
+  partsLists?: PartsLists;
   showSubsheetPreviews?: boolean;
   showLayoutScaleBar?: boolean;
 };
@@ -164,9 +166,10 @@ export function validateAppearance(value: unknown): Appearance {
     Object.keys(defaultAppearance).some((key) => !Object.hasOwn(settings, key)) ||
     Object.keys(settings).some(
       (key) =>
-        !['homeColumns', 'showSubsheetPreviews', 'showLayoutScaleBar'].includes(key) &&
+        !['homeColumns', 'partsLists', 'showSubsheetPreviews', 'showLayoutScaleBar'].includes(key) &&
         !Object.hasOwn(defaultAppearance, key),
     ) ||
+    (Object.hasOwn(settings, 'partsLists') && !isPartsLists(settings.partsLists)) ||
     (Object.hasOwn(settings, 'homeColumns') &&
       !homeColumnOptions.some((columns) => columns === settings.homeColumns)) ||
     (Object.hasOwn(settings, 'leftButtonDrag') &&

@@ -267,7 +267,7 @@ previews the candidate, prepares pending shapes through the fixed kernel, then
 rechecks revision/Source/close gates before one commit. Both human and Agent
 transports use this wrapper. Source apply and `project.replace` share preflight;
 direct Core commits cannot bypass the prepared-key gate. Unchanged top-level
-pose, name, material, color or opacity can reuse current geometry. Native admission is
-structural to preserve loaded records before lazy preview. No arbitrary CAD
+pose, name, material, color or opacity can reuse current geometry. Native admission
+checks structure before [initial preview](implementation.md). No arbitrary CAD
 scripts, imported/Boolean edge-topology editing, mechanical-strength checks or whole-assembly
 simulation are exposed.

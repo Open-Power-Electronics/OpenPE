@@ -557,8 +557,8 @@ try {
         .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))),
       [
         'List',
-        'Git',
         'Rules',
+        'Draw component',
         'Split editor',
         ...(mode === 'Source' ? [] : ['Toggle right sidebar']),
       ],
@@ -1370,7 +1370,7 @@ try {
     'Pads',
     'Graphics',
     'Zones',
-    'Rule areas',
+    'Rules',
   ];
   assert.deepEqual(
     await filters
@@ -1496,7 +1496,7 @@ try {
     false,
   );
   await backLayer.check();
-  await runCanvasAction(page, 'Fit board to canvas');
+  await runCanvasAction(page, 'Fit board');
   await canvas.press('ControlOrMeta+Home');
   await clean();
   await page.screenshot({ path: `${uiOutput}/editor-sidebar-layout.png` });

@@ -1173,7 +1173,7 @@ async function check(editor, mode, dpr, example) {
     });
     const canvas = page.getByTestId((layout ? 'layout' : editor) + '-canvas');
     await canvas.waitFor({ timeout: 5000 });
-    if (layout) await runCanvasAction(page, 'Fit board to canvas');
+    if (layout) await runCanvasAction(page, 'Fit board');
     const active = () => canvas.getAttribute('data-drawing-backend');
     const expectBackend = async (backend) => {
       if (backend !== 'svg')

@@ -1,6 +1,6 @@
 import { participatesInSimulation } from '../lib/simulation/participation';
 import { compileCapabilitySchema, type CapabilityValidation } from '../api/capability-schema';
-import type { CapabilityLevel } from '../api/capabilities';
+import type { CapabilityActor, CapabilityLevel } from '../api/capabilities';
 import { assertPCBGroupLockEdits, assertPCBLockedEdits } from '../lib/pcb/lock';
 import {
   applyNativeSourceEdits,
@@ -196,6 +196,9 @@ type ProjectCoreSnapshot = {
   redoDepth: number;
   editingBlocked: string | null;
 };
+/** Attribution travels with the exact accepted transaction, never a pending request. */
+export type ProjectEdit = Readonly<{ actor: CapabilityActor; command: string }>;
+export type ReviewPoint = Readonly<{ project: Project }>;
 export type ProjectCoreEvent = {
   type:
     | 'project.changed'
@@ -208,6 +211,7 @@ export type ProjectCoreEvent = {
     | 'core.availability';
   revision: number;
   snapshot: ProjectCoreSnapshot;
+  edit?: ProjectEdit;
 };
 export type CoreDefinition = {
   id: string;
@@ -1052,6 +1056,7 @@ export class ProjectCore {
   private editingBlocked: string | null = null;
   private previous: Project[] = [];
   private following: Project[] = [];
+  private reviewUndo = new WeakMap<ReviewPoint, Project[]>();
   private saveBaseline: {
     project: Project;
     source: string;
@@ -1151,12 +1156,17 @@ export class ProjectCore {
     });
   }
 
-  private publish(type: ProjectCoreEvent['type']) {
+  private publish(type: ProjectCoreEvent['type'], edit?: ProjectEdit) {
     this.netDeletion = undefined;
     this.preparedPosition = undefined;
     this.revision++;
     this.refresh();
-    const event = Object.freeze({ type, revision: this.revision, snapshot: this.snapshot });
+    const event = Object.freeze({
+      type,
+      revision: this.revision,
+      snapshot: this.snapshot,
+      ...(edit && { edit: Object.freeze({ actor: edit.actor, command: edit.command }) }),
+    });
     // Observers cannot turn an already committed transaction into a failed edit.
     for (const listener of [...this.listeners]) {
       try {
@@ -1203,6 +1213,7 @@ export class ProjectCore {
     this.sourceError = '';
     this.previous = [];
     this.following = [];
+    this.reviewUndo = new WeakMap();
     this.saveBaseline = null;
     this.preparedModelCadGeometry.clear();
     this.preparedModelCadCharacters = 0;
@@ -1265,7 +1276,7 @@ export class ProjectCore {
     }
     this.sourceDraft = null;
     this.sourceError = '';
-    this.publish('history.changed');
+    this.publish('history.changed', changed ? { actor: 'human', command: 'project.revert' } : undefined);
   }
 
   private prepareCommit(next: Project, origin: CommitOrigin): Project {
@@ -1335,7 +1346,7 @@ export class ProjectCore {
 
   private commit(
     next: Project,
-    type: ProjectCoreEvent['type'] = 'project.changed',
+    edit: ProjectEdit,
     origin: CommitOrigin = 'edit',
   ): boolean {
     next = this.prepareCommit(next, origin);
@@ -1351,7 +1362,7 @@ export class ProjectCore {
       );
       if (pcb !== next.pcb) next = ownProject({ ...next, pcb }, next);
     }
-    return this.publishCommit(next, type, origin === 'source');
+    return this.publishCommit(next, edit, origin === 'source');
   }
 
   private rememberUndo(): void {
@@ -1364,7 +1375,7 @@ export class ProjectCore {
 
   private publishCommit(
     next: Project,
-    type: ProjectCoreEvent['type'],
+    edit: ProjectEdit,
     applyDraft = false,
   ): boolean {
     this.requirePreparedModelCadGeometry(next);
@@ -1380,12 +1391,12 @@ export class ProjectCore {
       this.sourceDraft = null;
       this.sourceError = '';
     }
-    this.publish(type);
+    this.publish(applyDraft ? 'source.applied' : 'project.changed', changed ? edit : undefined);
     return true;
   }
 
   /** Internal editor adapter. Externally use project.replace with canonical JSON. */
-  commitProject(next: Project): boolean {
+  commitProject(next: Project, edit: ProjectEdit = { actor: 'human', command: 'project.edit' }): boolean {
     this.requireAppliedSource();
     next = ownProject(next, this.project);
     if (
@@ -1393,17 +1404,21 @@ export class ProjectCore {
       (next.name ?? next.schematic.title) !== (this.project.name ?? this.project.schematic.title)
     )
       next = withNativeProjectName(next);
-    return this.commit(next);
+    return this.commit(next, edit);
   }
 
   /** A validated history restore retains the exact native bytes and saved copper. */
-  commitHistoryRestore(next: Project): boolean {
+  commitHistoryRestore(next: Project, actor: CapabilityActor = 'human'): boolean {
     this.requireAppliedSource();
-    return this.commit(next, 'project.changed', 'history');
+    return this.commit(next, { actor, command: 'versions.restore' }, 'history');
   }
 
-  replaceSchematic(next: Circuit, nativeFiles?: Project['nativeFiles']): boolean {
-    return this.commit(this.schematicReplacement(next, nativeFiles));
+  replaceSchematic(
+    next: Circuit,
+    nativeFiles?: Project['nativeFiles'],
+    edit: ProjectEdit = { actor: 'human', command: 'schematic.edit' },
+  ): boolean {
+    return this.commit(this.schematicReplacement(next, nativeFiles), edit);
   }
 
   /** An editor may paint an exact motion preview while native validation is
@@ -1422,7 +1437,7 @@ export class ProjectCore {
           throw new Error('The project changed during the schematic move. Try again.');
         if (!steps.next().done) return false;
         finished = true;
-        return this.commit(replacement);
+        return this.commit(replacement, { actor: 'human', command: 'schematic.move' });
       } catch (error) {
         finished = true;
         throw error;
@@ -1478,11 +1493,12 @@ export class ProjectCore {
     board: PCB,
     nativeFiles?: Project['nativeFiles'],
     origin: 'edit' | 'footprint-position' = 'edit',
+    edit: ProjectEdit = { actor: 'human', command: 'layout.edit' },
   ): boolean {
     this.requireAppliedSource();
     const latest = this.requireProject();
     const project = nativeFiles ? { ...latest, nativeFiles } : latest;
-    return this.commit(this.projectWithBoard(project, board), 'project.changed', origin);
+    return this.commit(this.projectWithBoard(project, board), edit, origin);
   }
 
   /** Idle work on one settled, immutable pose. The editor can drop this at
@@ -1520,6 +1536,7 @@ export class ProjectCore {
     nativeFiles: Project['nativeFiles'] | undefined,
     origin: 'edit' | 'footprint-position' | undefined,
     signal: AbortSignal,
+    edit: ProjectEdit = { actor: 'human', command: 'layout.edit' },
   ): boolean | Promise<boolean> {
     signal.throwIfAborted();
     this.requireAppliedSource();
@@ -1527,7 +1544,7 @@ export class ProjectCore {
     const prepared = this.preparedPosition;
     this.preparedPosition = undefined;
     if (!this.options.calculateCopper || !latest.pcb)
-      return this.replaceBoard(board, nativeFiles, origin);
+      return this.replaceBoard(board, nativeFiles, origin, edit);
     const position =
       origin === 'footprint-position' &&
       prepared?.candidate.pcb === board &&
@@ -1538,7 +1555,7 @@ export class ProjectCore {
     const candidate =
       position?.candidate ?? ownProject(this.projectWithBoard(project, board), latest);
     if (origin === 'footprint-position') {
-      const publish = () => this.commit(candidate, 'project.changed', origin);
+      const publish = () => this.commit(candidate, edit, origin);
       return this.withBoardSource(
         candidate,
         signal,
@@ -1557,7 +1574,7 @@ export class ProjectCore {
       );
       const accept = (pcb: PCB) => {
         const final = pcb === next.pcb ? next : ownProject({ ...next, pcb }, next);
-        const publish = () => this.publishCommit(final, 'project.changed');
+        const publish = () => this.publishCommit(final, edit);
         return final === next ? publish() : this.withBoardSource(final, signal, publish);
       };
       return 'board' in plan ? this.withCalculatedCopper(plan, signal, accept) : accept(plan);
@@ -1819,11 +1836,11 @@ export class ProjectCore {
     return candidate;
   }
 
-  applySource(): Project | null {
+  applySource(actor: CapabilityActor = 'human'): Project | null {
     this.requireEditing();
     if (this.sourceDraft === null) return this.project;
     try {
-      this.commit(this.previewSource()!, 'source.applied', 'source');
+      this.commit(this.previewSource()!, { actor, command: 'source.apply' }, 'source');
       return this.project;
     } catch (error) {
       const message = (error as Error).message;
@@ -1835,23 +1852,45 @@ export class ProjectCore {
     }
   }
 
-  private stepHistory(from: Project[], to: Project[]): boolean {
+  /** Keep only accepted project references, never the serialized Source or redo stack. */
+  captureReviewPoint(): ReviewPoint {
+    const point = Object.freeze({ project: this.requireProject() });
+    this.reviewUndo.set(point, this.previous.slice());
+    return point;
+  }
+
+  rewindReview(point: ReviewPoint, revision: number): void {
+    this.requireAppliedSource();
+    const previous = this.reviewUndo.get(point);
+    if (!previous || revision !== this.revision)
+      throw new Error('The project changed. Select the review point again.');
+    const source = serializeProject(point.project);
+    releaseProjectSourceText(this.requireProject());
+    this.previous = previous.slice();
+    this.following = [];
+    this.project = point.project;
+    this.source = source;
+    // Truncation moves history itself. There is no new edit to record.
+    this.publish('history.changed');
+  }
+
+  private stepHistory(from: Project[], to: Project[], edit: ProjectEdit): boolean {
     this.requireAppliedSource();
     if (!this.project || !from.length) return false;
     releaseProjectSourceText(this.project);
     to.push(this.project);
     this.project = from.pop()!;
     this.source = serializeProject(this.project);
-    this.publish('history.changed');
+    this.publish('history.changed', edit);
     return true;
   }
 
-  undo(): boolean {
-    return this.stepHistory(this.previous, this.following);
+  undo(actor: CapabilityActor = 'human'): boolean {
+    return this.stepHistory(this.previous, this.following, { actor, command: 'history.undo' });
   }
 
-  redo(): boolean {
-    return this.stepHistory(this.following, this.previous);
+  redo(actor: CapabilityActor = 'human'): boolean {
+    return this.stepHistory(this.following, this.previous, { actor, command: 'history.redo' });
   }
 
   materialize(basis: Project, next: Project): boolean {
@@ -2155,9 +2194,10 @@ export class ProjectCore {
   execute(
     id: string,
     input?: unknown,
-    options: { expectedRevision?: number | string; signal?: AbortSignal } = {},
+    options: { expectedRevision?: number | string; signal?: AbortSignal; actor?: CapabilityActor } = {},
   ): unknown {
     options.signal?.throwIfAborted();
+    const edit = { actor: options.actor ?? 'human', command: id };
     this.requireEditing();
     const args = validateInput(commandValidators, id, input);
     if (
@@ -2180,14 +2220,14 @@ export class ProjectCore {
       return this.query('source.get');
     }
     if (id === 'source.apply') {
-      if (!this.applySource() && this.sourceDraft !== null) throw new Error(this.sourceError);
+      if (!this.applySource(edit.actor) && this.sourceDraft !== null) throw new Error(this.sourceError);
       return this.query('project.snapshot');
     }
     this.requireAppliedSource();
-    if (id === 'history.undo') return this.undo();
-    if (id === 'history.redo') return this.redo();
+    if (id === 'history.undo') return this.undo(edit.actor);
+    if (id === 'history.redo') return this.redo(edit.actor);
     if (id === 'project.replace') {
-      this.commitProject(parseProject(args.source));
+      this.commitProject(parseProject(args.source), edit);
       return this.query('project.snapshot');
     }
     const project = this.requireProject();
@@ -2197,29 +2237,29 @@ export class ProjectCore {
         schematicId,
         blockId,
       } = prepareSchematicSheet(project, args as Parameters<typeof prepareSchematicSheet>[1]);
-      this.commit(next, 'project.changed', 'sheet-create');
+      this.commit(next, edit, 'sheet-create');
       return { revision: String(this.revision), schematicId, blockId };
     }
     if (id === 'schematic.sheet.extract') {
       const { project: next, schematicId, blockId } = extractSchematicSheet(
         project, args as Parameters<typeof extractSchematicSheet>[1],
       );
-      this.commit(next, 'project.changed', 'sheet-structure');
+      this.commit(next, edit, 'sheet-structure');
       return { revision: String(this.revision), schematicId, blockId };
     }
     if (id === 'schematic.sheet.update') {
       const input = args as SchematicSheetUpdate;
       const next = updateSchematicSheet(project, input);
-      if (next !== project) this.commit(next, 'project.changed', 'sheet-structure');
+      if (next !== project) this.commit(next, edit, 'sheet-structure');
       return { revision: String(this.revision), blockId: input.blockId };
     }
     if (id === 'project.rename') {
-      this.commitProject({ ...project, name: displayName(args.name) });
+      this.commitProject({ ...project, name: displayName(args.name) }, edit);
       return this.query('project.snapshot');
     }
     if (id === 'project.net.delete') {
       const plan = this.previewNetDeletion(args as NetTarget);
-      this.commit(plan.project, 'project.changed', 'net-delete');
+      this.commit(plan.project, edit, 'net-delete');
       return { revision: String(this.revision), ...plan.summary };
     }
     if (id === 'project.tags.delete') {
@@ -2227,7 +2267,7 @@ export class ProjectCore {
       const tags = projectComponentTags(project.nativeFiles);
       const remaining = tags.filter((tag) => tag.id !== args.tagId);
       if (remaining.length === tags.length) throw new Error('This tag is no longer in the project.');
-      this.commitProject(setProjectComponentTags(project, remaining));
+      this.commitProject(setProjectComponentTags(project, remaining), edit);
       return { revision: String(this.revision) };
     }
     if (id === 'part.tags') {
@@ -2235,7 +2275,7 @@ export class ProjectCore {
         throw new Error('System tags have fixed names and colors.');
       if (args.tagId === SPICE_TAG) {
         const { next } = setSpiceMembers(project, [args.partId], args.assigned);
-        if (next !== project) this.commitProject(next);
+        if (next !== project) this.commitProject(next, edit);
         return { revision: String(this.revision) };
       }
       const tags = projectComponentTags(project.nativeFiles);
@@ -2247,7 +2287,7 @@ export class ProjectCore {
         args as TagEdit,
       );
       const next = setProjectComponentTags(project, updated);
-      if (next !== project) this.commitProject(next);
+      if (next !== project) this.commitProject(next, edit);
       return { revision: String(this.revision) };
     }
     if (id === 'layout.drc.settings') {
@@ -2259,7 +2299,7 @@ export class ProjectCore {
         const updated = replaceComponentRuleBounds(next, rules, args.componentRuleBounds);
         if (updated !== rules) next = setProjectComponentRules(next, updated);
       }
-      if (next !== project) this.commitProject(next);
+      if (next !== project) this.commitProject(next, edit);
       const accepted = this.requireProject();
       return {
         revision: String(this.revision),
@@ -2273,18 +2313,18 @@ export class ProjectCore {
     if (id === 'part.rules') {
       const rules = getProjectComponentRules(project);
       const next = replaceComponentRules(project, rules, args.fileId, args.partId, args.rules);
-      if (next !== rules) this.commitProject(setProjectComponentRules(project, next));
+      if (next !== rules) this.commitProject(setProjectComponentRules(project, next), edit);
       return { revision: String(this.revision) };
     }
     if (id === 'pad.rules') {
       const rules = getProjectPadPlacementRules(project);
       const next = replacePadPlacementRules(project, rules, args.padId, args.rules);
-      if (next !== rules) this.commitProject(setProjectPadPlacementRules(project, next));
+      if (next !== rules) this.commitProject(setProjectPadPlacementRules(project, next), edit);
       return { revision: String(this.revision) };
     }
     if (id.startsWith('modelCad.')) {
       const preview = this.buildModelCadCommand(id, args);
-      this.commitProject(preview.project);
+      this.commitProject(preview.project, edit);
       return {
         revision: String(this.revision),
         ...(this.query('modelCad.get', { boardId: project.pcb!.id }) as object),
@@ -2301,7 +2341,7 @@ export class ProjectCore {
       )
         throw new Error('Choose a component from the schematic.');
       const result = prepareFootprintDrawing(project.pcb, args as FootprintDrawingInput);
-      this.replaceBoard(result.board);
+      this.replaceBoard(result.board, undefined, 'edit', edit);
       return {
         revision: String(this.revision),
         boardId: project.pcb.id,
@@ -2317,7 +2357,7 @@ export class ProjectCore {
           assertPCBLockedEdits(project.pcb!, board);
           const candidate = ownProject({ ...project, pcb: board }, project);
           return this.withBoardSource(candidate, signal, () =>
-            this.commit(candidate, 'project.changed', 'refill'),
+            this.commit(candidate, edit, 'refill'),
           );
         }).then(() => ({ revision: String(this.revision) }));
       }
@@ -2328,13 +2368,14 @@ export class ProjectCore {
           : {}),
       });
       // Explicit Fill also enables its target and supplies the requested minimum.
-      if (id === 'layout.fill') this.commit({ ...project, pcb: result.board }, 'project.changed', 'refill');
+      if (id === 'layout.fill') this.commit({ ...project, pcb: result.board }, edit, 'refill');
       else if (signal) {
         const accepted = this.replaceBoardWithFill(
           result.board,
           undefined,
           result.footprintPosition ? 'footprint-position' : 'edit',
           signal,
+          edit,
         );
         if (accepted instanceof Promise)
           return accepted.then(() => ({ revision: String(this.revision), ...result.result }));
@@ -2343,6 +2384,7 @@ export class ProjectCore {
           result.board,
           undefined,
           result.footprintPosition ? 'footprint-position' : 'edit',
+          edit,
         );
       return { revision: String(this.revision), ...result.result };
     }
@@ -2377,7 +2419,7 @@ export class ProjectCore {
         assigned += changed.count;
         next = changed.next;
       }
-      if (assigned) this.commitProject(next);
+      if (assigned) this.commitProject(next, edit);
       return { revision: String(this.revision), assigned };
     }
     let next: Circuit;
@@ -2411,6 +2453,7 @@ export class ProjectCore {
           });
           this.commitProject(
             this.projectWithBoard(replaceSchematic(project, result.circuit), packageResult.board),
+            edit,
           );
           return {
             revision: String(this.revision),
@@ -2592,7 +2635,7 @@ export class ProjectCore {
       default:
         throw new Error(`Unknown Core command: ${id}.`);
     }
-    this.replaceSchematic(next);
+    this.replaceSchematic(next, undefined, edit);
     return { revision: String(this.revision), ...(selection ? { selection } : {}) };
   }
 }

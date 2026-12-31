@@ -15,7 +15,7 @@ import AgentLogo from './AgentLogo';
 import AgentPicker from './AgentPicker';
 import AgentQuestions from './AgentQuestions';
 import ToggleSetting from '../ToggleSetting';
-import type { Agent } from './Chat';
+import type { Agent } from '@/lib/agent/discovery';
 import { ChatProgress } from './ChatTiming';
 import DesktopTitlebar from '../DesktopTitlebar';
 import styles from './RawKiCadChat.module.css';
@@ -163,7 +163,7 @@ export default function RawKiCadChat({
     const history = conversationHistory(turns);
     if (exceedsUtf8ByteLimit(JSON.stringify(history), 128 * 1024)) {
       setError(
-        'Raw KiCad conversation history exceeds 128 KiB. Choose KiCad files to start a new conversation.',
+        'Direct Mode conversation history exceeds 128 KiB. Choose files to start a new conversation.',
       );
       return;
     }
@@ -294,7 +294,7 @@ export default function RawKiCadChat({
         }}
       >
         <header className={styles.header}>
-          <h1>Raw KiCad</h1>
+          <h1>Direct Mode</h1>
           <ToggleSetting
             className={styles.harness}
             label="OpenPE harness"
@@ -345,10 +345,10 @@ export default function RawKiCadChat({
               });
             }}
           >
-            Choose KiCad files
+            Choose files
           </button>
           {selection && (
-            <ul className={styles.files} aria-label="Selected KiCad files">
+            <ul className={styles.files} aria-label="Selected files">
               {selection.names.map((name) => (
                 <li key={name}>{name}</li>
               ))}
@@ -417,6 +417,7 @@ export default function RawKiCadChat({
             inputRef={composerInput}
             provider={provider}
             available={!!agent?.available}
+            agentAvailabilityKnown={!!agent}
             effort={effort}
             setEffort={(effort) => setRawPreferences((current) => ({ ...current, effort }))}
             deepseekReasoning={deepseekReasoning}

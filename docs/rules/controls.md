@@ -22,9 +22,9 @@ The tabs share one project draft. The footer's Reset action opens a compact conf
 
 ## Rule reports
 
-The editor footer’s Error/Warning summary toggles a non-modal Rule popup above the status bar at the left of the editor. The popup uses the status bar’s 4 px leading inset, sits 8 px above the footer and shrinks from a maximum width of 384 px. A complete current report with zero findings fits its content up to 240 px or 45 vh, whichever is smaller. When it fits its content, focus moves from the resize grip to Close Rule if needed. Other states start at up to 240 px and retain their adjustable height.
+The Error/Warning summary at the left of the editor footer toggles a non-modal Rule popup. The popup sits 4 px from the drawing or Source region’s left edge and 8 px above the footer. Its width shrinks from a maximum of 384 px. A complete current report with zero findings fits its content up to 240 px or 45 vh, whichever is smaller. When it fits its content, focus moves from the resize grip to Close Rule if needed. Other states start at up to 240 px and retain their adjustable height.
 
-The invisible top edge uses the vertical Agent divider cursor. The header has icon-only Run/Recheck, Full screen and Close Rule actions. The Run or Recheck icon stays visible during checks. Visible checks show the Signal E scan beside their status in the report. Opening focuses Close Rule. Full screen fills the schematic canvas, PCB canvas, Assembly preview or Source content region edge to edge with square corners.
+The invisible top edge uses the vertical Agent divider cursor. The header has icon-only Run/Recheck, Full screen and Close Rule actions. The Run or Recheck icon stays visible during checks. Opening focuses Close Rule. Full screen fills the schematic canvas, PCB canvas, Assembly preview or Source content region edge to edge with square corners.
 
 The Agent conversation, editor toolbar, docks and status row remain available. Exit full screen and Escape restore the docked size. Locating a finding restores the docked report before revealing the canvas. Close Rule in either mode and Escape while docked return focus to the footer summary when available. See [refresh timing](README.md#automatic-and-manual-checks) and [locating and cancellation](README.md#locating-and-cancellation).
 
@@ -35,8 +35,9 @@ The shared [footer control](../../components/rules/RuleStatus.tsx) separates sem
 | State | Indication |
 | --- | --- |
 | Positive counts | Errors use red. The warning triangle is amber for a positive count and gray for zero or unknown. |
-| Missing or stale report | Unknown counts use em dashes and the error icon is a neutral circle. Show **Not checked** before a first check. A stale report awaiting automatic refresh has no status label. |
-| Checking or failed | Use **Checking…** or **Check failed**. A failed [Assembly preview](README.md#assembly-checks) retains known errors. |
+| Missing or stale report | Omit unknown counts. The error icon is a neutral circle. Show **Not checked** before a first check. A stale report awaiting automatic refresh has no status label. |
+| Checking | During visible checks, a spinner replaces each of the two footer icons. The report shows one spinner. The checking label is available to assistive technology only. Reduced motion keeps the spinners stationary. |
+| Failed | Show **Check failed**. A failed [Assembly preview](README.md#assembly-checks) retains known errors. |
 | Incomplete or truncated | Mark the panel **Partial report**. Zero errors use a neutral circle. Retain the issue counts without implying the checks passed. |
 
 ### Finding rows

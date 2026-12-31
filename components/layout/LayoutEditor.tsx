@@ -1034,7 +1034,7 @@ function LayoutEditor({
             )
           : Math.max(8, Math.min(current.width, 50));
         return {
-          x: x - (width * (pixels - occluded)) / pixels / 2,
+          x: x - (width * (pixels + occluded)) / pixels / 2,
           y: y - width / ratio / 2,
           width,
         };
@@ -1048,7 +1048,8 @@ function LayoutEditor({
         // Missing/invalid outlines are themselves board-wide DRC findings.
         fitted = fittedView(pcb, available, size.height, 'all', layers);
       }
-      setView({ ...fitted, width: (fitted.width * size.width) / available });
+      const width = (fitted.width * size.width) / available;
+      setView({ ...fitted, x: fitted.x - (width - fitted.width), width });
     }
   }, [active, ruleFocus, pcb, ratio, layers, filters, size.width, size.height]);
   const [partId, setPartId] = useState('');
@@ -1151,6 +1152,9 @@ function LayoutEditor({
   } | null>(null);
   const previousBoard = useRef(pcb);
   const [measured, setMeasured] = useState(false);
+  // Build a retained, hidden SVG during project open. Camera binding, GPU
+  // allocation and Fit still need the first real measurement of this pane.
+  const [prepareDrawing] = useState(!visible);
   const latestBoard = useRef(pcb);
   const canPickRuleTarget =
     active &&
@@ -2467,31 +2471,10 @@ function LayoutEditor({
     if (!host.current) return;
     let previous: DOMRect | undefined;
     const resizeAnchor = drawingResizeAnchor(host.current);
-    const update = () => {
-      const next = host.current?.getBoundingClientRect();
-      if (!next || next.width < 1 || next.height < 1) return;
-      const before = previous;
-      const anchor = resizeAnchor();
-      setSize({ width: next.width, height: next.height });
-      if (!before) {
-        setMeasured(true);
-        if (camera.getSnapshot() === initialCamera)
-          setView(
-            fittedView(latestBoard.current, next.width, next.height, 'all', defaultPCBDisplay()),
-          );
-      } else setView((current) => resizeDrawingView(current, before, next, anchor));
-      previous = next;
-    };
-    // Measure the shell first. Only mount the board tree with its actual
-    // camera and host size, including a view first opened in a hidden tab.
-    // Keep the board and its overlay at the same screen coordinates during
-    // a dock drag. Each new viewBox must be committed before paint.
-    const observer = new ResizeObserver(() => flushSync(update));
-    observer.observe(host.current);
-    return () => observer.disconnect();
-  }, []);
-  useLayoutEffect(() => {
-    const update = () => {
+    // Reading computed style on the hidden editor would force a style pass
+    // over the entire newly mounted schematic. Read it with the first real
+    // viewport measurement, before the board can paint.
+    const palette = () => {
       if (!host.current) return;
       const rgb = getComputedStyle(host.current)
         .backgroundColor.match(/[\d.]+/g)
@@ -2500,13 +2483,38 @@ function LayoutEditor({
       if (rgb?.length === 3)
         setDarkBoard((rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722) / 255 < 0.5);
     };
-    update();
-    const observer = new MutationObserver(update);
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ['style', 'data-theme'],
+    const theme = new MutationObserver(palette);
+    const update = () => {
+      const next = host.current?.getBoundingClientRect();
+      if (!next || next.width < 1 || next.height < 1) return;
+      const before = previous;
+      const anchor = resizeAnchor();
+      setSize({ width: next.width, height: next.height });
+      if (!before) {
+        palette();
+        theme.observe(document.documentElement, {
+          attributes: true,
+          attributeFilter: ['style', 'data-theme'],
+        });
+        setMeasured(true);
+        if (camera.getSnapshot() === initialCamera)
+          setView(
+            fittedView(latestBoard.current, next.width, next.height, 'all', defaultPCBDisplay()),
+          );
+      } else setView((current) => resizeDrawingView(current, before, next, anchor));
+      previous = next;
+    };
+    // Measure a visible shell before binding the camera and fitting the board.
+    // Keep the board and its overlay at the same screen coordinates during
+    // a dock drag. Each new viewBox must be committed before paint.
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width && entry.contentRect.height) flushSync(update);
     });
-    return () => observer.disconnect();
+    observer.observe(host.current);
+    return () => {
+      observer.disconnect();
+      theme.disconnect();
+    };
   }, []);
 
   function placementPackage(next: PCB) {
@@ -6372,6 +6380,8 @@ function LayoutEditor({
         annotating={tool === 'annotate'}
         interactionDisabled={analysisPicking}
         annotationDisabled={analysisPicking || annotationDisabled}
+        historyDisabled={analysisPicking}
+        drawing="layout"
         onInteraction={() => toolbarActions.current.activate('select')}
         onAnnotation={() => toolbarActions.current.activate('annotate')}
       />
@@ -6756,7 +6766,7 @@ function LayoutEditor({
                   </DrawingGrid>
                 </DrawingSurface.Provider>
               )}
-              {measured && (
+              {(measured || prepareDrawing) && (
                 <g
                   data-layout-drawing
                   opacity={tagDrawing ? inactiveNetOpacity : undefined}
@@ -7487,7 +7497,7 @@ function LayoutEditor({
                       {
                         id: 'fit-board',
                         group: 'view',
-                        label: 'Fit board to canvas',
+                        label: 'Fit board',
                         icon: Maximize,
                         run: () => fit('board'),
                       },
@@ -7501,7 +7511,7 @@ function LayoutEditor({
                       {
                         id: 'actual-size',
                         group: 'view',
-                        label: 'Actual size (100%)',
+                        label: 'Actual size',
                         icon: Maximize,
                         run: () => zoom(size.width / (view.width * pixelsPerMM)),
                       },

@@ -420,7 +420,7 @@ try {
     results.push(await measureWindowPan(application, page, layout, 'layout'));
   }
   assert.equal(await schematic.locator('[data-vector-target] canvas').count(), 0);
-  await runCanvasAction(page, 'Fit board to canvas');
+  await runCanvasAction(page, 'Fit board');
   const fitted = await check(layout, 'webgpu', 'layout-fit');
   assert.equal(fitted.labels, fitted.padLabels);
   const trackId = '55e76c6c-a882-41a3-85b9-455b1a2d200e';

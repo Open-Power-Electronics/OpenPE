@@ -1,5 +1,5 @@
 import { projectSchematicSymbols } from '../../../lib/kicad/project';
-import type { CapabilityHost } from '../../../api/capabilities';
+import type { CapabilityActor, CapabilityHost } from '../../../api/capabilities';
 import type { Project } from '../../../lib/project/model';
 import type { PluginManifest } from '../../../api/plugins';
 import manifest from '../manifest.json';
@@ -38,7 +38,7 @@ export function registerLayoutParasiticsCapability(
     sourceDraft: string | null;
     editingBlocked: string | null;
   },
-  commit: (project: Project) => boolean,
+  commit: (project: Project, actor: CapabilityActor) => boolean,
 ) {
   function available(state = read()) {
     const plugin = workbenchPluginAvailability(LAYOUT_PARASITICS_PLUGIN_ID);
@@ -167,11 +167,11 @@ export function registerLayoutParasiticsCapability(
       })),
     },
     available: () => available(),
-    handler: (input, { expectedRevision, signal }) => {
+    handler: (input, { expectedRevision, signal, actor }) => {
       const { project } = currentProject(input.boardId, expectedRevision, signal);
       const { project: next, ...result } = prepareParasiticsSchematicImport(project, input);
       signal.throwIfAborted();
-      if (!commit(next)) throw new Error('The copper R/L sheet could not be added.');
+      if (!commit(next, actor)) throw new Error('The copper R/L sheet could not be added.');
       return { ...result, revision: read().revision };
     },
   });

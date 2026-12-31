@@ -25,6 +25,7 @@ import { chatRequestHistory, sameChatHistory, type Message } from '@/lib/agent/c
 import type { DeepSeekReasoningPreference } from '@/lib/workspace-state';
 import { suggestedSessionTitle, withoutSessionTitle } from '@/lib/agent/session-title';
 import { agentName, validAgentModelId } from '@/lib/agent/providers';
+import type { Agent } from '@/lib/agent/discovery';
 import { api } from '@/lib/bridge';
 import { extractProposal, type Operation } from '@/lib/agent/proposals';
 import AgentLogo from './AgentLogo';
@@ -78,17 +79,6 @@ import {
 } from '@/lib/agent/chat-stream';
 import { ChatProgress } from './ChatTiming';
 
-export type Agent = {
-  id: string;
-  available: boolean;
-  installed?: boolean;
-  version?: string;
-  error?: string;
-  path?: string;
-  custom?: boolean;
-  supportsEffort?: boolean;
-  supportsCapabilities?: boolean;
-};
 export type ChatDesign = { doc: Circuit; pcb?: PCB | null; pcbSchematic?: Circuit };
 type QueuedMessage = {
   id: string;
@@ -220,6 +210,7 @@ export default function Chat({
   hasDesign = Boolean(doc.parts.length || pcb?.footprints.length),
   getDesign,
   agents,
+  detectionFailed,
   provider,
   effort,
   setEffort,
@@ -265,6 +256,7 @@ export default function Chat({
   hasDesign?: boolean;
   getDesign?: () => ChatDesign;
   agents: Agent[];
+  detectionFailed?: boolean;
   provider: string;
   effort: ReasoningEffort;
   setEffort: (value: ReasoningEffort) => void;
@@ -717,12 +709,15 @@ export default function Chat({
   }, [focusDraftEnd, input, annotations, files, queued, presentationActive]);
   useLayoutEffect(() => {
     // Follow within the conversation only; never scroll the editor's ancestors.
-    if (presentationActive && follow.current && scroll.current)
+    if (presentationActive && messages.length && follow.current && scroll.current)
       scroll.current.scrollTop = scroll.current.scrollHeight;
   }, [messages, streamedText, toolCalls, processEntries, questions, presentationActive]);
+  // An empty conversation only shows suggestions. Installing the transcript
+  // observer here would force the entire new project to lay out twice.
+  const hasTranscript = messages.length > 0;
   useEffect(() => {
     const element = scroll.current;
-    if (!presentationActive || !element) return;
+    if (!presentationActive || !element || !hasTranscript) return;
     let placementFrame = 0;
     const schedulePlacement = () => {
       if (placementFrame || window.getSelection()?.isCollapsed !== false) return;
@@ -767,7 +762,7 @@ export default function Chat({
       selectingReply.current = false;
       setLatestPlacement(0);
     };
-  }, [presentationActive, pauseFollowing, placeLatestControl, updateLatestVisibility]);
+  }, [presentationActive, hasTranscript, pauseFollowing, placeLatestControl, updateLatestVisibility]);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -2171,7 +2166,8 @@ export default function Chat({
           inputRef={composerInput}
           expandableDraft={presentationActive}
           onAgentSettings={onSettings}
-          agentAvailabilityKnown={agents.length > 0}
+          agentAvailabilityKnown={!!agent}
+          agentDetectionFailed={!agent && detectionFailed}
           attachments={
             <>
               <AgentMessageQueue

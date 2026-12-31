@@ -81,6 +81,7 @@ const footprintDetail = (id) => {
 };
 let saved = source;
 let modelRequests = 0;
+let nonLocalModelRequests = 0;
 const images = [];
 const geometry = new BoxGeometry(3, 2, 1);
 const model = {
@@ -112,6 +113,7 @@ try {
     library: async (route, url) => {
       if (url.pathname === '/api/library-model') {
         modelRequests++;
+        if (url.searchParams.get('local') !== '1') nonLocalModelRequests++;
         return route.fulfill({ json: model });
       }
       if (url.pathname === '/api/libraries/footprints')
@@ -136,7 +138,7 @@ try {
     assert.ok(Math.abs(scale.x - scale.y) < 1e-6, 'PCB uses equal X/Y millimetre scale.');
     return scale.x;
   };
-  await runCanvasAction(page, 'Actual size (100%)');
+  await runCanvasAction(page, 'Actual size');
   await page.waitForFunction(() => {
     const m = document.querySelector('[data-testid="layout-canvas"]')?.getScreenCTM();
     return m && Math.abs(Math.hypot(m.a, m.b) - 96 / 25.4) < 1e-4;
@@ -148,7 +150,7 @@ try {
   await page.setViewportSize({ width: 1460, height: 900 });
   await page.waitForTimeout(100);
   await assertScale();
-  await runCanvasAction(page, 'Fit board to canvas');
+  await runCanvasAction(page, 'Fit board');
   const fittedBoard = await canvas.getAttribute('viewBox');
   assert.equal(
     await canvas.locator('[data-airwire]').count(),
@@ -213,10 +215,10 @@ try {
     0,
     'Disabling pad inspection clears its inspector.',
   );
-  await runCanvasAction(page, 'Fit board to canvas');
+  await runCanvasAction(page, 'Fit board');
   await canvas.press('Space');
-  await runCanvasAction(page, 'Fit board to canvas');
-  assert.equal(modelRequests, 0, 'Models remain deferred before opening 3D.');
+  await runCanvasAction(page, 'Fit board');
+  assert.equal(nonLocalModelRequests, 0, 'Only local model preparation may run before opening 3D.');
   const boardCanvas = page.locator('.pcb-model-canvas canvas');
   const openAssembly = async () => {
     await button('Assembly').click();
@@ -374,6 +376,8 @@ try {
   await assertGridLabel('10 mm');
   await chooseGrid('Off');
   await button('Layout').click();
+  // Both Assembly and Layout now report Off. Wait for the retained PCB to be visible.
+  await canvas.waitFor();
   await assertGridLabel('Off');
   assert.equal(await canvas.locator('rect[fill^="url(#layout-grid-"]').count(), 0);
   await button('Schematic').click();
@@ -429,10 +433,12 @@ try {
   );
   assert.equal(moved.pcb.footprints[0].id, original.pcb.footprints[0].id);
   await button('Layout').click();
+  await canvas.waitFor();
   await button('Undo').click();
   await button('Source').click();
   assert.deepEqual(await readNativeProject(page), original, 'One undo reverses the full drag.');
   await button('Layout').click();
+  await canvas.waitFor();
   await button('Redo').click();
   await canvas.press('Control+s');
   await page.waitForFunction(() => window.layoutSaveCount === 1);
@@ -590,6 +596,7 @@ try {
   const filled = await readNativeProject(page);
   assert.ok(filled.pcb.zones.at(-1).filledPolygons.length);
   await button('Layout').click();
+  await canvas.waitFor();
   await button('Undo').click();
   await button('Undo').click();
   await button('Undo').click();
@@ -622,6 +629,7 @@ try {
     assert.ok(track.width > 0);
   }
   await button('Layout').click();
+  await canvas.waitFor();
   await button('Undo').click();
   await button('Source').click();
   assert.deepEqual(
@@ -630,6 +638,7 @@ try {
     'A complete route is one undo transaction.',
   );
   await button('Layout').click();
+  await canvas.waitFor();
   await button('Redo').click();
   await button('Place through via').click();
   await page.getByRole('combobox', { name: 'Via placement net', exact: true }).click();
@@ -652,14 +661,14 @@ try {
   await canvas.press('Control+s');
   await page.waitForFunction(() => window.layoutSaveCount === 2);
   assert.deepEqual(sourceProject(parseProject(saved)), drawn);
-  await button('Git').click();
-  const history = page.getByRole('dialog', { name: 'Git', exact: true });
-  await history.getByRole('region', { name: 'Git', exact: true }).waitFor();
+  await button('Review mode').click();
+  const history = page.getByRole('region', { name: 'Design history', exact: true });
+  await history.waitFor();
   await page.keyboard.press('Escape');
   await history.waitFor({ state: 'hidden' });
   assert.ok(await canvas.isVisible(), 'Closing Git returns to Layout.');
   await canvas.press('Escape');
-  await runCanvasAction(page, 'Fit board to canvas');
+  await runCanvasAction(page, 'Fit board');
   await page.waitForFunction(
     () => document.querySelectorAll('.project-navigation .dirty-dot').length === 0,
   );
@@ -678,17 +687,22 @@ try {
   await page.mouse.move(100, 100);
   await page.screenshot({ path: `${uiOutput}/layout-dark-compact.png` });
   const tools = page.locator('.layout-toolbar');
-  const lastAction = await tools.locator('button:visible').last().boundingBox();
+  const lastAction = tools.locator('button:visible').last();
   const toolbarBounds = await tools.boundingBox();
+  await gridDensity.scrollIntoViewIfNeeded();
   const gridBounds = await gridDensity.boundingBox();
-  const statusBounds = await page.locator('.layout-status').boundingBox();
+  const footerBounds = await gridDensity.locator('xpath=ancestor::footer').boundingBox();
   assert.ok(
-    gridBounds.x + gridBounds.width <= statusBounds.x + statusBounds.width,
-    'Grid density remains visible in compact windows.',
+    Math.abs(gridBounds.x + gridBounds.width - footerBounds.x - footerBounds.width + 4) <= 1 &&
+      gridBounds.y >= footerBounds.y &&
+      gridBounds.y + gridBounds.height <= footerBounds.y + footerBounds.height,
+    'Grid is reachable at the right edge of the compact drawing footer.',
   );
+  await lastAction.scrollIntoViewIfNeeded();
+  const lastBounds = await lastAction.boundingBox();
   assert.ok(
-    lastAction.x + lastAction.width <= toolbarBounds.x + toolbarBounds.width + 1,
-    'All toolbar actions fit compact windows.',
+    lastBounds.x + lastBounds.width <= toolbarBounds.x + toolbarBounds.width + 1,
+    'The last toolbar action remains reachable in compact windows.',
   );
   const sidebar = await button('Toggle right sidebar').boundingBox();
   assert.ok(sidebar.x + sidebar.width <= 1000, 'The mode row fits compact windows.');
@@ -781,6 +795,7 @@ try {
   );
   assert.deepEqual(placed.schematic.wires, withoutPCB.schematic.wires);
   await button('Layout').click();
+  await canvas.waitFor();
   await button('Undo').click();
   await button('Source').click();
   assert.equal(

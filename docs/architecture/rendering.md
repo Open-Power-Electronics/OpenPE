@@ -14,6 +14,10 @@ device. Hiding a surface releases targets, buffers and the device. Revealing it
 starts a new session. Pending initialization cannot publish to a retired
 surface.
 
+On a fresh Schematic canvas, the first nonzero pane measurement sets the
+viewport before the drawing mounts. This avoids laying out the full sheet
+twice. Restored viewports already have a pose.
+
 Resizing the window or [editor panes](../design/shell.md#split-editor) preserves the drawing center and scale. Resizing a Properties dock keeps the drawing under the same screen pixels.
 
 `drawing/batch.ts` packs GPU instances and triangulates display polygons.

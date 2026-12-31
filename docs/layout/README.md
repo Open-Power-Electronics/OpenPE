@@ -29,7 +29,8 @@ For board analysis, see [DRC](../rules/drc.md), [Layout Parasitics](../plugins/l
 
 ## Layout tools and navigation
 
-Lazy Layout stays mounted with selection, camera and tool preferences. Hidden
+Layout prepares its [initial drawing](rendering.md#saved-copper-and-display-workers)
+during project opening and retains selection, camera and tool preferences. Hidden
 presentation defers rebuilding until reveal, while Core/query/synchronization
 state stays current. Leaving cancels gestures; modal input suspension retains
 them. Display/navigation state stays outside native content, undo and dirty state.

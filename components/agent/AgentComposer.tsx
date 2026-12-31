@@ -1,10 +1,12 @@
 'use client';
 import {
   useCallback,
+  useEffect,
   useId,
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
   type KeyboardEvent,
   type Ref,
@@ -27,7 +29,8 @@ import type { ContextUsage, ReasoningEffort } from '@/lib/agent/chat-stream';
 import type { DeepSeekReasoningPreference } from '@/lib/workspace-state';
 import { smartPunctuationEdit } from '@/lib/appearance';
 import Select from '../Select';
-import ModelSelect, { useAgentModelCatalog } from './ModelSelect';
+import ModelSelect from './ModelSelect';
+import { agentModelCatalog, type CatalogSnapshot } from './model-catalog';
 import useRetiringConversationControl from './useRetiringConversationControl';
 import { imageExtensions, textExtensions } from '@/lib/agent/files';
 import { guardButtonActivation } from '../button-activation';
@@ -115,6 +118,7 @@ export type AgentComposerProps = CompletionProps & {
   available: boolean;
   active?: boolean;
   agentAvailabilityKnown?: boolean;
+  agentDetectionFailed?: boolean;
   requiresAgent?: boolean;
   effort: ReasoningEffort;
   setEffort: (value: ReasoningEffort) => void;
@@ -165,16 +169,42 @@ type ComposerModelProps = Pick<
   | 'requiresAgent'
 >;
 
-export function useComposerModel({
-  provider,
-  available,
-  model,
-  observedModel,
-  effort,
-  deepseekReasoning,
-  requiresAgent = true,
-}: ComposerModelProps) {
-  const catalog = useAgentModelCatalog({ provider, available, value: model, observedModel });
+const noCatalog = () => null;
+export function useComposerModel(props: ComposerModelProps) {
+  const { provider, available, model } = props;
+  const store = agentModelCatalog(provider);
+  const snapshot = useSyncExternalStore(
+    store.subscribe,
+    available ? store.snapshot : noCatalog,
+    noCatalog,
+  );
+  useEffect(() => {
+    if (available && !snapshot) store.load(model);
+  }, [store, available, snapshot, model]);
+  const selection = resolveComposerModel(props, snapshot);
+  const target = selection.catalog.reasoningTarget;
+  useEffect(() => {
+    if (target) return store.watchReasoning(target);
+  }, [store, target]);
+  return selection;
+}
+
+export function resolveComposerModel(
+  {
+    provider,
+    available,
+    model,
+    observedModel,
+    effort,
+    deepseekReasoning,
+    requiresAgent = true,
+  }: ComposerModelProps,
+  snapshot: CatalogSnapshot,
+) {
+  const catalog = {
+    ...agentModelCatalog(provider).selection(model, observedModel, snapshot),
+    loading: available && !snapshot?.catalog && !snapshot?.error,
+  };
   const selected = catalog.selected;
   const modelEfforts = selected?.efforts ?? null;
   const reasoning = selected?.deepseekReasoning;
@@ -194,8 +224,7 @@ export function useComposerModel({
       catalog.loading ||
       catalog.reasoningLoading ||
       Boolean(catalog.reasoningError) ||
-      (!selected && !usesNativeModel) ||
-      selected?.textInput === false);
+      (!selected && !usesNativeModel));
   const effectiveEffort = modelEfforts?.length
     ? modelEfforts.includes(effort)
       ? effort
@@ -232,6 +261,7 @@ export function AgentComposerControls({
   selection,
   active = true,
   agentAvailabilityKnown = true,
+  agentDetectionFailed = false,
   setEffort,
   setDeepSeekReasoning,
   approvalMode,
@@ -331,16 +361,19 @@ export function AgentComposerControls({
   }, [field]);
   const retainExpandControl = useRetiringConversationControl(expandableDraft, focusDraft);
   const retainUsageControl = useRetiringConversationControl(active, focusDraft);
+  const measureInput = expandableDraft && input.length > 0;
   useLayoutEffect(() => {
     const element = field.current;
-    if (!expandableDraft || !element) return;
+    if (!measureInput || !element) return;
     const observer = new ResizeObserver(measureDraft);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [expandableDraft, field, measureDraft]);
+  }, [measureInput, field, measureDraft]);
   useLayoutEffect(() => {
-    if (!input) setDraftExpanded(false);
-    if (expandableDraft) measureDraft();
+    if (!input) {
+      setDraftExpanded(false);
+      setDraftOverflows(false);
+    } else if (expandableDraft) measureDraft();
   }, [input, expandableDraft, draftExpanded, measureDraft]);
   const expandLabel = draftExpanded ? 'Collapse draft' : 'Expand draft';
   function guardAction(event: KeyboardEvent<HTMLButtonElement>) {
@@ -373,8 +406,10 @@ export function AgentComposerControls({
   let availabilityAction: { label: string; run: () => void } | undefined;
   if (requiresAgent && !catalog.loading) {
     if (!available) {
-      if (agentAvailabilityKnown) {
-        availabilityText = `${name} is unavailable.`;
+      if (agentAvailabilityKnown || agentDetectionFailed) {
+        availabilityText = agentDetectionFailed
+          ? `Could not check ${name}.`
+          : `${name} is unavailable.`;
         if (onAgentSettings) availabilityAction = { label: 'Agent settings', run: onAgentSettings };
       }
     } else if (catalog.error || (!usesNativeModel && !catalog.models.length)) {
@@ -383,6 +418,7 @@ export function AgentComposerControls({
           ? catalog.error
           : 'Could not load models.'
         : 'No models available.';
+      availabilityAction = { label: 'Retry models', run: catalog.retryCatalog };
     } else if (catalog.reasoningLoading) {
       placeholderStatus = 'Loading reasoning options…';
     } else if (catalog.reasoningError) {
@@ -716,6 +752,7 @@ export function AgentComposerControls({
             }
             error={catalog.error}
             showErrorIcon={!requiresAgent}
+            retryCatalog={catalog.retryCatalog}
             composing={composing}
             onModelChange={setModel}
             effortOptions={effortOptions}

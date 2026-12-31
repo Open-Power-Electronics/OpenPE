@@ -38,7 +38,7 @@ An active tag marks matching references in the displayed native file without scr
 
 Use line numbers/folding/brackets/two-space indent, semantic syntax, three-depth bracket colours/matching underline. Symbolic fold controls retain concise hover labels and accessible names. Indent lines or 8% rainbow blocks retain whitespace dots/tab arrows without decorating string contents. Line numbers and whitespace are enabled; lines do not wrap. Presentation never enters copied/saved text. Source uses independent code typography; Escape then Tab can leave focus.
 
-Hidden clean Source defers presentation until reveal; drafts/explicit observations remain current. Export applies valid drafts first; picker cancellation retains those accepted edits/undo while preserving destination/baseline.
+Drafts and explicit observations remain current. Export applies valid drafts first. Picker cancellation retains those accepted edits and undo while preserving the destination and baseline.
 
 ## Source transactions
 
@@ -90,8 +90,10 @@ Source edits every loaded native text file using bundled CodeMirror
 JSON/S-expression/plain-text modes. UTF-8
 primary files and byte-preserved Latin-1 auxiliary files retain their encoding.
 Each file keeps drafts, text history, selection and scroll across switches,
-including invalid drafts. Hidden clean Source defers native materialization;
-reveal and explicit observations read the current Core baseline.
+including invalid drafts. Opening a clean project initializes CodeMirror from
+Core's native files without browsing the project directory. Later hidden
+edits defer clean presentation updates. Reveal and explicit observations
+read the current Core baseline.
 
 KiCad and OpenSCAD fold markers search only the currently parsed CodeMirror
 syntax tree. A closing bracket beyond that tree can become a fold target

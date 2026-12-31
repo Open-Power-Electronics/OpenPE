@@ -34,9 +34,9 @@ export async function createAgentCliSettings(dataDir, options = {}) {
   }
   return {
     selection,
-    resolve(id) {
+    resolve(id, options = {}) {
       if (loadError) throw loadError;
-      return resolveAgent(id, { selectedPath: selection(id) });
+      return resolveAgent(id, { selectedPath: selection(id), signal: options.signal });
     },
     describe(id) {
       if (!isAgentProvider(id)) throw new Error('Unknown agent.');

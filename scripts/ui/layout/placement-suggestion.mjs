@@ -558,7 +558,7 @@ try {
     else await harness.click();
     await settings.waitFor({ state: 'hidden' });
     assert.equal(await page.evaluate(() => window.rawEntries), index + 1);
-    await page.getByRole('heading', { name: 'Raw KiCad', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Direct Mode', exact: true }).waitFor();
     assert.equal(await rawHarness.getAttribute('aria-checked'), 'false');
     if (!index) {
       await assertCompositionGuard(rawHarness);

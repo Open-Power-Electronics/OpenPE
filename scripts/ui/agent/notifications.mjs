@@ -595,10 +595,10 @@ try {
   await page.keyboard.press('Escape');
   await presented('first');
   await session('second');
-  await clickWhileInSettings('Enter Raw KiCad before leaving Settings');
+  await clickWhileInSettings('Enter Direct Mode before leaving Settings');
   const harness = page.getByRole('switch', { name: 'OpenPE harness' });
   await harness.click();
-  await page.getByRole('heading', { name: 'Raw KiCad' }).waitFor();
+  await page.getByRole('heading', { name: 'Direct Mode' }).waitFor();
   await harness.click();
   await presented('first');
   // Quit replaces Settings with a save review. Cancelling quit cannot replay the click.

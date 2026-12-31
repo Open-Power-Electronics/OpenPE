@@ -213,7 +213,7 @@ test('live work starts expanded and completed work stays collapsed without an at
 });
 
 for (const rawMode of [false, true]) {
-  test(`${rawMode ? 'Raw KiCad' : 'Workbench'} delivers answers to native Agent tools in the same run`, async (t) => {
+  test(`${rawMode ? 'Direct Mode' : 'Workbench'} delivers answers to native Agent tools in the same run`, async (t) => {
     for (const provider of ['codex', 'claude', 'deepseek', 'pi'] as const)
       await t.test(provider, async () => {
         const directory = await mkdtemp(path.join(os.tmpdir(), 'openpe-questions-test-'));

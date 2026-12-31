@@ -311,7 +311,7 @@ app.whenReady().then(async () => {
     handle(channel, handler) {
       ipcMain.handle(channel, async (event, ...args) => {
         trusted(event);
-        if (rawMode) throw new Error('This action is unavailable in Raw KiCad mode.');
+        if (rawMode) throw new Error('This action is unavailable in Direct Mode.');
         if (installingUpdate) throw new Error('OpenPE is preparing to restart.');
         ++nativeRequests;
         try {
@@ -364,7 +364,7 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('openpe:set-raw-kicad-mode', (event, value) => {
     trusted(event);
-    if (typeof value !== 'boolean') throw new Error('Invalid Raw KiCad mode.');
+    if (typeof value !== 'boolean') throw new Error('Invalid Direct Mode.');
     if (value === rawMode) return;
     if (nativeRequests || rawPicker || (value && closePending))
       throw new Error(
@@ -377,18 +377,18 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('openpe:choose-raw-kicad-files', async (event) => {
     trusted(event);
-    if (!rawMode || rawPicker) throw new Error('The Raw KiCad file picker is unavailable.');
+    if (!rawMode || rawPicker) throw new Error('The Direct Mode file picker is unavailable.');
     const epoch = rawEpoch;
     rawPicker = true;
     try {
       const result = await dialog.showOpenDialog(win, {
-        title: 'Choose raw KiCad files',
+        title: 'Choose files for Direct Mode',
         buttonLabel: 'Choose files',
         filters: [{ name: 'KiCad files', extensions: service.rawKiCadExtensions }],
         properties: ['openFile', 'multiSelections'],
       });
       trusted(event);
-      if (epoch !== rawEpoch) throw new Error('The Raw KiCad mode changed while choosing files.');
+      if (epoch !== rawEpoch) throw new Error('Direct Mode changed while choosing files.');
       return result.canceled ? null : await service.selectRawKiCadFiles(result.filePaths);
     } finally {
       rawPicker = false;
@@ -751,15 +751,25 @@ app.whenReady().then(async () => {
     trusted(event);
     return fileGrants.create();
   });
-  workbenchIpc.handle('openpe:open-default-example', async (event, key, progressRequestId) => {
+  workbenchIpc.handle('openpe:open-default-example', async (event, key, progressRequestId, prepare) => {
     trusted(event);
+    if (prepare !== undefined && (prepare !== true || progressRequestId === undefined))
+      throw new Error('Invalid example snapshot request.');
     const onProgress = openProgress(event, progressRequestId);
     const origin = rendererOrigin;
     const checkOrigin = () => {
       trusted(event);
       if (origin !== rendererOrigin) throw new Error(openChangedMessage);
     };
-    const opened = await exampleProjects.openDefault(key, { generation: origin, checkOrigin, onProgress });
+    const onSnapshot = prepare
+      ? (source) => {
+          checkOrigin();
+          event.senderFrame.send('openpe:example-snapshot', progressRequestId, source);
+        }
+      : undefined;
+    const opened = await exampleProjects.openDefault(key, {
+      generation: origin, checkOrigin, onProgress, onSnapshot,
+    });
     checkOrigin();
     const file = fileGrants.location(opened.fileId);
     await rememberRecent(file);
@@ -821,8 +831,10 @@ app.whenReady().then(async () => {
     trusted(event);
     return history.read(fileId, id);
   });
-  workbenchIpc.handle('openpe:history-create', (event, { fileId, source, message }) => {
+  workbenchIpc.handle('openpe:history-create', (event, request) => {
     trusted(event);
+    const { fileId, source, message, ...extra } = request;
+    if (Object.keys(extra).length) throw new Error('Invalid version history request.');
     return history.create(fileId, source, message);
   });
   function requestUpdateRestart() {

@@ -7,6 +7,7 @@ import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { performance } from 'node:perf_hooks';
 import {
+  agentModelLimit,
   agentName,
   validAgentModelId,
   validDeepSeekReasoningEffort,
@@ -21,6 +22,8 @@ import { assertContainedPath, canonicalDirectory } from '../host-path.cjs';
 import { stopOwnedProcess } from '../owned-process.mjs';
 import { createEventNormalizer } from './events.mjs';
 import { verifyAntigravity } from './provider-runtime.mjs';
+import { acpSelectOptions } from './acp-options.mjs';
+import { optionalModelWaitMs } from './catalog.mjs';
 import {
   antigravityServers,
   antigravityToolGate,
@@ -46,6 +49,7 @@ const acpToolEchoLimit = 2 * agentCapabilityLimits.resultBytes + 16 * 1024 * 102
 const projectToolNames = new Set(agentCapabilityTools.map(({ name }) => name));
 const acpPhase = new Map([
   ['initialize', 'startup'],
+  ['session/options', 'model discovery'],
   ['session/new', 'ACP session creation'],
   ['session/set_config_option', 'model selection'],
   ['session/prompt', 'the model turn'],
@@ -204,15 +208,12 @@ function reasoningCatalog(session) {
     controls.length !== 1 ||
     category !== 'thought_level' ||
     type !== 'select' ||
-    !validDeepSeekReasoningEffort(currentValue) ||
-    !Array.isArray(options) ||
-    !options.length ||
-    options.length > 64
+    !validDeepSeekReasoningEffort(currentValue)
   ) {
     throw invalid();
   }
   const values = new Set();
-  const choices = options.map((option) => {
+  const choices = acpSelectOptions(options, 64, invalid).map((option) => {
     if (
       !option ||
       !validDeepSeekReasoningEffort(option.value) ||
@@ -235,31 +236,21 @@ function reasoningCatalog(session) {
 }
 
 function modelCatalog(provider, session) {
-  const options = session.configOptions?.find((option) => option.id === 'model');
-  function flatten(entries) {
-    if (entries === undefined) return [];
-    if (!Array.isArray(entries)) throw new Error('Agent returned an invalid model catalog.');
-    const result = [],
-      queue = entries.map((entry) => ({ entry, depth: 0 }));
-    let inspected = 0;
-    while (queue.length) {
-      const { entry, depth } = queue.shift();
-      if (++inspected > 1000 || depth > 16 || !entry || typeof entry !== 'object')
-        throw new Error('Agent model catalog exceeds its supported bounds.');
-      if (entry.options !== undefined) {
-        if (!Array.isArray(entry.options))
-          throw new Error('Agent returned an invalid model group.');
-        queue.push(...entry.options.map((entry) => ({ entry, depth: depth + 1 })));
-      } else result.push(entry);
-    }
-    return result;
-  }
+  const invalid = () => new Error('Agent returned an invalid or oversized model catalog.');
+  const controls = session.configOptions ?? [];
+  if (!Array.isArray(controls) || controls.some((entry) => !entry || typeof entry !== 'object'))
+    throw invalid();
+  const selectors = controls.filter((option) => option.id === 'model');
+  if (selectors.length > 1) throw invalid();
+  const [options] = selectors;
+  if (options?.type !== undefined && options.type !== 'select') throw invalid();
+  const entries = options ? acpSelectOptions(options.options, agentModelLimit, invalid) : [];
   const models = new Map();
-  for (const { value, name, description } of flatten(options?.options)) {
+  for (const { value, name, description } of entries) {
     if (!validAgentModelId(provider, value) || models.has(value)) continue;
     models.set(value, {
       id: value,
-      label: typeof name === 'string' && name.trim() ? name.slice(0, 100) : value,
+      label: typeof name === 'string' && name.trim() ? name.trim().slice(0, 100) : value,
       ...(typeof description === 'string' && { description: description.slice(0, 300) }),
     });
   }
@@ -283,17 +274,23 @@ function currentReasoning({ models, defaultModel }) {
   return models.find(({ id }) => id === defaultModel)?.deepseekReasoning ?? null;
 }
 
-async function selectModel(provider, call, sessionId, session, requested) {
-  const catalog = modelCatalog(provider, session);
+async function selectModel(
+  provider,
+  call,
+  sessionId,
+  session,
+  requested,
+  { catalog = modelCatalog(provider, session), timeoutMs } = {},
+) {
   if (requested === undefined) return { catalog, session };
   if (!catalog.models.some(({ id }) => id === requested))
     throw new Error('The selected model is not advertised by this Agent.');
   if (catalog.defaultModel === requested) return { catalog, session };
-  const updated = await call('session/set_config_option', {
-    sessionId,
-    configId: 'model',
-    value: requested,
-  });
+  const updated = await call(
+    'session/set_config_option',
+    { sessionId, configId: 'model', value: requested },
+    timeoutMs,
+  );
   const configured = modelCatalog(provider, updated ?? {});
   if (
     configured.defaultModel !== requested ||
@@ -598,6 +595,16 @@ async function withACPSession(provider, signal, options, task) {
       });
       if (initialized?.protocolVersion !== 1)
         throw new Error('This Agent does not support ACP version 1.');
+      const preflight = initialized.agentCapabilities?.sessionCapabilities?.options;
+      if (options.listOnly && preflight != null) {
+        if (typeof preflight !== 'object' || Array.isArray(preflight))
+          throw new Error('Agent returned invalid session capabilities.');
+        const result = await call('session/options', { cwd: workspace.directory });
+        signal.throwIfAborted();
+        if (!Array.isArray(result?.configOptions))
+          throw new Error('Agent returned an invalid model catalog.');
+        return await task({ session: result });
+      }
       const params = {
         cwd: workspace.directory,
         mcpServers,
@@ -630,21 +637,39 @@ async function withACPSession(provider, signal, options, task) {
 }
 
 export async function listACPModels(provider, signal, options) {
-  return withACPSession(provider, signal, options, async ({ call, session, sessionId }) => {
+  const requested = options.model ?? options.preferredModel;
+  const discovery = { ...options, listOnly: requested === undefined };
+  return withACPSession(provider, signal, discovery, async ({ call, session, sessionId }) => {
     const catalog = modelCatalog(provider, session);
-    if (options.model === undefined || options.model === catalog.defaultModel) return catalog;
-    const { catalog: configured } = await selectModel(
-      provider,
-      call,
-      sessionId,
-      session,
-      options.model,
-    );
-    const selected = configured.models.find(({ id }) => id === options.model);
-    return {
-      ...catalog,
-      models: catalog.models.map((model) => (model.id === options.model ? selected : model)),
-    };
+    if (requested === undefined) return catalog;
+    // A saved preference may have disappeared since the last launch. Keep the
+    // original choices visible, never substitute a model or submit a prompt.
+    const preferred = options.preferredModel !== undefined;
+    if (preferred && !catalog.models.some(({ id }) => id === requested)) return catalog;
+    let configured;
+    try {
+      const result = await selectModel(provider, call, sessionId, session, requested, {
+        catalog,
+        // A saved choice is optional for the first list. An explicit retry
+        // still needs the exact model and gets the normal ACP request timeout.
+        timeoutMs: preferred
+          ? Math.min(options.timeoutMs || optionalModelWaitMs, optionalModelWaitMs)
+          : undefined,
+      });
+      configured = result.catalog;
+    } catch (error) {
+      if (!preferred || signal.aborted) throw error;
+      return { ...catalog, reasoningUnavailable: requested };
+    }
+    if (configured === catalog) return catalog;
+    // Applying a choice may expose more models. Keep the original default,
+    // order and model-specific controls from the first response.
+    const models = new Map(catalog.models.map((item) => [item.id, item]));
+    for (const item of configured.models)
+      if (item.id === requested || !models.has(item.id)) models.set(item.id, item);
+    if (models.size > agentModelLimit)
+      throw new Error('Agent returned an oversized model catalog.');
+    return { ...catalog, models: [...models.values()] };
   });
 }
 

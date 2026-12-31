@@ -834,6 +834,67 @@ test('Codex discovery keeps hidden and new models across pages and describes inp
   await assertStopped(cwd);
 });
 
+test('model discovery completes long Codex pagination alongside config and bounded large Claude catalogs', async (t) => {
+  const cwd = await temporaryDirectory(t, 'long-catalog');
+  const codex = await listAgentModels('codex', cwd, t.signal, {
+    resolve: resolver('catalog-many'),
+  });
+  assert.equal(codex.models.length, 1200);
+  assert.equal(codex.defaultModel, 'vendor/model-1199');
+  assert.equal(codex.models[1199].label, codex.defaultModel);
+  assert.deepEqual(codex.models[0].efforts, ['high']);
+  await assertStopped(cwd);
+  const claude = await listAgentModels('claude', cwd, t.signal, {
+    resolve: resolver('claude-catalog-many'),
+  });
+  assert.equal(claude.models.length, 720);
+  assert.equal(claude.models[719].id, 'vendor/claude-719');
+  assert.equal(claude.models[719].description.length, 300);
+  await assertStopped(cwd);
+});
+
+test('a stalled optional Codex default never hides a complete list, incomplete or cyclic lists fail privately', async (t) => {
+  const cwd = await temporaryDirectory(t, 'catalog-default');
+  const models = await listAgentModels('codex', cwd, t.signal, {
+    resolve: resolver('catalog-stalled-config'),
+  });
+  assert.equal(models.models.length, 4);
+  assert.equal(models.defaultModel, null);
+  await assertStopped(cwd);
+  for (const [mode, reason] of [
+    ['catalog-loop', /supported size/],
+    ['catalog-error', /Could not load Codex/],
+  ] as const) {
+    await assert.rejects(
+      listAgentModels('codex', cwd, t.signal, { resolve: resolver(mode) }),
+      (error: Error) => {
+        assert.match(error.message, reason);
+        assert.doesNotMatch(error.message, /secret|private/);
+        return true;
+      },
+    );
+    await assertStopped(cwd);
+  }
+});
+
+test('Codex preserves a complete list on clean EOF without config and rejects a crash', async (t) => {
+  const cwd = await temporaryDirectory(t, 'catalog-eof');
+  const result = await listAgentModels('codex', cwd, t.signal, {
+    resolve: resolver('catalog-eof'),
+  });
+  assert.equal(result.defaultModel, null);
+  assert.deepEqual(
+    result.models.map((item: any) => item.id),
+    ['fixture'],
+  );
+  await assertStopped(cwd);
+  await assert.rejects(
+    listAgentModels('codex', cwd, t.signal, { resolve: resolver('catalog-crash') }),
+    /CLI stopped/,
+  );
+  await assertStopped(cwd);
+});
+
 test('Claude discovers concrete models, deduplicates resolutions and preserves effort capabilities without account metadata', async (t) => {
   const cwd = await temporaryDirectory(t, 'claude-models');
   const result = await listAgentModels('claude', cwd, new AbortController().signal, {
@@ -881,10 +942,21 @@ test('Claude discovers concrete models, deduplicates resolutions and preserves e
   await assertStopped(cwd);
 });
 
+test('Claude exposes a concrete model resolved only by Default without choosing it implicitly', async (t) => {
+  const cwd = await temporaryDirectory(t, 'claude-resolved-default');
+  const result = await listAgentModels('claude', cwd, t.signal, {
+    resolve: resolver('claude-catalog-default-only'),
+  });
+  assert.equal(result.defaultModel, null);
+  assert.deepEqual(result.models, [
+    { id: 'claude-fixture-opus-1', label: 'claude-fixture-opus-1', description: 'claude-fixture-opus-1' },
+  ]);
+  await assertStopped(cwd);
+});
+
 test('Claude concrete model discovery rejects malformed resolutions, missing models and conflicting effort metadata', async (t) => {
   for (const [mode, expected] of [
     ['claude-catalog-unresolved-only', /no concrete model IDs/],
-    ['claude-catalog-default-only', /no concrete model IDs/],
     ['claude-catalog-invalid-resolved', /invalid resolved model ID/],
     ['claude-catalog-null-resolved', /invalid resolved model ID/],
     ['claude-catalog-conflicting-effort', /conflicting model effort metadata/],

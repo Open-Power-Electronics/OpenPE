@@ -325,6 +325,7 @@ export default function RuleSettings({
   return (
     <Dialog
       title="Rules"
+      allowFullscreen
       icon={<ClipboardCheck size={20} />}
       onClose={onClose}
       footer={

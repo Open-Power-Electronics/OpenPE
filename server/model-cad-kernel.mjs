@@ -293,6 +293,10 @@ function modelCadEnvironment(runtime, stage) {
 
 async function runCadGeometry(source, signal, resourceRoot, collect) {
   const runtime = await engineeringResources(signal, resourceRoot);
+  return runVerifiedGeometry(source, signal, runtime, collect);
+}
+
+async function runVerifiedGeometry(source, signal, runtime, collect) {
   signal.throwIfAborted();
   const stage = await mkdtemp(path.join(tmpdir(), 'openpe-model-cad-'));
   try {
@@ -361,15 +365,48 @@ async function runCadGeometry(source, signal, resourceRoot, collect) {
   }
 }
 
+async function readStep(read, file, budget) {
+  const bytes = await read(file, budget);
+  if (
+    !bytes.subarray(0, 100).toString('ascii').includes('ISO-10303-21;') ||
+    !bytes.subarray(-100).toString('ascii').includes('END-ISO-10303-21;')
+  )
+    throw failure('Geometry preparation did not produce a complete STEP artifact.');
+  return bytes;
+}
+
 export async function runModelCadStep(source, signal = new AbortController().signal, resourceRoot) {
-  return runCadGeometry(source, signal, resourceRoot, async (read) => {
-    const bytes = await read('enclosure.step', 30_000_000);
-    if (
-      !bytes.subarray(0, 100).toString('ascii').includes('ISO-10303-21;') ||
-      !bytes.subarray(-100).toString('ascii').includes('END-ISO-10303-21;')
-    )
-      throw failure('Geometry preparation did not produce a complete STEP artifact.');
-    return bytes;
+  return runCadGeometry(source, signal, resourceRoot, (read) =>
+    readStep(read, 'enclosure.step', 30_000_000),
+  );
+}
+
+// Verification belongs to this one, fully validated request. Never retain
+// the runtime across requests or take resource paths from the renderer.
+async function openingKernel(signal, resourceRoot) {
+  const runtime = await engineeringResources(signal, resourceRoot);
+  return (objects) => openingSteps(objects, signal, runtime);
+}
+
+async function openingSteps(objects, signal, runtime) {
+  const lines = [];
+  const files = objects.map((object, index) => {
+    if (index) lines.push('Delete Model;');
+    lines.push('SetFactory("OpenCASCADE");');
+    appendModelCadShape(lines, modelCadShape(object), `preview${index}`);
+    const file = `preview${index}.step`;
+    lines.push(`Save "${file}";`);
+    return file;
+  });
+  return runVerifiedGeometry(lines.join('\n') + '\n', signal, runtime, async (read) => {
+    const steps = [];
+    let remaining = 30_000_000;
+    for (const file of files) {
+      const step = await readStep(read, file, remaining);
+      remaining -= step.length;
+      steps.push(step);
+    }
+    return steps;
   });
 }
 
@@ -454,68 +491,118 @@ function previewMeshes(input) {
 
 /**
  * Bounded, retryable local preview cache; native shape data is the only input.
- * @param {{resourceRoot?: string, createStep?: typeof runModelCadStep,
+ * @param {{resourceRoot?: string, createStep?: typeof runModelCadStep, openKernel?: typeof openingKernel,
  * parseStep?: (bytes: Uint8Array, signal: AbortSignal) => Promise<{meshes: unknown}>}} [options]
  */
 export function createModelCadPreviewService({
   resourceRoot,
   createStep = runModelCadStep,
+  openKernel = openingKernel,
   parseStep,
 } = {}) {
   const parsers = parseStep ? null : createStepParserPool();
   const parse = parseStep ?? ((bytes, signal) => parsers.run(bytes, signal));
   const cache = new Map();
-  const active = new Set();
-  let closed = false,
+  const shutdown = new AbortController();
+  let active = 0,
     cacheBytes = 0;
+  function describe(input) {
+    const object = validateModelCadObject(structuredClone(input));
+    const shapeKey = modelCadGeometryKey(object);
+    const key = createHash('sha256').update(shapeKey).digest('hex');
+    return { object, shapeKey, key };
+  }
+
+  function lookup({ key, shapeKey }) {
+    const cached = cache.get(key);
+    if (!cached || cached.result.shapeKey !== shapeKey) return;
+    cache.delete(key);
+    cache.set(key, cached);
+    return cached.result;
+  }
+
+  function store({ key, shapeKey }, converted) {
+    const { meshes, values } = previewMeshes(converted.meshes);
+    const result = { shapeKey, meshes };
+    const size = JSON.stringify(result).length * 2 + values * 8;
+    if (size <= 64 * 1024 * 1024) {
+      // Another consumer can finish an identical shape during conversion.
+      if (cache.has(key)) {
+        cacheBytes -= cache.get(key).size;
+        cache.delete(key);
+      }
+      while (cache.size >= 16 || cacheBytes + size > 64 * 1024 * 1024) {
+        const first = cache.keys().next().value;
+        cacheBytes -= cache.get(first).size;
+        cache.delete(first);
+      }
+      cache.set(key, { size, result: structuredClone(result) });
+      cacheBytes += size;
+    }
+    return result;
+  }
+
+  async function generate(shapes, signal) {
+    const slots = shapes.length > 2 ? 2 : 1;
+    if (active + slots > 2)
+      throw failure('Two CAD previews are preparing. Retry after one finishes.');
+    active += slots;
+    const work = AbortSignal.any([signal, shutdown.signal]);
+    const convert = async (shape, bytes) => {
+      work.throwIfAborted();
+      const converted = await parse(bytes, work);
+      work.throwIfAborted();
+      return store(shape, converted);
+    };
+    let releaseParser;
+    try {
+      releaseParser = parsers?.prepare(active);
+      if (shapes.length === 1) {
+        const bytes = await createStep(modelCadStepGeometry(shapes[0].object), work, resourceRoot);
+        return await convert(shapes[0], bytes);
+      }
+      const createSteps = await openKernel(work, resourceRoot);
+      work.throwIfAborted();
+      const groups = Array.from({ length: slots }, (_, n) =>
+        shapes.filter((_, index) => index % slots === n),
+      );
+      // One parser per group. Even on failure the slots remain reserved
+      // until both jobs have finished and their staging areas are closed.
+      const results = await Promise.allSettled(
+        groups.map(async (group) => {
+          const steps = await createSteps(group.map((shape) => shape.object));
+          if (steps.length !== group.length) throw failure('Missing preview artifacts.');
+          for (const [index, bytes] of steps.entries()) await convert(group[index], bytes);
+        }),
+      );
+      for (const result of results) if (result.status === 'rejected') throw result.reason;
+    } finally {
+      releaseParser?.();
+      active -= slots;
+    }
+  }
+
   return {
     async preview(input, signal = new AbortController().signal) {
-      if (closed || signal.aborted) throw failure('Preview cancelled.');
+      if (shutdown.signal.aborted || signal.aborted) throw failure('Preview cancelled.');
       if (JSON.stringify(input)?.length > 512_000)
         throw failure('The preview request is too large.');
-      const object = validateModelCadObject(structuredClone(input));
-      const shapeKey = modelCadGeometryKey(object);
-      const key = createHash('sha256').update(shapeKey).digest('hex');
-      const cached = cache.get(key);
-      if (cached && cached.result.shapeKey === shapeKey) {
-        cache.delete(key);
-        cache.set(key, cached);
-        return structuredClone(cached.result);
-      }
-      if (active.size >= 2)
-        throw failure('Two CAD previews are preparing. Retry after one finishes.');
-      const control = new AbortController();
-      const abort = () => control.abort(signal.reason);
-      signal.addEventListener('abort', abort, { once: true });
-      if (signal.aborted) abort();
-      active.add(control);
-      try {
-        const source = modelCadStepGeometry(object);
-        const bytes = await createStep(source, control.signal, resourceRoot);
-        control.signal.throwIfAborted();
-        const converted = await parse(bytes, control.signal);
-        control.signal.throwIfAborted();
-        const { meshes, values } = previewMeshes(converted.meshes);
-        const result = { shapeKey, meshes };
-        const size = JSON.stringify(result).length * 2 + values * 8;
-        if (size <= 64 * 1024 * 1024) {
-          while (cache.size >= 16 || cacheBytes + size > 64 * 1024 * 1024) {
-            const first = cache.keys().next().value;
-            cacheBytes -= cache.get(first).size;
-            cache.delete(first);
-          }
-          cache.set(key, { size, result: structuredClone(result) });
-          cacheBytes += size;
-        }
-        return result;
-      } finally {
-        signal.removeEventListener('abort', abort);
-        active.delete(control);
-      }
+      const shape = describe(input);
+      const cached = lookup(shape);
+      return cached ? structuredClone(cached) : generate([shape], signal);
+    },
+    async prepare(objects, signal = new AbortController().signal) {
+      if (shutdown.signal.aborted || signal.aborted) throw failure('Preview cancelled.');
+      if (!Array.isArray(objects) || !objects.length || objects.length > 16 ||
+          JSON.stringify(objects).length > 512_000)
+        throw failure('Expected one to sixteen bounded CAD objects.');
+      const shapes = objects.map(describe);
+      const missing = new Map();
+      for (const shape of shapes) if (!lookup(shape)) missing.set(shape.shapeKey, shape);
+      if (missing.size) await generate([...missing.values()], signal);
     },
     close() {
-      closed = true;
-      for (const control of active) control.abort();
+      shutdown.abort();
       parsers?.close();
       cache.clear();
       cacheBytes = 0;

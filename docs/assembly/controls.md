@@ -24,7 +24,7 @@ a divider. Modeling commands use icons with tooltips and accessible names. The i
 
 Retain camera, projection, visibility and scene across view/project/Home; hidden views pause rendering and consume current data on reveal. Orthographic projection and silkscreen default on. Loading real STEP replaces approximate packages without resetting the camera; model resource diagnostics use the shared Error/Warning categories, and preview failures remain errors. Component loading shows the actual processed component count and current reference.
 
-In editable Assembly, loading and export progress occupy the flexible center of the bottom status row between the rule summary and Grid, without a canvas-top status overlay. Read-only and standalone previews without an editor footer retain inline progress. Visualization tab changes retain the scene and in-flight loading progress. A failed CAD preview shows a dismissible notice at the bottom right. Re-entering Assembly or showing CAD again retries the failed geometry. Unrelated bodies keep their own results.
+In editable Assembly, a gray notice at the lower right of the viewport shows the component loading state on the first line and the processed count, total and current reference on the second. It stays there while Render waits for components and lets pointer input reach the drawing. Operation errors take priority. Read-only and standalone previews without an editor footer retain inline progress. Visualization tab changes retain the scene and in-flight loading progress. A failed CAD preview shows a dismissible notice at the bottom right. Re-entering Assembly or showing CAD again retries the failed geometry. Unrelated bodies keep their own results.
 
 EMC uses its [pinned offline models](../components/models.md). Clicking an exposed board surface in Assembly selects Board and reveals Board thickness (mm), edited through the same validated PCB transaction and project undo. Layout does not show board thickness when nothing is selected. Board picks respect occlusion and the body selection filter. The thickness draft remains mounted while docks/views are hidden; pending Source/close/stale board state blocks writes.
 
@@ -145,7 +145,7 @@ Show **Angle** in degrees on rotatable XY cuts and list nonzero angles with the 
 
 ### Ground and workplane grids
 
-Use **Grid** in the footer during any Assembly tool. Spacing starts at 0.5 mm. Choose 0.5, 1, 2, 5 or 10 mm, or Off. Assembly saves its own spacing and shares grid visibility with Schematic and Layout. Changing the grid preserves the camera, geometry and CAD’s 0.5 mm snap.
+Use **Grid** in the [drawing footer](../design/controls.md#toolbars-and-tool-settings) during any Assembly tool. Spacing starts at 0.5 mm. Choose 0.5, 1, 2, 5 or 10 mm, or Off. Assembly saves its own spacing and shares grid visibility with Schematic and Layout. Changing the grid preserves the camera, geometry and CAD’s 0.5 mm snap.
 
 | Phase | Display |
 | --- | --- |

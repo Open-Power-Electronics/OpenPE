@@ -111,6 +111,11 @@ test('Antigravity retains its ACP process with fresh tools and no transcript rep
 test('Antigravity reads model-specific ACP thinking levels and preserves its catalog default', async () => {
   const catalog = await list('read', 'model two');
   assert.equal(catalog.defaultModel, 'model one');
+  const saved = await listAgentModels('antigravity', process.cwd(), new AbortController().signal, {
+    ...setup('grouped'),
+    preferredModel: 'model two',
+  });
+  assert.deepEqual(saved, catalog);
   assert.deepEqual(
     catalog.models.map(({ efforts }: { efforts?: string[] }) => efforts),
     [

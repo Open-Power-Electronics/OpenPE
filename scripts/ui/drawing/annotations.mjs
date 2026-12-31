@@ -156,7 +156,8 @@ try {
   };
   const checkMode = async (name) => {
     const current = modes.getByRole('button', { name: `${name} mode`, exact: true, pressed: true });
-    const other = modes.getByRole('button', { pressed: false });
+    const other = modes.getByRole('button', { name: name === 'Interaction' ? 'Annotation mode' : 'Interaction mode', pressed: false });
+    await modes.getByRole('button', {name:'Review mode', pressed:false}).waitFor();
     await current.waitFor();
     await page.mouse.move(0, 0);
     await page
@@ -224,9 +225,22 @@ try {
     await checkMode('Annotation');
     const tools = page.getByRole('toolbar', { name: 'Annotation tools' });
     assert.equal((await tools.innerText()).trim(), '');
-    assert.equal(await tools.getByRole('button').count(), 6);
+    assert.equal(await tools.getByRole('button').count(), 7);
     assert.equal(await button('View annotations').count(), 0);
     const toolbarBox = await tools.boundingBox();
+    const grip = tools.getByRole('button', { name: 'Move annotation toolbar' });
+    const handle = await grip.boundingBox();
+    await page.mouse.move(handle.x + 8, handle.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(handle.x - 16, handle.y - 40, { steps: 4 });
+    await page.mouse.up();
+    const moved = await tools.boundingBox();
+    assert.equal(moved.y, toolbarBox.y - 52);
+    assert.ok(moved.x <= toolbarBox.x);
+    await grip.dispatchEvent('keydown', { key: 'Home', keyCode: 229 });
+    assert.deepEqual(await tools.boundingBox(), moved);
+    await grip.dblclick();
+    assert.deepEqual(await tools.boundingBox(), toolbarBox);
     const modesBox = await modes.boundingBox();
     assert.ok(toolbarBox.y + toolbarBox.height < modesBox.y);
     await page.screenshot({path: `${uiOutput}/annotation-status-` + view + '.png'});
@@ -520,7 +534,7 @@ try {
       const matrix = svg.getScreenCTM();
       return matrix && Math.round((Math.hypot(matrix.a, matrix.b) / (96 / 25.4)) * 100) === zoom;
     }, percent);
-  await runCanvasAction(page, 'Actual size (100%)');
+  await runCanvasAction(page, 'Actual size');
   for (const zoom of [100, 144]) {
     if (zoom !== 100) {
       await layoutCanvas.press('Escape');
@@ -612,7 +626,7 @@ try {
   await layoutFilters.getByRole('checkbox', { name: 'All items', exact: true }).check();
   await closeDisplayDrawer(page, 'Selection');
   await layoutCanvas.press('Escape');
-  await runCanvasAction(page, 'Fit board to canvas');
+  await runCanvasAction(page, 'Fit board');
   await selectCanvasMode(page, 'Interaction');
   await button('Source').click();
   assert.deepEqual(await readNativeFiles(page), nativeBaseline);
@@ -1165,11 +1179,11 @@ try {
   await selectCanvasMode(page, 'Interaction');
   const assemblyMenu = await openCanvasContextMenu(page);
   await assertContextMenuGroups(assemblyMenu, [
-    ['Pan 3D view', 'Fit 3D board', 'Actual size (100%)', 'Zoom in', 'Zoom out'],
+    ['Pan 3D view', 'Fit 3D board', 'Actual size', 'Zoom in', 'Zoom out'],
     ['Export image'],
     ['Isometric view', 'Top view'],
   ]);
-  await assemblyMenu.getByRole('menuitem', { name: 'Actual size (100%)', exact: true }).click();
+  await assemblyMenu.getByRole('menuitem', { name: 'Actual size', exact: true }).click();
   const actualScale = 96 / 25.4;
   await page.waitForFunction(modelScale, actualScale);
   const unzoomed = await boardCanvas.screenshot();

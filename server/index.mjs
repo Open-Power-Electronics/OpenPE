@@ -31,6 +31,7 @@ import {
   isAgentProvider,
   isProviderReasoningEffort,
   validAgentModelId,
+  validModelDiscovery,
   validDeepSeekReasoningOverride,
 } from './generated/agent-provider-format.mjs';
 import { createAgentCapabilityBridge } from './agent/agent-capabilities.mjs';
@@ -88,6 +89,7 @@ export async function startServer({
   devOrigin = /** @type {string | undefined} */ (undefined),
   agentRunner = runAgent,
   rawAgentRunner = runRawAgent,
+  agentDetector = detectAgents,
   modelLister = listAgentModels,
   pluginServiceFactory = createPluginService,
   libraryRoot = '',
@@ -291,7 +293,7 @@ export async function startServer({
   app.use(['/api/chat/steer', '/api/agent-settings'], express.json({ limit: '128kb' }));
   app.use('/api/raw-kicad/chat', express.json({ limit: '256kb' }));
   app.use('/api/chat', express.json({ limit: '32mb' }));
-  app.use('/api/model-cad/preview', express.json({ limit: '512kb' }));
+  app.use(['/api/model-cad/preview', '/api/model-cad/prepare'], express.json({ limit: '512kb' }));
   app.use('/api/runtime-plugins/run', express.json({ limit: '12mb' }));
   app.use(express.json({ limit: '8mb' }));
   app.use('/api', (_req, res, next) => {
@@ -481,57 +483,111 @@ export async function startServer({
     }
   });
   app.get('/api/library-model', async (req, res) => {
-    const { id, index = '0' } = req.query;
-    if (typeof id !== 'string' || id.length > 500 || !/^\d{1,2}$/.test(String(index)))
+    const { id, index = '0', local } = req.query;
+    if (
+      typeof id !== 'string' || id.length > 500 ||
+      typeof index !== 'string' || !/^\d{1,2}$/.test(index) ||
+      (local !== undefined && local !== '1') ||
+      Object.keys(req.query).some((key) => !['id', 'index', 'local'].includes(key))
+    )
       return res.status(400).json({ error: 'Invalid model request.' });
-    return sendLibraryPreview(req, res, (signal, report) =>
-      libraries.modelResponse(id, Number(index), signal, report),
+    const localModel = local === '1';
+    return sendLibraryPreview(
+      req,
+      res,
+      (signal, report) => libraries.modelResponse(id, Number(index), signal, report, localModel),
+      { localModel },
     );
   });
+  const discoveries = new Map();
+  function discoverySignal(res, provider) {
+    const control = new AbortController();
+    discoveries.set(control, provider);
+    res.setHeader('Cache-Control', 'no-store');
+    const disconnect = () => res.destroy();
+    control.signal.addEventListener('abort', disconnect, { once: true });
+    res.once('close', () => {
+      discoveries.delete(control);
+      control.signal.removeEventListener('abort', disconnect);
+      control.abort();
+    });
+    return control.signal;
+  }
   app.get('/api/agents', async (req, res) => {
     if (Object.keys(req.query).length)
       return res.status(400).json({ error: 'Agent detection takes no options.' });
-    res.json(await detectAgents(cli));
+    if (closing) return res.status(503).json({ error: 'Agent discovery is closing.' });
+    const signal = discoverySignal(res);
+    const stream = req
+      .get('accept')
+      ?.split(',')
+      .some((type) => type.trim() === 'application/x-ndjson');
+    if (stream) res.type('application/x-ndjson');
+    const agents = await agentDetector({
+      ...cli,
+      signal,
+      onAgent: (agent) => {
+        if (stream && !signal.aborted && !res.destroyed) res.write(JSON.stringify(agent) + '\n');
+      },
+    });
+    if (res.destroyed) return;
+    if (signal.aborted) return res.destroy();
+    if (stream) res.end();
+    else res.json(agents);
   });
-  app.post('/api/model-cad/preview', async (req, res) => {
+  const cadRequest = (field, execute) => async (req, res) => {
     if (
       !req.body ||
       typeof req.body !== 'object' ||
       Array.isArray(req.body) ||
       Object.keys(req.body).length !== 1 ||
-      !Object.hasOwn(req.body, 'object')
+      !Object.hasOwn(req.body, field)
     )
-      return res.status(400).json({ error: 'Send one bounded CAD object for preview.' });
+      return res.status(400).json({
+        error: field === 'objects'
+          ? 'Send a bounded CAD object list.'
+          : 'Send one bounded CAD object for preview.',
+      });
     const control = new AbortController();
     res.on('close', () => control.abort());
     try {
-      const result = await modelCadPreviews.preview(req.body.object, control.signal);
-      if (!res.destroyed) res.json(result);
+      const result = await execute(req.body[field], control.signal);
+      if (res.destroyed) return;
+      if (field === 'objects') res.status(204).end();
+      else res.json(result);
     } catch (error) {
       if (!res.destroyed) res.status(422).json({ error: String(error.message).slice(0, 4000) });
     }
-  });
+  };
+  app.post('/api/model-cad/preview', cadRequest('object', modelCadPreviews.preview));
+  app.post('/api/model-cad/prepare', cadRequest('objects', modelCadPreviews.prepare));
   app.get('/api/models', async (req, res) => {
-    const { provider, model } = req.query;
+    const { provider, model, preferredModel } = req.query;
     if (!isAgentProvider(provider)) return res.status(400).json({ error: 'Unknown agent.' });
     if (
-      Object.keys(req.query).some((key) => key !== 'provider' && key !== 'model') ||
-      (model !== undefined &&
-        (!['deepseek', 'antigravity'].includes(provider) || !validAgentModelId(provider, model)))
+      Object.keys(req.query).some(
+        (key) => !['provider', 'model', 'preferredModel'].includes(key),
+      ) ||
+      !validModelDiscovery(provider, model, preferredModel)
     )
       return res.status(400).json({ error: 'Invalid model discovery request.' });
-    const control = new AbortController();
-    res.on('close', () => control.abort());
+    if (closing) return res.status(503).json({ error: 'Agent discovery is closing.' });
+    if (cli.changing(provider))
+      return res.status(409).json({ error: 'The Agent CLI selection is changing.' });
+    const signal = discoverySignal(res, provider);
     try {
-      res.json(
-        await modelLister(provider, cwd, control.signal, {
-          resolve: cli.resolve,
-          ...(model !== undefined && { model }),
-          ...(rawKiCad.active() && { raw: true }),
-        }),
-      );
+      const catalog = await modelLister(provider, cwd, signal, {
+        resolve: cli.resolve,
+        ...(model !== undefined && { model }),
+        ...(preferredModel !== undefined && { preferredModel }),
+        ...(rawKiCad.active() && { raw: true }),
+      });
+      if (res.destroyed) return;
+      if (signal.aborted) return res.destroy();
+      res.json(catalog);
     } catch (e) {
       if (res.destroyed) return;
+      if (signal.aborted) return res.destroy();
       res.status(502).json({ error: e.message });
     }
   });
@@ -599,7 +655,7 @@ export async function startServer({
   app.post('/api/raw-kicad/chat', async (req, res) => {
     // Check again after asynchronous body parsing in case the mode changed.
     if (!rawKiCad.active())
-      return res.status(409).json({ error: 'Enable Raw KiCad mode before sending a message.' });
+      return res.status(409).json({ error: 'Enable Direct Mode before sending a message.' });
     const b = req.body;
     if (
       !b ||
@@ -626,7 +682,7 @@ export async function startServer({
       (b.effort !== undefined && !isProviderReasoningEffort(b.provider, b.effort)) ||
       !validDeepSeekReasoningOverride(b.provider, b.model, b.deepseekReasoningEffort)
     )
-      return res.status(400).json({ error: 'Invalid Raw KiCad chat request.' });
+      return res.status(400).json({ error: 'Invalid Direct Mode chat request.' });
     if (rawTurn) return res.status(409).json({ error: 'An agent is already responding.' });
     let prompt;
     try {
@@ -704,7 +760,7 @@ export async function startServer({
   app.post('/api/chat', async (req, res) => {
     if (closing) return res.status(503).json({ error: 'The local service is closing.' });
     if (rawKiCad.active())
-      return res.status(409).json({ error: 'Workbench chat is unavailable in Raw KiCad mode.' });
+      return res.status(409).json({ error: 'Workbench chat is unavailable in Direct Mode.' });
     const b = req.body;
     const circuitId = b?.context?.id;
     if (
@@ -927,6 +983,8 @@ export async function startServer({
           throw new Error('Wait for this Agent to finish before changing its CLI.');
       });
       nativeSessions.discardProvider(id);
+      for (const [control, provider] of discoveries)
+        if (!provider || provider === id) control.abort();
       plugins.invalidate(id);
     },
     installPluginPackage: (pkg) => runtimePlugins.install(pkg),
@@ -945,6 +1003,7 @@ export async function startServer({
       resetAgentSessions();
       for (const { control } of active.values()) control.abort();
       rawTurn?.abort();
+      for (const control of discoveries.keys()) control.abort();
       for (const response of apiResponses) response.destroy();
     },
     close: () => {
@@ -966,6 +1025,7 @@ export async function startServer({
       resetAgentSessions();
       for (const { control } of active.values()) control.abort();
       rawTurn?.abort();
+      for (const control of discoveries.keys()) control.abort();
       server.close();
       return closing;
     },

@@ -368,7 +368,7 @@ checks: try {
       const name = input.getBoundingClientRect();
       return {
         inHeader: actions.matches('header .editor-mode-actions'),
-        afterNew: Math.abs(bounds.left - newButton.getBoundingClientRect().right - 8) < 0.5,
+        beforeNew: Math.abs(newButton.getBoundingClientRect().left - bounds.right - 8) < 0.5,
         plainNew: getComputedStyle(newButton).borderTopWidth === '0px' &&
           !!newButton.querySelector('svg.lucide-plus'),
         newTooltip: newButton.title === 'New component',
@@ -682,7 +682,7 @@ checks: try {
       await header.locator('.editor-mode-actions button').evaluateAll((buttons) =>
         buttons.map((button) => button.getAttribute('aria-label')),
       ),
-      ['New drawing', 'Save project', 'Place drawing', 'Toggle right sidebar'],
+      ['New drawing', 'Save project', 'Place drawing', 'Split editor', 'Toggle right sidebar'],
     );
     const actions = await header.locator('.editor-mode-actions > .tool-button').evaluateAll(
       (buttons) => buttons.map((button) => {
@@ -692,7 +692,7 @@ checks: try {
     );
     for (const [index, action] of actions.entries()) {
       assert.deepEqual([action.width, action.height, action.top], [30, 30, actions[0].top]);
-      if (index > 1) assert.equal(action.left - actions[index - 1].right, 4);
+      if (index > 0) assert.equal(action.left - actions[index - 1].right, index === 3 ? 13 : 4);
     }
   };
   await drawingActions();

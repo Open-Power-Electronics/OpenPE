@@ -11,6 +11,38 @@ export function modelViewportError(reason: unknown) {
   return message.includes('WebGPU') ? message : 'WebGPU 3D preview failed. ' + message;
 }
 
+// Start device setup on a detached canvas before mounting the Workbench.
+// Cancellation belongs to the opening request until a scene takes ownership.
+export function prepareOpeningViewport(
+  opening: AbortSignal,
+  adapter?: Promise<GPUAdapter | null>,
+  request = requestModelGPUViewport,
+) {
+  const control = new AbortController();
+  const cancel = () => control.abort();
+  opening.addEventListener('abort', cancel, { once: true });
+  let notify: (failure: unknown) => void = cancel;
+  const pending = request(
+    control.signal,
+    (failure) => notify(failure),
+    undefined,
+    undefined,
+    adapter,
+  ).catch(() => undefined);
+  return async (signal: AbortSignal, onFailure: (failure: unknown) => void) => {
+    opening.removeEventListener('abort', cancel);
+    if (signal.aborted) cancel();
+    signal.throwIfAborted();
+    notify = onFailure;
+    signal.addEventListener('abort', cancel, { once: true });
+    const viewport = await pending;
+    signal.throwIfAborted();
+    // A speculative failure cannot consume the scene's device-loss retry.
+    return control.signal.aborted ? undefined : viewport;
+  };
+}
+export type OpeningViewport = ReturnType<typeof prepareOpeningViewport>;
+
 /** One automatic retry only for loss. Reconfigure the same canvas so camera,
  * pointer capture, listeners, drafts and scene objects stay with their owner. */
 export function createModelViewportSession(
@@ -24,8 +56,12 @@ export function createModelViewportSession(
     retried = true;
     return true;
   }
-  async function open(canvas?: HTMLCanvasElement) {
+  async function open(canvas?: HTMLCanvasElement, initial?: OpeningViewport) {
     try {
+      if (initial) {
+        const prepared = await initial(signal, onFailure);
+        if (prepared) return prepared;
+      }
       return await request(signal, onFailure, undefined, canvas);
     } catch (reason) {
       if (!canRetry(reason)) throw reason;

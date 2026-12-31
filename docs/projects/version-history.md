@@ -2,7 +2,7 @@
 
 [Documentation](../README.md) · [Project files](README.md)
 
-[Creating, comparing and restoring versions](#creating-comparing-and-restoring-versions) · [History dialog](#history-dialog) · [Shared history capabilities](#shared-history-capabilities) · [Destinations, grants and storage](#destinations-grants-and-storage) · [Original example opening](#original-example-opening) · [Git execution boundary](#git-execution-boundary) · [Verification](#verification)
+[Creating, comparing and restoring versions](#creating-comparing-and-restoring-versions) · [Review mode](#review-mode) · [Shared history capabilities](#shared-history-capabilities) · [Destinations, grants and storage](#destinations-grants-and-storage) · [Original example opening](#original-example-opening) · [Git execution boundary](#git-execution-boundary) · [Verification](#verification)
 
 OpenPE stores complete validated snapshots in private bare Git repositories.
 Install Git separately and restart the app if needed. Versions are local and
@@ -12,35 +12,55 @@ in-memory undo. [Project files and Source](README.md) defines snapshot content;
 
 ## Creating, comparing and restoring versions
 
-Open **Git** between **List** and **Rule** in the editor toolbar. Opening the window goes through the [Source apply gate](source.md#native-text-and-apply). Invalid drafts stay in Source. Pending Source blocks Commit and restore.
+Open **Review mode** beside Interaction and Annotation at the lower left of a drawing, or press Ctrl+6. Opening Review goes through the [Source apply gate](source.md#native-text-and-apply). Invalid drafts stay in Source. Pending Source blocks Commit and restore.
 
-1. **Choose a destination.** Save the project once. Home examples already have a destination and an [initial version](#initial-versions).
-2. **Create a version.** Enter a message above Changes. Click **Commit** or press Ctrl+Enter or Command+Enter in the field. The version captures the complete validated project, including unsaved edits. An identical latest snapshot produces a no-op error. Browsing and committing leave the native files and dirty state unchanged.
-3. **Choose the comparison.** Worktree shows the latest version against the current validated project. Selecting a saved version compares its next older version with it. The oldest version compares against Worktree. **Compare from** can select any loaded version or Worktree. The four [comparison modes](#comparing-revisions-and-restoring-files) keep the same pair.
-4. **Restore a file or version.** When browsing Worktree, the source is the comparison revision. Otherwise it is the selected version. Hover or focus a changed file row and use its restore icon to bring back a file present in the source. **Restore version** replaces the entire project.
+1. Select **Playback timeline** in the middle of the five toolbar actions. The timeline replaces the shortcuts with two aligned tracks, a centered Play button, stepping controls and playback speed. Select Play to follow the recording across Schematic, Layout and Assembly. Use the left arrow to pause and return to the shortcuts.
+2. Select **Compare versions** to put the latest commit on the left and the current Worktree on the right. This requires a commit. **Split editor** in Review opens the same comparison. Opening Compare closes playback. Opening the timeline closes Compare.
+3. Select **New commit**, enter a message and choose **Commit** or press Ctrl+Enter or Command+Enter. Save once to choose a destination. Home examples already have a destination and an [initial version](#initial-versions). **Commit saves one snapshot of the current project and clears playback through that revision across all views.** The selected playhead position does not change the snapshot.
+4. Select **Commit history** to show just the version list and a back arrow. To compare or restore older versions, open **Compare versions** first, then choose a version from **Commit history**. Worktree uses the comparison version as its restore source. Otherwise the source is the selected version. Hover or focus a changed file row and use its restore icon to bring back a file present in the source. **Restore version** replaces the entire project.
 
 The complete candidate must validate. A single-file restore preserves the exact native contents of sibling files and saved board artwork. A full restore reinstates the exact native files and saved copper. Either operation creates one undo edit. The normal dirty comparison applies. Choose **Save** to write the result.
 
-## History dialog
+## Review mode
 
-Use the [shared centered dialog](../design/controls.md#dialogs-and-native-actions) with a Close button. Escape and backdrop clicks return focus to the opener and leave the editor mode selected. Git selection, display mode, cameras and the message draft survive closing and reopening.
+A compact toolbar floats over the active [editor](../design/shell.md#editor-modes). Chat, the editor controls, status bar and properties dock keep their positions. The dark toolbar floats above the footer and grows upward for the timeline, commit list and message field. The compact toolbar shows only Commit history, Compare versions, Playback timeline, New commit and Exit review. The [left grip](../design/controls.md#toolbars-and-tool-settings) moves the bar without moving the playhead. Expanding the toolbar keeps it within the canvas. Opening the list leaves the drawing alone until a version is selected. Reduced motion skips the transition. Each version takes one row. Hover for the short hash and timestamp. The timeline, commit list and message field each replace the shortcut row. Use the back arrow or press Escape inside the bar to return. Leaving the timeline stops playback and returns to the live editor. Reopening it resumes at the same position. The selected commit remains visible when leaving the version list. Composition, including key code 229, cannot submit the draft. The message survives closing and reopening the tools for the same destination.
 
-The left sidebar contains two independently scrolling lists. The **Changes** heading includes the file count and aligns with the comparison toolbar at the editor dock header height. Keep the message field and full-width charcoal Commit button above the files. IME composition, including key code 229, blocks the shortcut. Before the first Save, explain that versions are separate from project files and show **Save project**.
+Human edits use the upper track and Agent edits the lower track. The person and robot stay fixed beside the tracks as they scroll. Both share one playhead and the same sequence of accepted edits. Blue marks Schematic, mint marks Layout and amber marks Assembly. A brighter clip marks the current edit. Gray system edits span both tracks and show a gear when space permits. Clips carry no numbers or titles. The header has no step counter. Named commits remain in the version list. One color key stays at the lower right below both tracks. It highlights the current view and stays fixed while the tracks scroll. Single-view playback keeps change summaries off the canvas. Source edits are excluded. Selecting Source leaves Review.
 
-Changes takes up to 58% of the sidebar height. Below it, **History** has a sticky heading, Worktree and a linear timeline. Refresh on opening and after Commit. Load 50 versions at a time and offer **Load older versions**. Show each message with local time and short hash in the tooltip and accessible description. Include the short hash in the visible label for duplicate messages. Use the Source row minimum of 30 px for files and versions. Selected rows have stronger neutral fill than hover. Put activity and confirmation in the footer.
+Each operation adds its playback duration to the timeline. Short sequences grow at 25 pixels per second. Longer ones initially fit up to 432 pixels at a minimum of 10 pixels per second, then scroll. Scroll over either track to pan horizontally. Hold Alt, Ctrl or Command while scrolling to zoom around the pointer. Opening the player focuses the timeline. With the timeline or playback buttons focused, plus or equals zooms in, minus zooms out and 0 fits the full sequence. Keyboard zoom centers on the playhead when visible, otherwise the middle of the visible range. Zooming preserves the selected time and playback speed. The view follows the playhead as playback moves out of sight.
+
+Click either track, or drag the vertical playhead, to pause and seek. Playback and seeking use a single drawing, even when paused. Entering the timeline temporarily hides an existing editor split and retains its two views and divider position. The active drawing follows the recording. The footer switches directly to Interaction or Annotation on that drawing. Selecting the active Review button exits to Interaction. Selecting a different editor pauses at its last recorded edit. A tab with no recorded edits shows the current snapshot without moving the playhead. Going back to the shortcuts and browsing commits preserves the playhead, scale and speed. With the slider focused, arrow keys step between edits, Home and End seek to the bounds and Space toggles playback. Playing at the end restarts the entire sequence, even with one edit.
+
+At 1× a Schematic edit takes 2.2 seconds, Layout 2.4 seconds and Assembly 2.1 seconds. System edits take one second. Choose 0.5×, 2× or 4× to change speed. The clock waits for the visible preview. Edit timestamps identify the original operation. Idle time is omitted.
+
+The player reconstructs motion from adjacent accepted snapshots and stable IDs. Selection outlines and fills reuse the annotation colors. Moving connections and edited objects use the theme accent in the 2D views. Assembly uses its normal CAD selection. A selection appears, the component or group accelerates and slows into place, and the selection fades. Connected endpoints follow the part. Straight wires and tracks grow along each leg in stored order, with a pause at bends and between runs. Assembly moves existing CAD bodies in the 3D scene. The player never records or draws a mouse cursor. Rewinding reverses the action. Other changes, including 2D edits affecting over 256 items, may appear as a single update. A partial pose never enters a project, Git, undo or recovery.
+
+Workbench holds immutable project references in memory in the order of [Core edit events](../CORE.md#document-ownership). Each applied edit, undo, redo, revert or restore can add a frame. The command determines the view when possible. Undo and redo follow the edited view when known. Drafts, unaccepted proposals, pointer previews, rejected commands, ordinary-file edits, camera changes and analysis results add none. A command that changes several files still makes one step. The record carries no chat text, tool arguments or provider identity.
+
+Memory use grows with edits in the current session. Normal Save keeps these steps. A successful Commit releases the submitted steps and preserves edits made during publication. A failed Commit keeps them for retry. Closing a project, reloading, Save as or renaming its destination starts a fresh recording. Uncommitted playback is excluded from recovery. Recovery of the current design and drafts follows the [workspace rules](desktop.md). Browsing and committing leave native files, undo and dirty state unchanged.
+
+### Restoring a point on the timeline
+
+Select **Restore this point** beside the speed control during playback or while paused. Playback pauses at the last completed edit. If the playhead is inside a clip, the preview shows the project immediately before that edit. This includes any applied Source changes between clips. Use Home to reach the beginning of the first clip. The button is disabled at the live end of the recording.
+
+Check the project, position and number of later edits in the confirmation. **Cancel** leaves the timeline paused. **Restore** returns to Interaction and permanently discards all later session edits across the project, including applied Source edits. The earlier undo history remains available and Redo is cleared. New edits continue from the restored state. Saved files, Git commits and the Save baseline stay unchanged. Choose **Save** to write the restored design.
+
+A changed recording, revision or destination invalidates confirmation. Finish pending editor changes and file operations first. Unrelated ordinary-file drafts are preserved. [Core](../CORE.md#document-ownership) owns the accepted state and undo history.
 
 ### Comparing revisions and restoring files
 
-The right pane has four editor icons at bottom right. Place **Restore version** immediately after them, using the file-row restore icon. Load graphical previews on first use and retain cameras across mode switches. Identify missing boards and sheets explicitly. Each pane names its revision beside Before or After.
+Each new comparison starts with the latest saved commit and the live Worktree, independent of the playback position or a previously selected pair. Only playback uses the actual predecessor of each operation to reconstruct movement. The expanded toolbar lists Worktree and 50 saved versions at a time. Expand it during a saved comparison to browse changed files. **Load older versions** extends the list. Duplicate messages include a short hash. Use the **Before** selector to choose the base of a saved comparison. The comparison restore controls use saved versions.
+
+Compare uses the [split editor](../design/shell.md#split-editor). Both panes show the same drawing mode, with Before on the left and After on the right. Each has a tab strip, a read-only status bar and a separate Properties toggle. Switching drawing tabs updates both sides. Closing either pane keeps the other revision in the player. Leaving comparison restores the live editor arrangement. Graphical previews load on first use and retain cameras across view switches.
 
 | View | Read-only comparison |
 | --- | --- |
-| Schematic (default) | Equal panes with synchronized pan, zoom and Fit. Use the editor’s wire and junction metrics. Stable object IDs identify additions, removals and changes in values or order. Show the sheet selector only for multiple sheets. Initial Fit measures visible drawings after opening, including unchanged versions. Fit a sheet changed while hidden when next shown. |
-| Layout | Equal panes with synchronized pan, zoom and Fit. Show saved packages, tracks, vias and copper fills without refilling or analysing connectivity. |
-| Assembly | Equal panes with independent orbit, zoom and Fit. Show each snapshot’s board, assigned models and Model CAD. Omit design tools and editable properties. Display resource failures with Retry. |
-| Source | Selecting a file opens paired native-text excerpts around the first changed region. Show the filename and status above the panes, the encoding when it differs and a byte count for binary files. |
+| Schematic | Stable object IDs identify additions, removals and changes in values or order. In a hierarchy, follow the first affected native sheet. Use the sheet selector to inspect a different sheet for this pair. Fit measures drawings once visible, including sheets changed while hidden. |
+| Layout | Show saved packages, tracks, vias and copper fills without refilling or analysing connectivity. Overlay changed footprints, straight and curved tracks, vias, zones and graphics. Compare net assignments by native name and include linked symbol captions. Board-wide settings can change file bytes without a highlighted object. |
+| Assembly | Independent orbit, zoom and Fit. Show the board, assigned models and Model CAD. Open Properties on the After side to inspect changed CAD bodies and single-axis displacements. Omit design tools and editable properties. Display resource failures with Retry. |
+| File details | Selecting a changed file explicitly opens the native-text excerpt around the first changed region. Compare shows both sides. Show the filename and status, the encoding when it differs and a byte count for binary files. |
 
-In Schematic, apply gray to unchanged geometry, text and symbol labels, green to additions, red to removals and ochre to changes. Put the nonzero counts at top right, with a neutral legend if empty. In Source, highlight removed lines in red and added lines in green. Leave the opposite side neutral for pure insertions or deletions. Show up to 12,000 characters and 160 lines per side with explicit truncation notices. Scroll the two panes independently, keeping line numbers and plus or minus markers visible during horizontal scrolling and excerpt ranges outside the scrolling region.
+Schematic and Layout fit the drawing on first reveal and when the drawing ID changes. Playing, seeking and toggling Compare preserve the view. Scroll to zoom around the pointer and drag to pan. With the drawing focused, use the arrow keys to pan, plus and minus to zoom and Space or Home to fit. Playback and comparison leave the lower corners clear of camera buttons. Both panes share the camera. Compare dims unchanged artwork and uses green for additions, red for removals and ochre for modifications. The split view shows nonzero counts at top right. Missing boards and sheets have explicit notices. In file details, highlight removed lines in red and added lines in green. Leave the opposite side neutral for pure insertions or deletions. Show up to 12,000 characters and 160 lines per side with explicit truncation notices. Scroll the two panes independently, keeping line numbers and plus or minus markers visible during horizontal scrolling and excerpt ranges outside the scrolling region.
 
 Changes lists every changed native path with A/M/D status. Compare complete exported bytes and encodings. Electrical names and connections, copper order and geometry, and supporting files matter. File-list order and private PCB net UUIDs alone do not change native bytes. Omit private snapshot fields. With no file differences, center the icon and **No file changes** heading.
 
@@ -50,10 +70,10 @@ For the [Assembly file](assembly.md), history compares canonical `Document.xml`.
 
 See the [Workbench API](API.md#workbench-and-history-capabilities) for `versions.list`, `versions.read`, `versions.create`, `versions.restore` and `project.save`. [Core commands](API.md#project-and-source-capabilities) cover `project.replace`, `history.undo` and `history.redo`.
 
-The Git window and Agent use the same version operations. Restore reads the
+Review mode and the Agent use the same version operations. Restore reads the
 selected ID again from the live destination and rechecks origin and revision
 before committing. Agent restores preserve protected model and log bytes, and
-their native comparison excerpts are private to the Git window. Revision,
+their native comparison excerpts are private to Review mode. Revision,
 review, Source and close gates follow
 [Core](../CORE.md). Tools operate through the originating project's grant.
 
@@ -109,6 +129,8 @@ that operation to finish and reopens with a new grant. Before taking
 [desktop ownership](save.md#editing-in-one-application-at-a-time),
 the host rechecks the requesting frame and the native project. It then
 initializes or verifies private history before returning the selected project.
+The [early snapshot callback](desktop.md#opening-examples) can overlap editor
+preparation with this step. It cannot grant access or publish the project.
 Unavailable Git produces a warning on that project. Failed opens can be
 retried, and each later open rereads the current native files.
 
@@ -119,7 +141,7 @@ native project once and uses the same immutable snapshot for this version
 and the open response. Explicit version creation and Git reads still validate
 their own input. Opening checks that the repository has only the main ref
 and that it points to an application-authored
-root commit with the `init` subject. It then checks the stored tree. A changed
+root commit whose entire message is `init`. It then checks the stored tree. A changed
 snapshot replaces that seed with a parentless current seed and prunes the
 superseded automatic objects. Multi-commit histories, other refs and other
 subjects are preserved.
@@ -141,22 +163,30 @@ application-authored seeds. There is no remote, branch/merge or deletion UI.
 
 Git uses argument arrays, bounded stdin/output, isolated configuration, disabled
 hooks/signing/credential prompts and no inherited Git overrides. The bridge
-accepts an opaque grant, a private JSON snapshot within the [Core size limits](../CORE.md#immutable-data-and-bounded-caches), a one-line name up to 240 characters,
-a full commit ID or bounded offset. Operations time out after 15 seconds and
-reject same-repository concurrency. Compare-and-swap advances main only after a
-complete snapshot write; reads must be reachable from main and validate now.
-Shutdown terminates children. Missing Git/history never invalidates native files.
+accepts an opaque grant, a full commit ID or bounded offset for reads. Git child
+processes time out after 15 seconds. Concurrent operations on a repository are
+rejected. Reads must be reachable from main and validate now. Superseded seeks
+cannot replace a newer selection. The preview cache holds at most four reads
+and 96,000,000 snapshot string code units. Restore reads again.
+
+The [desktop bridge](../api/electron.md) accepts one complete validated project snapshot and a single-line message of 1–240 characters. Git rejects a snapshot identical to the current tip. The host writes the snapshot tree and one commit, rechecks the grant and advances main with compare-and-swap. No playback steps, actor metadata or undone edits are sent for publication. A failed publication leaves the previous tip in place. Shutdown terminates children. Missing Git never invalidates native files.
 
 ## Verification
 
+With explicit permission for an independent desktop run, build OpenPE and run `node scripts/e2e/history-playback.mjs --inspect` to open an EMC Flyback copy. A scripted Agent stream uses registered commands. The test drives Undo and Redo through the editor. It undoes the routing trial before the board review to retain native mounting-hole placement attributes outside library synchronization. It needs no provider or solver. Each run creates a design and profile in sibling directories under a fresh `test-results/e2e/` directory.
+
+Open Playback timeline and select Play once. Watch R7 move and the two-leg GATE connection grow in Schematic. The first Layout edit moves R5, R6 and R7. The final Assembly edit lowers the transparent cover. The example starts from one reference commit and holds 8 Schematic, 7 Layout and 4 Assembly edits in memory. Omit `--inspect` for the automated desktop check or use `--capture` to capture the isolated playback viewport at 1×. The check applies and undoes a Source edit, confirms the timeline excludes it, commits once, checks that Git has exactly two versions and verifies the native files are unchanged.
+
 | Check | Scope |
 | --- | --- |
+| `tests/project/history-playback.test.ts` | Gesture timing, reverse scrubbing, pin and wire alignment, bends and separate runs |
+| `tests/project/history-session.test.ts` | Transaction attribution, timeline restore, undo branches, stale confirmations and commit boundaries, private net identity, layout and CAD overlays |
 | `tests/project/history.test.ts` | Real Git in temporary repositories: bounds, reachability, persistence, comparison and grants |
 | `tests/examples/projects.test.ts` | Original native bytes/filenames, directory grants, private seeds and bounded opening/retry |
 | `tests/project/core.test.ts`, `tests/core/integration.test.ts` | Shared undo/revision/Source/close gates |
 | `node scripts/ui/project/history.mjs`, `node scripts/ui/examples/refresh.mjs` | Mocked isolated history/recovery UI |
 | `node scripts/ui/schematic/comparison.mjs` | Native LM5001/TPS61046 comparisons: visible initial Fit, themes, retained camera and hidden changes |
-| `node scripts/ui/project/history-previews.mjs` | Four comparison modes, native PCB/CAD snapshots, read-only navigation, retained state and missing PCBs |
+| `node scripts/ui/project/history-previews.mjs` | Three design views, explicit file details, native PCB/CAD snapshots, read-only navigation, retained state and missing PCBs |
 | `node scripts/benchmarks/startup.mjs [samples]` | 1–5 Node samples (default 3) for service startup, listing and a single isolated example with real Git |
 | `node scripts/e2e/startup.mjs`, `node scripts/benchmarks/desktop-startup.mjs [samples] [label]`, `node scripts/e2e/history.mjs` | Opt-in isolated Electron startup/history |
 

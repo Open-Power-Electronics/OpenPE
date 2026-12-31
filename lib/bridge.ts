@@ -103,7 +103,11 @@ declare global {
       newFile(): Promise<string>;
       listExamples(): Promise<{ entries: DiscoveredExample[]; warnings: string[] }>;
       previewExample(id: string): Promise<Circuit>;
-      openDefaultExample(key: string, onProgress?: FileReadProgress): Promise<{
+      openDefaultExample(
+        key: string,
+        onProgress?: FileReadProgress,
+        onSnapshot?: (source: string) => void,
+      ): Promise<{
         id: string;
         source: string;
         fileId: string;
@@ -318,10 +322,15 @@ async function browserPreviewRequest(route: string, options: RequestInit) {
   return response;
 }
 export async function api(route: string, options: RequestInit = {}) {
+  options.signal?.throwIfAborted();
   let response: Response;
   if (window.openpe) {
-    connection ??= window.openpe.connection();
+    connection ??= window.openpe.connection().catch((error) => {
+      connection = undefined;
+      throw error;
+    });
     const c = await connection;
+    options.signal?.throwIfAborted();
     response = await fetch(c.base + '/api/' + route, {
       ...options,
       headers: {

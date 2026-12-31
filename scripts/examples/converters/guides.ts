@@ -21,6 +21,9 @@ export async function publish(
     'OpenPE changes include KiCad conversion, local libraries, test fixtures, model bindings, assembly fit bodies and editable enclosures. See docs/README.md for parts and simulation details.',
     'On 2026-12-28 OpenPE contributors revised the schematic layout, board finish and enclosure.',
     'On 2026-12-30 OpenPE contributors reshaped the enclosure around the fitted connectors and changed its colors.',
+    ...(m.id === 'lt8710-sepic'
+      ? ['On 2026-12-31 OpenPE contributors fitted a vented PMMA window over the power stage.']
+      : []),
     ...(m.id === 'adp1074-forward'
       ? [
           'The ADP1074 board replaces 48 track arcs with tangent segments and regenerated copper fills.',

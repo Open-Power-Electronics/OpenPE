@@ -68,7 +68,7 @@ components and CAD solids. Enabling an entirely hidden PCB shows its full
 stack while sketching. Opacity fades the references below the grid and
 draft geometry. Zero hides them. Reference controls affect only the drawing.
 PNG export retains the assembly's own layer visibility. The Grid eye shares
-the footer grid visibility preference and keeps its spacing.
+the footer’s grid visibility preference and keeps its spacing.
 
 **Selection** offers Grid snap and Drill snap (Pad snap in Model). Grid snap
 starts on, independently of grid visibility. Switch it off for free placement

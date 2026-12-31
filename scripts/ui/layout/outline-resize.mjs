@@ -73,7 +73,7 @@ try {
       await mount(page);
       const canvas = page.getByTestId('layout-canvas');
       await canvas.waitFor();
-      await runCanvasAction(page, 'Fit board to canvas');
+      await runCanvasAction(page, 'Fit board');
       const { screen } = layoutCanvas(page, canvas);
       const select = async () => {
         await page.getByRole('button', { name: frame.layer, exact: true }).click();
