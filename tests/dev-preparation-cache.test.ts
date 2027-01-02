@@ -9,6 +9,7 @@ import {
   open,
   readFile,
   readdir,
+  realpath,
   rm,
   stat,
   symlink,
@@ -21,7 +22,7 @@ import path from 'node:path';
 import { withDevPreparationCache } from '../scripts/dev-preparation-cache.mjs';
 
 async function fixture(t: TestContext, { outputExists = true } = {}) {
-  const parent = path.resolve(tmpdir());
+  const parent = await realpath(tmpdir());
   const root = await mkdtemp(path.join(parent, 'openpe-dev-preparation-cache-test-'));
   t.after(async () => {
     assert.equal(path.dirname(path.resolve(root)), parent);
