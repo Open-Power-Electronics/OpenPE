@@ -43,8 +43,10 @@
 .settings .fields {
   min-width: 0;
 }
-.settings .fields > label {
+.fields > label,
+.inputRow label {
   font-size: var(--font-small);
+  gap: var(--space-1);
 }
 .settings .fields > span {
   color: var(--muted);
@@ -59,17 +61,15 @@
 }
 .inputRow label {
   display: grid;
-  gap: 4px;
   min-width: 0;
   align-content: start;
+  color: var(--muted);
 }
 .inputRow label[data-axis] {
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: 6px;
 }
 .inputRow label[data-axis] > span {
-  font-weight: 500;
   white-space: nowrap;
 }
 .inputRow label:last-child:nth-child(odd) {
@@ -106,7 +106,6 @@
   display: grid;
   grid-template-columns: var(--properties-columns);
   align-items: center;
-  gap: var(--properties-label-gap);
 }
 .fields > label > :is(:global(.select-trigger), :global(.quantity-input)) {
   width: 100%;
@@ -129,17 +128,10 @@
   gap:6px;
 }
 .controls > :global(.select-trigger),
-.controls > label:first-child > :global(.select-trigger) {
-  min-width:0;
+.command .controls > label > :global(.select-trigger) {
+  min-width: 0;
   width: 106px;
-  flex:0 0 auto;
-}
-.controls > label:first-child > span:first-child {
-  display:none;
-}
-.controls > label:first-child {
-  flex: none;
-  display:flex;
+  flex: 0 0 auto;
 }
 .command .controls :global(.layout-field) > :global(.quantity-input) {
   width:104px;
@@ -206,13 +198,11 @@
   :global([data-sketch-tools]) + div .settings:not([data-cad-strip]) form {
     padding-block: 3px;
   }
-  :global([data-sketch-tools]) + div .settings:not([data-cad-strip]) .fields,
-  :global([data-sketch-tools]) + div .settings:not([data-cad-strip]) .fields > label {
-    display: flex;
-    align-items: center;
+  :global([data-sketch-tools]) + div .settings:not([data-cad-strip]) .fields {
     gap: var(--space-2);
   }
   :global([data-sketch-tools]) + div .settings:not([data-cad-strip]) .fields > label {
+    display: flex;
     flex: 1;
     min-width: 0;
   }
@@ -225,7 +215,6 @@
   }
   .settings[data-cad-strip] .fields > label {
     grid-template-columns: auto minmax(0, 1fr);
-    gap: 6px;
   }
   .settings[data-cad-strip] .fields > label:only-child,
   .settings[data-cad-strip] .fields > .inputRow {
@@ -253,7 +242,6 @@
   .settings[data-cad-strip='corners'] .fields > label,
   .settings[data-cad-strip='dimensions'] .inputRow label {
     grid-template-columns: minmax(0, 1fr);
-    gap: 3px;
   }
   .settings[data-cad-strip='dimensions'] .inputRow,
   .settings[data-cad-strip='operation'] .inputRow {

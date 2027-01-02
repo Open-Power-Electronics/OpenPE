@@ -6,7 +6,7 @@ OpenPE targets Windows x64, macOS arm64 and Linux x64 (glibc 2.41+, Debian 13 or
 
 | Goal | Guide |
 | --- | --- |
-| Use the desktop app | [Install](#install-the-app) · [Desktop updates](#desktop-updates) · [Release notes](releases/v0.3.2.md) |
+| Use the desktop app | [Install](#install-the-app) · [Desktop updates](#desktop-updates) · [Release notes](releases/v0.3.3.md) |
 | Start a checkout | [Run from source](#run-from-source) · [Linux prerequisites](#linux-prerequisites) · [Browser development](#browser-development) |
 | Verify a change | [Commands and CI](development/checks.md) · [Focused checks by area](development/verification.md) · [Performance measurements](development/performance.md) |
 | Prepare a release | [Packages and solver builds](development/packaging.md) · [Generated resources](architecture/resources.md) |

@@ -111,11 +111,14 @@ Host calls apply schemas, availability, revision and lifecycle checks before han
 
 Workbench supplies calculation ports through `components/layout/pcb-commit-fill.ts`.
 Each checked solve runs `components/layout/pcb-commit-fill.worker.ts` on an independent
-Core plan. For a [qualifying whole-board fill](../layout/zones.md),
-it sends one independent clipping job and the available compiled module to
+Core plan. A [teardrop edit](../layout/zones.md#teardrops) sends temporary
+clipping regions through the same port and omits display preparation. Core
+checks the returned regions before preparing the final board. For a
+[qualifying fill](../layout/zones.md#parallel-calculation-and-island-removal),
+it sends one batch of independent clipping jobs and the available compiled module to
 `components/layout/pcb-zone-clip.worker.ts`. This single-use child receives numeric
 geometry and distances only. It acknowledges receipt before the parent starts
-the other clip. Both must succeed before the parent resolves islands across
+the local batch. Both batches must succeed before the parent resolves islands across
 layers. Terminating the transaction also stops its child.
 The Worker transfers only the requested contour coordinates back
 to the transaction. Optional connectivity, display polygons and triangles
@@ -147,6 +150,9 @@ an external edit uses the normal validated import path.
 
 Desktop and example opens call `serializeNativeProject` in the shared project
 bundle. The native packet stays private through validation and serialization.
+This path validates every child sheet and releases its temporary parse after
+serialization. Only projects that retain child sheets for later access need
+to freeze and register those circuits.
 The [native comparison](../CORE.md#immutable-data-and-bounded-caches) preserves
 unchanged bytes while the parse stays private.
 Only the validated snapshot crosses to the renderer, which checks it again

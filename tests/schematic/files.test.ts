@@ -4,11 +4,13 @@ import { readdirSync, readFileSync } from 'node:fs';
 import {
   createProject,
   exportKiCad,
+  importDocumentForAdmission,
   parseProject,
   projectFromNativeFiles,
   projectNativeFiles,
   replaceSchematic,
   serializeProject,
+  validateProject,
 } from '../../lib/project/model';
 import {
   createPart,
@@ -23,7 +25,14 @@ import {
 import { exampleProject } from '../../lib/project/example';
 import { createBlankProject } from '../../lib/project/blank';
 import { ProjectCore } from '../../core/project-core';
-import { projectSchematicPages } from '../../lib/kicad/project';
+import { projectSchematicPages, serializeNativeProject } from '../../lib/kicad/project';
+import { child, children, parseSExpr, writeSExpr } from '../../lib/kicad/sexpr';
+import { isOwnedProjectNode } from '../../lib/project/immutable';
+import {
+  parseProject as parseHostProject,
+  serializeNativeProject as hostSnapshot,
+  validateProject as validateHostProject,
+} from '../../server/generated/project-format.mjs';
 import { schematicSheetBlocks, schematicSheetPorts } from '../../lib/schematic/hierarchy';
 import { fieldId, objectPosition } from '../../lib/schematic/edit';
 import { previewSchematicMove, previewSchematicSheetDrag } from '../../lib/schematic/move';
@@ -60,13 +69,60 @@ function reachesByWire(wires: Wire[], from: Point, to: Point) {
   return false;
 }
 
-test('deleting one sheet pin removes its paired port and leads while preserving the shared trunk', () => {
+function hierarchyFiles() {
   const directory = new URL('../fixtures/schematic-hierarchy/', import.meta.url);
   const entry = 'hierarchy.kicad_pro';
   const files = readdirSync(directory)
     .filter((name) => name === entry || name.endsWith('.kicad_sch'))
     .map((name) => ({ name, source: readFileSync(new URL(name, directory), 'utf8') }));
-  const core = new ProjectCore(projectFromNativeFiles({ entry, files }));
+  return { entry, files };
+}
+
+test('private snapshots validate every child and admission keeps its own immutable sheets', () => {
+  const packet = hierarchyFiles();
+  const source = serializeNativeProject(packet);
+  assert.equal(hostSnapshot(packet), source);
+  assert.equal(serializeProject(projectFromNativeFiles(packet)), source);
+  const admitted = importDocumentForAdmission(source);
+  const pages = projectSchematicPages(admitted);
+  assert.equal(pages.length, 4);
+  for (const { circuit } of pages.slice(1)) {
+    assert.ok(isOwnedProjectNode(circuit));
+    assert.ok(Object.isFrozen(circuit.parts));
+    assert.ok(Object.isFrozen(circuit.parts[0]));
+  }
+
+  const file = packet.files.find((item) => item.name === 'input-filter.kicad_sch')!;
+  const tree = parseSExpr(file.source);
+  const [first, second] = children(tree, 'symbol');
+  child(second, 'uuid')![1] = child(first, 'uuid')![1];
+  file.source = writeSExpr(tree);
+  assert.throws(() => serializeNativeProject(packet), /duplicate UUID/);
+  assert.throws(() => hostSnapshot(packet), /duplicate UUID/);
+  const readers: [typeof parseProject, (value: unknown) => void][] = [
+    [parseProject, validateProject],
+    [parseHostProject, validateHostProject],
+  ];
+  for (const [read, validate] of readers) {
+    const editable = read(source);
+    const files = editable.nativeFiles!;
+    const sheet = files.files.find((item) => item.name === file.name)!;
+    const original = sheet.source;
+    assert.ok(!Object.isFrozen(files) && !Object.isFrozen(files.files) && !Object.isFrozen(sheet));
+    sheet.source = file.source;
+    assert.throws(() => validate(editable), /duplicate UUID/);
+    assert.throws(() => validate(editable), /duplicate UUID/);
+    const fresh = read(source).nativeFiles!.files.find((item) => item.name === file.name)!;
+    assert.equal(fresh.source, original);
+    assert.notEqual(fresh, sheet);
+    sheet.source = original;
+    assert.equal(serializeProject(editable), source);
+  }
+  assert.equal(serializeProject(admitted), source);
+});
+
+test('deleting one sheet pin removes its paired port and leads while preserving the shared trunk', () => {
+  const core = new ProjectCore(projectFromNativeFiles(hierarchyFiles()));
   const initial = core.getSnapshot().project!;
   const originalFiles = projectNativeFiles(initial);
   const [filter, load] = schematicSheetBlocks(initial.schematic);
@@ -757,12 +813,7 @@ test('LM2596 Buck sheet resize stops before its divider and ground contacts', ()
 });
 
 test('dragging a child-sheet port previews and commits its connected lead', () => {
-  const directory = new URL('../fixtures/schematic-hierarchy/', import.meta.url);
-  const entry = 'hierarchy.kicad_pro';
-  const files = readdirSync(directory)
-    .filter((name) => name === entry || name.endsWith('.kicad_sch'))
-    .map((name) => ({ name, source: readFileSync(new URL(name, directory), 'utf8') }));
-  const core = new ProjectCore(projectFromNativeFiles({ entry, files }));
+  const core = new ProjectCore(projectFromNativeFiles(hierarchyFiles()));
   const initial = core.getSnapshot().project!;
   const originalFiles = projectNativeFiles(initial);
   const filter = schematicSheetBlocks(initial.schematic)[0];

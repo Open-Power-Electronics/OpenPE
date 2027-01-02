@@ -34,7 +34,7 @@ import {
 import { simulationLibraryPath } from './simulation/model-presentation';
 import { externalModelBinding } from './simulation/model-binding';
 import { prepareSourceConversion } from './simulation/source-conversion';
-import layoutPropertySchemas from '../core/layout-property-schemas.json';
+import layoutPropertySchemas from '../core/layout-property-schemas';
 import { agentCoreResult } from './agent/project-access';
 import { loadLibraryFootprint, prepareSchematicPackage } from './library/package';
 import { attachOnlineFootprint } from './library/project-assets';

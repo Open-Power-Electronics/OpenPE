@@ -69,8 +69,10 @@ zones, perform DRC, change geometry or acquire a project destination.
 - Full Gerber requires a closed unambiguous board outline with exact endpoint joins and saved fills for
   enabled non-keepout zones on plotted layers. Keepouts and disabled fills
   contribute no plotted area. Saved fills on each layer are combined at the
-  Gerber coordinate resolution. Clear regions preserve holes before pads and
-  routed copper are plotted. Saved fills on `Edge.Cuts` appear in the separate
+  Gerber coordinate resolution. The [parent-ring index](../layout/zones.md#clipping-and-ring-reconstruction)
+  works on this grid without changing the order of dark and clear regions.
+  Clear regions preserve holes before pads and routed copper are plotted.
+  Saved fills on `Edge.Cuts` appear in the separate
   `-edge-cuts-fill.gbr` technical drawing (`OtherDrawing,EdgeCutsFill`). The
   `.gko` profile contains the routed board and footprint outlines.
   Per-via tenting overrides the native board default for the selected side.
@@ -138,6 +140,10 @@ The [Gerber specification](https://www.ucamco.com/en/guest/downloads/gerber-form
 and [placement requirements](https://jlcpcb.com/help/article/pick-place-file-for-pcb-assembly)
 define the external syntax/column meanings. For manufacturing, `lib/export/zip.ts` emits deterministic
 UTF-8, uncompressed ZIP entries with CRC-32, bounded to 128 leaf names and 96 MiB.
+The shared ZIP writer counts encoded bytes before allocating the archive.
+It writes each member directly into that buffer and checksums the final bytes
+for both headers. The same writer preserves Latin-1 support files and binary
+Assembly members.
 Each Gerber layer caps saved fill processing at 250,000 input vertices and
 output at 32 MiB. Manufacturing exports accept only leaf names and never
 read imported ZIP contents. Browser downloads compile the same output as the desktop adapter.

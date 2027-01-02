@@ -151,6 +151,7 @@ function transformPins(
 }
 const ownedCircuitSources = new WeakMap<Circuit, string>();
 const ownedCircuitTrees = new WeakMap<Circuit, SExpr>();
+const ownedLibraryBlocks = new WeakMap<Circuit['libraries'], SExpr>();
 const ownedRawObjects = new WeakMap<object, SExpr>();
 function rememberMaterializedObject(value: object, node: SExpr): SExpr {
   if (!isOwnedProjectNode(value)) return node;
@@ -289,6 +290,19 @@ export function materializeSymbol(d: Circuit, p: Part): SExpr {
   return s;
 }
 
+// Keep the complete block stable across edits so the native writer can reuse
+// its normalization and text. Public materializations still get a fresh list.
+function libraryBlock(d: Circuit): SExpr {
+  const owned = isOwnedCircuit(d);
+  const cached = owned ? ownedLibraryBlocks.get(d.libraries) : undefined;
+  if (cached) return cached;
+  const block: SExpr = ['lib_symbols', ...Object.values(d.libraries)];
+  if (!owned) return block;
+  const result = ownProjectData(block);
+  ownedLibraryBlocks.set(d.libraries, result);
+  return result;
+}
+
 function serializeCircuitContent(d: Circuit): SExpr {
   const root: SExpr = [
     'kicad_sch',
@@ -296,7 +310,7 @@ function serializeCircuitContent(d: Circuit): SExpr {
     ['generator', '"openpe"'],
     ['uuid', quote(d.id)],
     ['title_block', ['title', quote(d.title)], ['rev', '"0.1"']],
-    ['lib_symbols', ...Object.values(d.libraries)],
+    libraryBlock(d),
   ];
   const pt = (p: Point): SExpr => ['xy', fmt(p.x), fmt(p.y)];
   for (const w of d.wires) {
@@ -421,6 +435,9 @@ export function parseCircuit(source: string): Circuit {
   return parseCircuitTree(parseSExpr(source));
 }
 const supportedOwnedLibraries = new WeakSet<SExpr>();
+// A materialized symbol is reused across edits. Its instance selection depends
+// on the sheet path and its unit check depends on the exact embedded library.
+const ownedSymbolReads = new WeakMap<SExpr, { path: string; library: SExpr; part: Part }>();
 /** Apply the same supported-subset guard to an already materialized tree. */
 export function parseCircuitTree(root: SExpr, instancePath?: string): Circuit {
   if (root[0] !== 'kicad_sch') throw new Error('Choose a KiCad 6 or newer .kicad_sch file.');
@@ -512,11 +529,19 @@ export function parseCircuitTree(root: SExpr, instancePath?: string): Circuit {
     d.libraries[val(lib)] = lib;
     if (isOwnedProjectNode(lib)) supportedOwnedLibraries.add(lib);
   }
+  const path = (instancePath ?? '/' + d.id).toLowerCase();
   for (const s of children(root, 'symbol')) {
+    const cached = ownedSymbolReads.get(s);
     if (
-      (child(s, 'mirror') && !['x', 'y'].includes(val(child(s, 'mirror')))) ||
-      num(child(s, 'body_style')) > 1
-    )
+      cached?.path === path &&
+      Object.hasOwn(d.libraries, cached.part.libId) &&
+      d.libraries[cached.part.libId] === cached.library
+    ) {
+      d.parts.push({ ...cached.part });
+      continue;
+    }
+    const mirror = child(s, 'mirror');
+    if ((mirror && !['x', 'y'].includes(val(mirror))) || num(child(s, 'body_style')) > 1)
       throw new Error(
         'Unsupported mirror axis or alternate-body symbol. The original file was not modified.',
       );
@@ -526,7 +551,7 @@ export function parseCircuitTree(root: SExpr, instancePath?: string): Circuit {
     if (!Object.hasOwn(d.libraries, libId)) throw new Error(`Missing embedded symbol: ${libId}`);
     const instancePaths = children(child(s, 'instances') || [], 'project')
       .flatMap((project) => children(project, 'path'))
-      .filter((instance) => val(instance).toLowerCase() === (instancePath ?? '/' + d.id).toLowerCase());
+      .filter((instance) => val(instance).toLowerCase() === path);
     const instance = instancePaths[0];
     if (
       instancePaths.some(
@@ -542,7 +567,8 @@ export function parseCircuitTree(root: SExpr, instancePath?: string): Circuit {
     if (unit > symbolUnits(d.libraries[libId]))
       throw new Error('Symbol unit is missing from its library.');
     const at = child(s, 'at');
-    for (const f of children(s, 'property')) {
+    const properties = children(s, 'property');
+    for (const f of properties) {
       const position = child(f, 'at');
       if (
         position &&
@@ -554,21 +580,28 @@ export function parseCircuitTree(root: SExpr, instancePath?: string): Circuit {
     }
     const prop = (name: string) =>
       val(
-        children(s, 'property').find((p) => val(p) === name),
+        properties.find((p) => val(p) === name),
         2,
       );
-    d.parts.push({
-      id: val(child(s, 'uuid')) || uid(),
+    const id = val(child(s, 'uuid'));
+    const part: Part = {
+      id: id || uid(),
       libId,
       ref: instance ? val(child(instance, 'reference')) : prop('Reference'),
       value: prop('Value'),
       x: num(at),
       y: num(at, 2),
       rotation: num(at, 3),
-      ...(child(s, 'mirror') ? { mirror: val(child(s, 'mirror')) as 'x' | 'y' } : {}),
+      ...(mirror ? { mirror: val(mirror) as 'x' | 'y' } : {}),
       unit,
       raw: s,
-    });
+    };
+    // Missing UUIDs get a fresh identity on every parse. Only the raw list
+    // is shared with callers, and only when it is already immutable.
+    const library = d.libraries[libId];
+    if (id && isOwnedProjectNode(s) && isOwnedProjectNode(library))
+      ownedSymbolReads.set(s, { path, library, part: { ...part } });
+    d.parts.push(part);
   }
   for (const w of children(root, 'wire')) {
     const p = children(child(w, 'pts') || [], 'xy');

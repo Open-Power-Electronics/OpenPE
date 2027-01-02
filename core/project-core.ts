@@ -25,13 +25,25 @@ import {
 } from '../lib/project/model';
 import {
   assertImportedPCBCopperUnchanged,
+  hasNativePCBTeardrops,
   type PCB,
   invalidatePCBFill,
   pcbFillInputsChanged,
 } from '../lib/pcb/board';
 import { createEmptyPCB } from '../lib/pcb/layout';
+import {
+  isPCBTeardropEdit,
+  preparePCBTeardropsAsync,
+  refreshTeardropAttachments,
+  type PCBTeardropInput,
+} from '../lib/pcb/teardrop-edit';
 import { assertNativePCBArtworkUnchanged } from '../lib/pcb/text';
-import { planPCBFillRefresh, refreshPCBFill, type PCBFillPlan } from '../lib/pcb/fill/solve';
+import {
+  pcbFillRuleInputsChanged,
+  planPCBFillRefresh,
+  refreshPCBFill,
+  type PCBFillPlan,
+} from '../lib/pcb/fill/solve';
 import {
   applyPCBFillContours,
   type PCBFillContours,
@@ -117,11 +129,11 @@ import {
   footprintDrawingSchema,
   type FootprintDrawingInput,
 } from '../lib/footprint-drawing';
-import layoutPropertySchemas from './layout-property-schemas.json';
+import layoutPropertySchemas from './layout-property-schemas';
 import { schematicNoteStrokeTypes, schematicTexts } from '../lib/schematic/text';
 import { prepareSchematicSection } from '../lib/schematic/section';
 import { displayName, MAX_DISPLAY_NAME_LENGTH } from '../lib/display-name';
-import { isOwnedPCB, ownProject, ownProjectData } from '../lib/project/immutable';
+import { isOwnedPCB, isOwnedProjectNode, ownProject, ownProjectData } from '../lib/project/immutable';
 import {
   maxPCBClearanceOverrides,
   pcbDesignRuleIds,
@@ -167,6 +179,7 @@ import {
   projectSchematicPages,
   projectSchematicSymbols,
   projectWithNativeFiles,
+  releaseNativeSourceText,
   setProjectComponentRules,
   setProjectPadPlacementRules,
   withNativePCBDesignRuleLimits,
@@ -177,6 +190,7 @@ import {
 import {
   executeLayout,
   planLayoutFill,
+  requireLayoutBoard,
   layoutCommandDefinitions,
   layoutQueryDefinitions,
   queryLayout,
@@ -1113,13 +1127,12 @@ export class ProjectCore {
 
   /** Independent advanced bodies whose exact shape is neither current nor host-prepared. */
   pendingModelCadGeometry(project: Project): ModelCadObject[] {
-    const known = new Set(
-      (this.project ? (modelCadFromProject(this.project)?.objects ?? []) : []).map(
-        modelCadGeometryKey,
-      ),
-    );
+    const current = this.project && modelCadFromProject(this.project);
+    const next = modelCadFromProject(project);
+    if (!next || (next === current && isOwnedProjectNode(next))) return [];
+    const known = new Set(current?.objects.map(modelCadGeometryKey));
     const pending: ModelCadObject[] = [];
-    for (const body of modelCadFromProject(project)?.objects ?? []) {
+    for (const body of next.objects) {
       if (!modelCadRequiresPreparation(body)) continue;
       const key = modelCadGeometryKey(body);
       if (known.has(key) || this.preparedModelCadGeometry.has(key)) continue;
@@ -1270,7 +1283,7 @@ export class ProjectCore {
     const changed = !sameProjectSource(previous, baseline.project);
     if (!changed && this.sourceDraft === null) return;
     if (changed) {
-      this.rememberUndo();
+      this.rememberUndo(baseline.project);
       this.project = baseline.project;
       this.source = baseline.source;
     }
@@ -1279,13 +1292,31 @@ export class ProjectCore {
     this.publish('history.changed', changed ? { actor: 'human', command: 'project.revert' } : undefined);
   }
 
+  private prepareAttachedCopper(previous: Project, next: Project): Project {
+    const before = previous.pcb,
+      after = next.pcb;
+    let changed = false;
+    assertImportedPCBCopperUnchanged(before, after, () => {
+      changed = true;
+    });
+    if (!before || !after || (!changed && !hasNativePCBTeardrops(before))) return next;
+    const rules = pcbFillRuleContext(next),
+      oldRules = pcbFillRuleContext(previous);
+    if (!changed && !pcbFillRuleInputsChanged(before, after, oldRules, rules)) return next;
+    const pcb = refreshTeardropAttachments(before, after, rules, oldRules);
+    return pcb === after ? next : ownProject({ ...next, pcb }, next);
+  }
+
   private prepareCommit(next: Project, origin: CommitOrigin): Project {
     this.requireEditing();
     next = ownProject(next, this.project);
     const previous = this.project;
-    // Only the explicit layout.fill command supplies a solved board. Keep
-    // the native edit barrier on any further changes made by preparation.
-    const copperBasis = origin === 'refill' ? next.pcb : previous?.pcb;
+    // Only a solved fill or an exact teardrop preparation may replace fixed
+    // native copper. Further changes made by preparation still hit the barrier.
+    const teardropEdit =
+      origin === 'edit' &&
+      isPCBTeardropEdit(previous?.pcb, next.pcb, () => pcbFillRuleContext(next));
+    const copperBasis = origin === 'refill' || teardropEdit ? next.pcb : previous?.pcb;
     if (
       (origin === 'edit' || origin === 'net-delete') &&
       previous?.schematic.id === next.schematic.id &&
@@ -1319,7 +1350,15 @@ export class ProjectCore {
       serializeProject(next);
     }
     if (origin !== 'source' && origin !== 'history') {
-      assertImportedPCBCopperUnchanged(copperBasis, next.pcb);
+      if (
+        teardropEdit &&
+        (next.pcb !== copperBasis ||
+          !isPCBTeardropEdit(previous?.pcb, next.pcb, () => pcbFillRuleContext(next)))
+      )
+        throw new Error('The board or its rules changed. Reopen Teardrops and try again.');
+      if (origin === 'edit' && previous && !teardropEdit)
+        next = this.prepareAttachedCopper(previous, next);
+      else assertImportedPCBCopperUnchanged(copperBasis, next.pcb);
       assertPCBGroupLockEdits(this.project?.pcb, next.pcb);
       assertNativePCBArtworkUnchanged(this.project, next, projectSchematicSymbols);
     }
@@ -1365,9 +1404,15 @@ export class ProjectCore {
     return this.publishCommit(next, edit, origin === 'source');
   }
 
-  private rememberUndo(): void {
+  private releaseCurrentSources(next: Project): void {
+    const current = this.requireProject();
+    releaseProjectSourceText(current);
+    releaseNativeSourceText(current, next);
+  }
+
+  private rememberUndo(next: Project): void {
     if (this.project) {
-      releaseProjectSourceText(this.project);
+      this.releaseCurrentSources(next);
       this.previous = [...this.previous.slice(-59), this.project];
     }
     this.following = [];
@@ -1383,7 +1428,7 @@ export class ProjectCore {
     if (!changed && !applyDraft) return true;
     if (changed) {
       const source = serializeProject(next);
-      this.rememberUndo();
+      this.rememberUndo(next);
       this.project = next;
       this.source = source;
     }
@@ -1498,6 +1543,10 @@ export class ProjectCore {
     this.requireAppliedSource();
     const latest = this.requireProject();
     const project = nativeFiles ? { ...latest, nativeFiles } : latest;
+    // Moving a terminal can displace an attached flare. This case needs
+    // ordinary copper refresh even during otherwise free positioning.
+    if (origin === 'footprint-position' && latest.pcb && hasNativePCBTeardrops(latest.pcb))
+      origin = 'edit';
     return this.commit(this.projectWithBoard(project, board), edit, origin);
   }
 
@@ -1508,7 +1557,13 @@ export class ProjectCore {
     this.requireAppliedSource();
     const latest = this.requireProject();
     this.preparedPosition = undefined;
-    if (!latest.pcb || board === latest.pcb || !isOwnedPCB(board)) return;
+    if (
+      !latest.pcb ||
+      board === latest.pcb ||
+      !isOwnedPCB(board) ||
+      hasNativePCBTeardrops(latest.pcb)
+    )
+      return;
     const candidate = ownProject(this.projectWithBoard(latest, board), latest);
     if (candidate.pcb !== board) return;
     const entry = { candidate, steps: prepareProjectSource(candidate) };
@@ -1545,6 +1600,7 @@ export class ProjectCore {
     this.preparedPosition = undefined;
     if (!this.options.calculateCopper || !latest.pcb)
       return this.replaceBoard(board, nativeFiles, origin, edit);
+    if (origin === 'footprint-position' && hasNativePCBTeardrops(latest.pcb)) origin = 'edit';
     const position =
       origin === 'footprint-position' &&
       prepared?.candidate.pcb === board &&
@@ -1865,7 +1921,7 @@ export class ProjectCore {
     if (!previous || revision !== this.revision)
       throw new Error('The project changed. Select the review point again.');
     const source = serializeProject(point.project);
-    releaseProjectSourceText(this.requireProject());
+    this.releaseCurrentSources(point.project);
     this.previous = previous.slice();
     this.following = [];
     this.project = point.project;
@@ -1877,7 +1933,7 @@ export class ProjectCore {
   private stepHistory(from: Project[], to: Project[], edit: ProjectEdit): boolean {
     this.requireAppliedSource();
     if (!this.project || !from.length) return false;
-    releaseProjectSourceText(this.project);
+    this.releaseCurrentSources(from[from.length - 1]);
     to.push(this.project);
     this.project = from.pop()!;
     this.source = serializeProject(this.project);
@@ -1899,7 +1955,7 @@ export class ProjectCore {
     next = ownProject(next, basis);
     next = withReconciledPCBPlacementRules(basis, next);
     serializeProject(next);
-    assertImportedPCBCopperUnchanged(basis.pcb, next.pcb);
+    next = this.prepareAttachedCopper(basis, next);
     assertPCBGroupLockEdits(basis.pcb, next.pcb);
     assertNativePCBArtworkUnchanged(basis, next, projectSchematicSymbols);
     if (basis.pcb && next.pcb) {
@@ -2351,6 +2407,26 @@ export class ProjectCore {
     }
     if (id.startsWith('layout.')) {
       const signal = this.options.calculateCopper && options.signal;
+      if (signal && id === 'layout.teardrops') {
+        const board = project.pcb;
+        requireLayoutBoard(board, args.boardId);
+        let counts: Awaited<ReturnType<typeof preparePCBTeardropsAsync>>['counts'] | undefined;
+        return this.whileBoardCurrent(
+          signal,
+          (current) =>
+            preparePCBTeardropsAsync(
+              board,
+              args as PCBTeardropInput,
+              pcbFillRuleContext(project),
+              this.options.calculateCopper,
+              current,
+            ),
+          (prepared) => {
+            counts = prepared.counts;
+            return this.replaceBoardWithFill(prepared.board, undefined, 'edit', signal, edit);
+          },
+        ).then(() => ({ revision: String(this.revision), ...counts }));
+      }
       if (signal && id === 'layout.fill') {
         const plan = planLayoutFill(project.pcb, args, pcbFillRuleContext(project));
         return this.withCalculatedCopper(plan, signal, (board) => {

@@ -42,10 +42,21 @@ For workspace admission, `importDocumentForAdmission` can freeze the freshly
 reconstructed JSON model while checking its bounds. It accepts only text.
 The original snapshot schema, canonical size, complete editor and native file
 checks still run. The temporary handoff binds an owned project to its
-workspace ID and exact input string. Recovery stages the accepted source
-after reacquiring its location or detaching it. The title and first Core
+workspace ID and exact input string. Desktop recovery checks every snapshot
+and the complete envelope before exposing any handoff. The first snapshot
+prepares its editor caches immediately. Later snapshots freeze the checked
+tree and retain the private native parse, then register editor subtrees and
+validate the owned project when its grant is ready. Reopening consumes
+each private check once, after reacquiring the location or detaching the
+project. A different ID or source requires a fresh parse. A failed reopen
+discards the check and keeps the original recovery data. The title and first Core
 mount share that result until registration. Drafts and baselines remain
-separate. Ordinary imports return independently editable data.
+separate.
+
+An ordinary editable snapshot with a sheet hierarchy uses a private immutable
+copy of its native file set for the duration of validation. Native checks and
+the cross-sheet symbol index share one parse of those exact files. The returned
+files stay independently editable. Editing a child requires fresh validation.
 
 The workspace checks its 12-open-project limit before handing detached validated entries to the first Core mount through exact Source-bound identities. Registration and removal release them. Missing or mismatched entries use ordinary import. Recovery stores Source. Private parsing can certify primitive-source arrays within the applicable structural bounds. Public parsing remains mutable and independent.
 
@@ -55,25 +66,33 @@ Private snapshots are limited to 8 MB and 300,000 nodes. Snapshots that carry a 
 
 Reuse canonical fingerprints, parsed/materialized trees, native chunks, pin transforms and validated file packets only for exact owned immutable inputs and their current context.
 
-- The ownership registry records at most one successful schema function per exact owned node. A different function checks the node again. Failed checks leave the last success intact. The editor checks nets, tracks, arc tracks, vias, graphics and zones per record. Changed data, project UUID/reference/pin associations, file membership/collisions and aggregate bounds still validate.
+- The ownership registry records at most one successful schema function per exact owned node. A different function checks the node again. Failed checks leave the last success intact. The editor checks parts, wires, junctions, no-connects, labels, nets, tracks, arc tracks, vias, graphics and zones per record. Changed data, project UUID/reference/pin associations, file membership/collisions and aggregate bounds still validate.
 - Validator generation rejects unfamiliar/context-dependent transformations and performs no runtime compilation under renderer CSP.
-- An owned footprint retains one successful local validation for the exact schematic symbols, nets, layer stack and native PCB availability. Replacement or changed context rechecks the affected package. The board pass checks symbol links and UUID order and replays charges for custom pads, cached text and saved copper. It publishes these results only after the remaining board checks succeed. Whole-board reuse also requires unchanged native PCB availability.
-- A board edit may reuse successful Model CAD parameter checks and canonical Assembly XML for the exact internally owned extension. Replacing the extension requires a fresh check.
+- An owned footprint retains one successful local validation for the exact schematic symbols, nets, layer stack and native PCB availability. Replacement or changed context rechecks the affected package. The board pass checks symbol links and UUID order and replays charges for custom pads, cached text and saved copper. It publishes these results only after the remaining board checks succeed. Whole-board reuse also requires unchanged native PCB availability. After a successful UUID comparison, a larger board can retain the complete set of project, CAD and schematic IDs. A different set repeats the ordered collision check.
+- An edit that retains the same owned Model CAD extension can reuse its parameter checks and canonical Assembly XML. A replacement repeats preflight. Only identical owned bodies can reuse a geometry key, and changed advanced shapes still require exact host preparation.
 
 #### Source, history and recovery
 
-- The snapshot formatter reuses JSON-escaped field names during one encoding, with at most 256 names shorter than 64 characters. Values and key order come from the current input, including coordinates written in reverse key order.
+- The snapshot formatter reuses JSON-escaped field names during one encoding, with at most 256 names shorter than 64 characters. It retains up to three indentation depths per eligible owned node, with one entry per depth actually used. Values and key order come from the current input, including coordinates written in reverse key order.
 - Active revisions retain the complete canonical Source string. Moving a project into undo or redo releases the cache's reference to that string. The validated JSON body retains shared chunks. Reading the revision again appends the final newline without reformatting the project. Open snapshots and saved baselines keep their own text.
+- A generated root schematic or merged board shares rendered and JSON-escaped subtrees. Clean schematic preparation can prime those children without replacing the original file. The writer measures exact UTF-8 bytes including the final newline. Only its own NUL-free output can supply this measurement to file validation. Destination names, file membership and aggregate limits still apply.
+- Inactive revisions retain the exact bodies and weak references to live writer packets. Reading a destination restores missing packets with the final newline in their original positions. Original files retain their unchanged text and metadata.
+- On a board change, history keeps the accepted contours and drops cached generated and merged syntax trees for replaced filled zones, including their enclosing footprints. Records shared with the active board retain their trees. A new edit after undo can rebuild missing syntax from the immutable records.
+- Each privately parsed native set records the declared root, project name and simulation model bindings. The writer edits a fresh settings object only when those fields or the destination filename change.
 - Different lengths or differing embedded native text can rule out equal snapshots. Equality still requires the complete canonical Source, including private fields. Comparisons never materialize another destination.
 - [Workbench dirty checks](../lib/project/native-dirty.ts) index one destination baseline by exact filename. File order can differ. The entry, full file set, text and encoding must match. A completed comparison applies only to the same internally owned project. A different saved Source or destination clears the index and its comparisons. Failed reads remain retryable.
 - Bound indentation/destination variants to three. Public project conversion detaches the complete grouped document once, including nested metadata and copper. A cached board projection requires both the exact owned board and the exact owned root part list.
+- A footprint record also checks its position in board order and whether it stores an explicit symbol link. Geometry determines network membership on every changed sheet. The same board can reuse a net record only with the same ordered drawing or when both projections have no drawing. A text record can reuse its own participation metadata only when it is the first occurrence of its UUID.
 - Native parsing uses the exact owned file packet. Each import shares a private parse across validation and child-sheet lookup. Bundled browser examples attach detached conversion provenance before this validation. An editable import releases that parse before returning independent data. The receiving project checks its own hierarchy, group locks, UUIDs and footprint links.
+- For a synchronous snapshot of an editable native project, the native writer validates the project and assembles the file set in the same call. The grouped snapshot undergoes its own schema, association and size checks. Every subsequent call checks the mutable input again.
 - Optional preparation failures remain retryable and cannot reject a valid unchanged import. Clean baseline preparation retains original bytes.
 - Recovery may reuse the recorded save Source only when its embedded native packet is exactly the packet for the current entry name. Generated or redirected entries materialize their own validated bytes. A new baseline replaces the prepared recovery value.
 
 #### Schematic and board data
 
-- An owned symbol library retains at most three unit selections. Its read-only pin lists keep shared bodies, duplicates and native order. Pin transforms return independent points. Caller-owned libraries are rescanned even if their outer array is frozen.
+- For a native schematic or PCB root with at least 128 entries, owned child lists are indexed by tag in file order. Callers receive independent lists. Owned text notes return independent metadata and color values.
+- The schematic writer shares the library block for the same owned library map. The reader reuses a symbol with an existing UUID only for the same owned syntax, library definition and instance path. Each read returns an independent part.
+- An owned symbol library retains at most three unit selections. Its read-only pin lists keep shared bodies, duplicates and native order. SPICE can reuse the signature of that exact owned pin list. Pin transforms return independent points. Caller-owned libraries are rescanned even if their outer array is frozen.
 - Connected schematic motion pairs the original endpoint keys, pin positions and incident wires with the source net identities only after a successful pose. A new sheet object rebuilds the index. Moving targets and adjusted markers use their current coordinates. Unchanged wires remain obstacles throughout routing.
 - Properties and participation commands copy only matching component units and changed raw-field containers, retaining unrelated owned libraries and geometry through the normal validation/undo gate.
 - During native opening, the root schematic can be the private parse itself. That exact identity needs no self-comparison. Editable imports detach from the parse. [Native schematic comparison](../lib/kicad/schematic-comparison.ts) projects distinct sheets before checking for changes. For an owned project, different titles, part counts, rotations or coordinates at the writer's precision rule out an exact match. All remaining candidates compare the complete fingerprint, normalizing equivalent hidden-field syntax in copied field-layout containers. Unchanged embedded libraries avoid reparsing. Projection and normalization preserve owned and caller data.
@@ -91,7 +110,7 @@ Save or close inspection can finish a pending schematic motion immediately.
 Only the final transaction changes Source, revision, dirty state or undo.
 
 Workbench uses the same scheduling port for free footprint placement on
-every board. Core can hold one unpublished candidate and its serialization
+boards without active teardrops. Core can hold one unpublished candidate and its serialization
 steps for a settled position. A new pose, cancellation or any published
 revision discards that preparation. A placement may consume it once, only for
 the identical owned board, unchanged native files and free placement origin.
@@ -99,7 +118,8 @@ Partially completed work resumes at the next check. On a miss, the ordinary
 transaction prepares the submitted board. After validation the adapter may
 start read-only display work. Source, revision, cancellation, lock and close
 checks still guard publication. A placement retains saved copper and bypasses
-the fill solver.
+the fill solver. On boards with active teardrops, positioning follows the checked
+copper path so moved connections cannot leave stale flares.
 
 #### Checked copper edits
 
@@ -114,10 +134,16 @@ complete resulting project before one publication. Cancellation, a
 superseding revision, pending Source or an
 editing barrier invalidates the calculation. A failed attempt can be retried.
 Presentation caches and preview fills never supply accepted copper.
-Only the explicit `layout.fill` transaction accepts a solved replacement on
-the [supported native boards](layout/README.md). Both direct and worker calculations
-use that solved board as the baseline for further native edit checks during
-preparation. Ordinary board replacement still checks against the prior project.
+An explicit `layout.fill` uses its solved board as the baseline for further
+native checks. [Teardrops](layout/zones.md#teardrops) has a separate private
+preparation tied to the exact owned board and clearance rules. Both the
+GUI candidate and `layout.teardrops` pass through this gate. Ordinary
+board replacement validates existing attachments against the prior project.
+The domain checks each immutable board against its own rules, so a temporary
+pose cannot evict its accepted basis. Reuse across an ordinary refill requires
+identical immutable copper inputs, ordered keepouts and teardrops, and
+matching rules. These checks stay in memory. A reopened project must verify
+its attachments again.
 
 #### Library and STEP preparation
 

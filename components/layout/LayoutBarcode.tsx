@@ -34,28 +34,9 @@ function encodeQR(barcode: Extract<PCBBarcode, { kind: 'qr' }>): Matrix {
 }
 
 async function encodeDataMatrix(value: string): Promise<Matrix> {
-  const module = await import('@bwip-js/generic');
-  // The package declaration describes the classic default encoder API.
-  const { raw } = (module as typeof module & { default: typeof module }).default;
-  const [square] = raw('datamatrix', value, 'format=square');
-  if (!square || !('pixs' in square)) throw new Error('Unable to display native PCB Data Matrix.');
-  let matrix = square;
-  try {
-    const [rectangle] = raw('datamatrix', value, 'format=rectangle');
-    if (
-      rectangle &&
-      'pixs' in rectangle &&
-      rectangle.pixx * rectangle.pixy <= square.pixx * square.pixy
-    )
-      matrix = rectangle;
-  } catch {
-    // Longer payloads fit only the verified square symbol set.
-  }
-  return matrixPath(
-    matrix.pixx,
-    matrix.pixy,
-    (row, column) => matrix.pixs[row * matrix.pixx + column] === 1,
-  );
+  const { dataMatrix } = await import('./data-matrix');
+  const { columns, rows, pixels } = dataMatrix(value);
+  return matrixPath(columns, rows, (row, column) => pixels[row * columns + column] === 1);
 }
 
 function barcodeCaption(barcode: PCBBarcode) {

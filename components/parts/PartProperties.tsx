@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import type { Circuit, Part } from '@/lib/circuit';
 import type { SheetPage } from '@/lib/schematic/hierarchy';
-import { spiceCircuitForPages } from '@/plugins/spice-simulation/domain/spice';
+import { spiceCircuitForPages } from '@/plugins/spice-simulation/domain/spice-circuit';
 import {
   componentPinCount,
   displayPartValue,

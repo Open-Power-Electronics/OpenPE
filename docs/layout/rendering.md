@@ -27,6 +27,12 @@ and mirroring. Line offsets stay in board coordinates. A camera scale change
 can reuse glyph metrics without rounding submillimetre fonts to CSS pixels.
 Cached native text polygons keep their original coordinates.
 
+The [native barcode preview](../projects/electrical.md) loads the Data Matrix
+encoder on demand. It reads vertical boundaries from the encoder's outlines
+to recover the module grid. The smaller of the square and rectangular symbols
+wins, with a rectangle on equal area. QR and Data Matrix share the same SVG
+cell paths, captions and knockout masks.
+
 ### Wheel zoom and drawing coverage
 
 During wheel zoom, WebGPU can also draw ordinary centred captions, round

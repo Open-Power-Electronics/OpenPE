@@ -1,6 +1,7 @@
 import Clipper from 'clipper-lib';
 import type { Point } from '../circuit';
 import type { BoardLine, Footprint, Pad } from '../pcb/board';
+import { indexSplitContours } from '../pcb/clipper';
 import { pcbArc, pcbBezierVertices, pcbRoundedRectArcs } from '../pcb/geometry';
 import { footprintPoint, padPosition, padRotation } from '../pcb/layout';
 import { nativeCustomPadAnchor, nativeCustomPadPlotGraphics } from '../pcb/native-custom-pad';
@@ -68,6 +69,7 @@ export class GerberLayer {
     if (!polygons.length) return;
     const engine = new Clipper.Clipper();
     engine.StrictlySimple = true;
+    indexSplitContours(engine);
     const tree = new Clipper.PolyTree();
     let vertices = 0;
     for (const polygon of polygons) {

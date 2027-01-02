@@ -18,7 +18,11 @@ import {
   type SExpr,
 } from '../lib/kicad/sexpr';
 import { convertExamplePCB } from './examples/shared/pcb';
-import { prepareReferenceSimulation, referenceProfile } from './examples/references/simulation';
+import {
+  prepareReferenceSimulation,
+  referenceProfile,
+  referenceSimulationResource,
+} from './examples/references/simulation';
 import { simulationModelDefinitions } from '../lib/simulation/models';
 import { partFields, unitGraphics } from '../lib/library/catalog';
 import { pinPositions, type Circuit } from '../lib/circuit';
@@ -434,7 +438,7 @@ for (const entry of manifest.examples) {
     `${entry.title}: ${project.schematic.parts.length} symbols, ${project.pcb.footprints.length} footprints, ${project.pcb.tracks.length} tracks, ${zoneBoundaryAdjustments.changes.length} inset zone boundaries`,
   );
 }
-await writeFile('lib/reference-simulation.json', JSON.stringify({ profiles }, null, 2) + '\n');
+await writeFile('lib/reference-simulation.json', referenceSimulationResource(profiles));
 await writeFile(`${directory}/conversion-audit.json`, JSON.stringify(audits, null, 2) + '\n');
 await mkdir('public/licenses/reference', { recursive: true });
 await writeFile(

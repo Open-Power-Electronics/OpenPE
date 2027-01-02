@@ -1,8 +1,13 @@
 import { ownProjectData } from '../../lib/project/immutable';
 import { installOpenPEKernel } from '../../lib/kernel/runtime';
 import { MAX_NATIVE_PCB_NODES } from '../../lib/project/size-limits';
-import { clipCopperZone, type CopperZoneClip, type Polygon } from '../../lib/pcb/polygons';
-import { prepareCopperFill, type PCBFillPlan } from '../../lib/pcb/fill/solve';
+import { clipCopperZone, type Polygon } from '../../lib/pcb/polygons';
+import {
+  prepareCopperFill,
+  type CopperClipBatches,
+  type CopperClipResults,
+  type PCBFillPlan,
+} from '../../lib/pcb/fill/solve';
 import { packPCBFillContours } from '../../lib/pcb/fill/preparation';
 import { calculateDisplay, displayTransfers } from '../drawing/copper';
 import type { CalculationReply, CopperResult } from './pcb-commit-fill';
@@ -14,20 +19,20 @@ const scope = self as unknown as {
 
 let kernel: WebAssembly.Module | undefined;
 
-function calculatePair(worker: Worker, [local, remote]: [CopperZoneClip, CopperZoneClip]) {
-  return new Promise<[Polygon[], Polygon[]]>((resolve, reject) => {
-    let first: Polygon[] | undefined;
+function calculatePair(worker: Worker, [local, remote]: CopperClipBatches) {
+  return new Promise<CopperClipResults>((resolve, reject) => {
+    let first: Polygon[][] | undefined;
     worker.onerror = (event) => {
       event.preventDefault();
       reject(new Error(event.message || 'Copper zone clipping failed.'));
     };
     worker.onmessageerror = () => reject(new Error('Invalid copper zone reply.'));
-    worker.onmessage = ({ data }: MessageEvent<Polygon[] | null>) => {
+    worker.onmessage = ({ data }: MessageEvent<Polygon[][] | null>) => {
       // Chromium starts a nested worker only once its parent yields. Wait
-      // for receipt before starting the larger clip on the warm engine.
+      // for receipt before starting the local batch on the warm engine.
       if (data === null && !first) {
         try {
-          first = clipCopperZone(local);
+          first = local.map(clipCopperZone);
         } catch (error) {
           reject(error);
         }
@@ -57,7 +62,7 @@ scope.onmessage = async ({ data }) => {
       { ...data, board: basis },
       typeof Worker === 'function' && navigator.hardwareConcurrency >= 4,
     );
-    let clips: [Polygon[], Polygon[]] | undefined;
+    let clips: CopperClipResults | undefined;
     if (pair) {
       zone = new Worker(new URL('./pcb-zone-clip.worker.ts', import.meta.url), {
         type: 'module',
@@ -69,7 +74,9 @@ scope.onmessage = async ({ data }) => {
     const contours = packPCBFillContours(data, board);
     const result: CopperResult = { contours };
     try {
-      result.display = calculateDisplay(ownProjectData(board, basis, MAX_NATIVE_PCB_NODES));
+      // A teardrop batch contains temporary clipping regions only.
+      if (!data.teardropClips)
+        result.display = calculateDisplay(ownProjectData(board, basis, MAX_NATIVE_PCB_NODES));
     } catch {
       // Only contours are required to complete the transaction.
     }

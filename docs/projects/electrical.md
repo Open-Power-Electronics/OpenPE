@@ -101,7 +101,7 @@ entry sides and must-cut copper layers.
 Straight and curved tracks retain same-side mask membership and explicit
 mask margins, including tracks without a net.
 Per-via tenting records retain independent front and back settings. Native
-pad/via teardrop options and generated teardrop zones
+pad/via [teardrop options and generated zones](../layout/zones.md#teardrops)
 retain their settings, kind and saved copper. Native length-tuning patterns
 retain their bounded parameters and routed member IDs. [Layout](../layout/objects.md#imported-routing)
 owns editing, checking and export coverage for these records.

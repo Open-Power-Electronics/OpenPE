@@ -23,6 +23,11 @@ import { pcbPadCopperClearance } from '../zone-settings';
 
 export const defaultCopperFillClearance = 0.25;
 
+// Broad phase only. Include clearance offsets, thermal openings and the
+// guard for chord and clipping errors before the exact physical checks.
+export const teardropQueryMargin = (ceiling: number, clearance: number, thermalGap: number) =>
+  Math.max(ceiling, clearance, thermalGap) + 0.05;
+
 export function projectFillClearance(context?: PCBFillRuleContext) {
   const minimum = loadKiCadPCBDesignRuleLimits(context?.projectSource).clearance;
   return minimum >= 0.0001
@@ -146,8 +151,9 @@ export function preparePCBFillRules(board: PCB, context?: PCBFillRuleContext) {
               boundary.outer.some((point) => insidePolygon(point, shape, spend))
             )
               return true;
+            const edges = polygonEdges(boundary);
             return polygonEdges(shape).some(([a, b]) =>
-              polygonEdges(boundary).some(([c, d]) => {
+              edges.some(([c, d]) => {
                 spend();
                 return segmentDistance(a, b, c, d) <= 1e-10;
               }),
@@ -175,6 +181,14 @@ export function preparePCBFillRules(board: PCB, context?: PCBFillRuleContext) {
     );
   };
   return {
+    // Upper bound for spatial queries only. Evaluate the actual gap on
+    // every candidate, including its local overrides and conditions.
+    maximumGap() {
+      let maximum = Math.max(limits.clearance, limits.copperToHole);
+      for (const item of sources.classes.values()) maximum = Math.max(maximum, item.clearance);
+      for (const rule of rules) maximum = Math.max(maximum, rule.clearance);
+      return maximum;
+    },
     edge: limits.copperToEdge,
     externalFillets: externalFillets !== false,
     hole: limits.copperToHole,

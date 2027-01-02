@@ -1,6 +1,12 @@
+import { utf8ByteLength } from '../../api/utf8-byte-limit';
 import { parseNativeSExpr, syntaxErrors } from '../kernel/kicad';
 import { isOwnedProjectNode, recordOwnedProjectNode } from '../project/ownership.mjs';
-import { MAX_NATIVE_PCB_BYTES, MAX_PROJECT_BYTES, MAX_PROJECT_NODES } from '../project/size-limits';
+import {
+  MAX_NATIVE_PCB_BYTES,
+  MAX_NATIVE_PCB_NODES,
+  MAX_PROJECT_BYTES,
+  MAX_PROJECT_NODES,
+} from '../project/size-limits';
 
 export type SExpr = (string | SExpr)[];
 const maxDepth = 100;
@@ -34,10 +40,31 @@ export function decodeKiCadString(value: string): string {
 const atom = (v: string | SExpr | undefined): string =>
   typeof v === 'string' ? (v.startsWith('"') ? decodeKiCadString(v) : v) : '';
 export const quote = (v: string) => JSON.stringify(v);
-// Native roots contain thousands of already frozen records. Walk their
-// immediate children without allocating a callback on each field lookup.
+
+// Wide native roots are queried repeatedly by validation and projection.
+// Keep small records and large, single-purpose coordinate lists unindexed.
+const rootChildren = new WeakMap<SExpr, Map<string, SExpr[]>>();
+function indexedRoot(n: SExpr) {
+  const cached = rootChildren.get(n);
+  if (cached) return cached;
+  if (!isOwnedProjectNode(n) || (n[0] !== 'kicad_sch' && n[0] !== 'kicad_pcb')) return;
+  const groups = new Map<string, SExpr[]>();
+  for (const item of n) {
+    if (!Array.isArray(item) || typeof item[0] !== 'string') continue;
+    const group = groups.get(item[0]);
+    if (group) group.push(item);
+    else groups.set(item[0], [item]);
+  }
+  rootChildren.set(n, groups);
+  return groups;
+}
+
 export function children(n: SExpr, name: string): SExpr[] {
   if (!Array.isArray(n)) throw new TypeError('Expected an S-expression list.');
+  if (n.length >= 128) {
+    const groups = indexedRoot(n);
+    if (groups) return groups.get(name)?.slice() ?? [];
+  }
   const result: SExpr[] = [];
   for (let i = 0; i < n.length; i++) {
     const node = n[i];
@@ -47,6 +74,10 @@ export function children(n: SExpr, name: string): SExpr[] {
 }
 export function child(n: SExpr, name: string): SExpr | undefined {
   if (!Array.isArray(n)) throw new TypeError('Expected an S-expression list.');
+  if (n.length >= 128) {
+    const groups = indexedRoot(n);
+    if (groups) return groups.get(name)?.[0];
+  }
   for (let i = 0; i < n.length; i++) {
     const node = n[i];
     if (Array.isArray(node) && node[0] === name) return node;
@@ -59,7 +90,7 @@ export function parseSExpr(
   maxLength = MAX_PROJECT_BYTES,
   maxNodes?: number,
 ): SExpr {
-  return parseSExprValue(source, maxLength, false, maxNodes);
+  return parseSExprValue(source, maxLength, undefined, maxNodes);
 }
 /** Private derived syntax: every array is freshly allocated from primitive text.
  * Certify only those arrays while constructing them, without copying them a
@@ -70,11 +101,20 @@ export function parseOwnedSExpr(
   maxNodes = MAX_PROJECT_NODES,
 ): SExpr {
   if (typeof source !== 'string') throw new Error('Expected primitive S-expression text.');
-  return parseSExprValue(source, maxLength, true, maxNodes);
+  return parseSExprValue(source, maxLength, sealList, maxNodes);
 }
 function sealList(list: SExpr) {
   Object.freeze(list);
   recordOwnedProjectNode(list);
+}
+
+/** Generated records are reused whole unless a native metadata merge changes
+ * them. Freeze every list on close, but register just the record up front. */
+export function parsePCBChunk(source: string): SExpr {
+  if (typeof source !== 'string') throw new Error('Expected primitive S-expression text.');
+  const tree = parseSExprValue(source, MAX_NATIVE_PCB_BYTES, Object.freeze, MAX_NATIVE_PCB_NODES);
+  recordOwnedProjectNode(tree);
+  return tree;
 }
 
 const leftParen = 40;
@@ -93,7 +133,7 @@ function separator(code: number): boolean {
 function parseSExprValue(
   source: string,
   maxLength: number,
-  owned: boolean,
+  seal: ((list: SExpr) => void) | undefined,
   maxNodes?: number,
 ): SExpr {
   if (source.length > maxLength)
@@ -102,7 +142,7 @@ function parseSExprValue(
         ? 'Native PCB files over 20 MB are not supported.'
         : 'Files over 8 MB are not supported in this preview.',
     );
-  const parsed = parseNativeSExpr(source, maxNodes, owned ? sealList : undefined);
+  const parsed = parseNativeSExpr(source, maxNodes, seal);
   if (parsed) return parsed;
   // Read only the next atom. Repeated regex alternatives can exhaust the
   // engine's stack on a single quoted value within the native PCB limit.
@@ -132,7 +172,7 @@ function parseSExprValue(
   }
   let nodes = 0;
   const bounded = (depth: number) => {
-    if ((owned && depth > 80) || (maxNodes !== undefined && ++nodes > maxNodes))
+    if ((seal && depth > 80) || (maxNodes !== undefined && ++nodes > maxNodes))
       throw new Error(syntaxErrors.limit);
   };
   function read(depth: number, opening: string | undefined): SExpr {
@@ -156,7 +196,7 @@ function parseSExprValue(
         list.push(t);
       }
     }
-    if (owned) sealList(list);
+    if (seal) seal(list);
     return list;
   }
   const root = read(0, next());
@@ -164,7 +204,7 @@ function parseSExprValue(
   return root;
 }
 
-type Rendered = { depth: number; source: string; payload?: string };
+type Rendered = { depth: number; source: string; payload?: string; textBytes?: number };
 const ownedText = new WeakMap<SExpr, Rendered[]>();
 
 // Stop caching at the first owned record in each branch. The enclosing
@@ -185,20 +225,50 @@ export function writeSExpr(n: SExpr, depth = 0): string {
   return formatSExpr(n, depth, true);
 }
 
-function formatSExpr(n: SExpr, depth: number, reusable: boolean): string {
+type TextMeasure = { bytes: number; valid: boolean };
+const textBytes = (text: string) => (text.includes('\0') ? undefined : utf8ByteLength(text));
+function measureText(total: TextMeasure, text: string, entry?: Rendered) {
+  const bytes = entry ? (entry.textBytes ??= textBytes(text)) : textBytes(text);
+  if (bytes === undefined) total.valid = false;
+  else total.bytes += bytes;
+}
+
+/** Measure the exact writer fragments including the final newline. ASCII
+ * delimiters separate atoms and lists, so a surrogate pair cannot straddle
+ * fragments. A NUL leaves the ordinary file validator to report the error. */
+export function renderNativeSExpr(root: SExpr) {
+  const total = { bytes: 1, valid: true };
+  const body = formatSExpr(root, 0, true, total);
+  return { body, textBytes: total.valid ? total.bytes : undefined };
+}
+
+function formatSExpr(n: SExpr, depth: number, reusable: boolean, total?: TextMeasure): string {
   // Filled contours can contain hundreds of thousands of these leaves.
   // Keep the original atoms, including any native precision and spelling.
-  if (n.length === 3 && n[0] === 'xy' && typeof n[1] === 'string' && typeof n[2] === 'string')
-    return `(xy ${n[1]} ${n[2]})`;
-  if (reusable && isOwnedProjectNode(n)) return rendered(n, depth).source;
+  if (n.length === 3 && n[0] === 'xy' && typeof n[1] === 'string' && typeof n[2] === 'string') {
+    const point = `(xy ${n[1]} ${n[2]})`;
+    if (total) measureText(total, point);
+    return point;
+  }
+  if (reusable && isOwnedProjectNode(n)) {
+    const entry = rendered(n, depth);
+    if (total) measureText(total, entry.source, entry);
+    return entry.source;
+  }
+  if (total) total.bytes += 2;
   let s = '(';
   let prefix = '';
   for (let i = 0; i < n.length; i++) {
     const v = n[i];
     if (Array.isArray(v)) {
       prefix ||= '\n' + '  '.repeat(depth + 1);
-      s += prefix + formatSExpr(v, depth + 1, reusable);
-    } else s += i ? ' ' + v : v;
+      if (total) total.bytes += prefix.length;
+      s += prefix + formatSExpr(v, depth + 1, reusable, total);
+    } else {
+      const atom = i ? ' ' + v : v;
+      if (total) measureText(total, atom);
+      s += atom;
+    }
   }
   return s + ')';
 }
@@ -227,9 +297,12 @@ export function writeSExprJsonPayload(node: SExpr, depth = 0): string {
 /** Clean imports keep their original bytes. Warm only reusable child chunks,
  * never retain or associate a normalized whole-root JSON string with them. */
 export function primeSExprJsonChildren(node: SExpr, depth = 0): void {
-  for (const value of node)
-    if (Array.isArray(value)) {
-      if (isOwnedProjectNode(value)) writeSExprJsonPayload(value, depth + 1);
-      else primeSExprJsonChildren(value, depth + 1);
-    }
+  for (const value of node) {
+    if (!Array.isArray(value)) continue;
+    if (isOwnedProjectNode(value)) {
+      const entry = rendered(value, depth + 1);
+      entry.payload ??= jsonTextPayload(entry.source);
+      entry.textBytes ??= textBytes(entry.source);
+    } else primeSExprJsonChildren(value, depth + 1);
+  }
 }

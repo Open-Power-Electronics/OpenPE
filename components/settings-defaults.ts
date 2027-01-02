@@ -28,18 +28,8 @@ export function resetPreferences(
         const { textSize, uiSize, contentSize, codeSize, sourceWhitespace } = defaults;
         return { ...current, profiles, textSize, uiSize, contentSize, codeSize, sourceWhitespace };
       }
-      const { theme, motion, separateModes, translucentSidebar, sidebarOpacity, contrast } =
-        defaults;
-      return {
-        ...current,
-        profiles,
-        theme,
-        motion,
-        separateModes,
-        translucentSidebar,
-        sidebarOpacity,
-        contrast,
-      };
+      const { theme, motion, separateModes, contrast } = defaults;
+      return { ...current, profiles, theme, motion, separateModes, contrast };
     }
     case 'home': {
       const { homeColumns: _homeColumns, ...rest } = current;

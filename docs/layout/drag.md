@@ -29,7 +29,9 @@ The canvas shows the translated footprint, replacement tracks and moving
 ratsnest endpoints over the committed board. Release, click or Enter commits the
 current pose in one undo edit. GUI drag and **Move** (M or the canvas menu)
 retain saved contours in preview and on commit whenever the selection contains
-a footprint. Agent commands select the same behavior with
+a footprint, except when [teardrops](zones.md#editing-generated-copper) require
+a checked update. In that case the preview worker calculates the changed
+connections and Core rechecks them on commit. Agent commands select the same behavior with
 `footprintPlacement: "free"` on `layout.drag`, `layout.move` or `layout.pose`.
 Use **Fill all zones** or the zone's **Refill** action to recalculate
 the copper. The normal cancellation, lock, Source and revision gates apply.

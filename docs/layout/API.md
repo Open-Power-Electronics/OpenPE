@@ -35,7 +35,8 @@ type RouteLeg = { layer: Layer; points: Point[]; via?: ViaSize };
 | `layout.route` | command / P | `{netId, width, clearance, legs:RouteLeg[]}` | `{revision,trackIds:string[],viaIds:string[]}`; shares the canvas route validation and preparation. |
 | `layout.via` | command / O | `{netId, position:Point, diameter, drill, clearance}` | `{revision,viaId}`; validates all-layer copper, holes and keepouts. |
 | `layout.zone` | command / O | `ZoneChanges` | `{revision,zoneId}`; creates or updates a typed zone. |
-| `layout.fill` | command / P | `{zoneId?:string,clearance?:number}` | `RevisionResult`; enables/fills the selected board zone, or all enabled zones when zoneId is absent, with minimum 0.0001–1,000 mm clearance (default 0.25 mm or a smaller supported positive board minimum); retains larger rules and saves rules/contours in one undo edit. |
+| `layout.teardrops` | command / P | `{action:'add'/'replace'/'remove',netId?,targets?,roundOnly?,settings?,allowPartial?}` | [Teardrop operation](#teardrop-operation) with counts and one revision. |
+| `layout.fill` | command / P | `{zoneId?:string,clearance?:number}` | `RevisionResult`; enables/fills the selected ordinary board zone, or all enabled pours when zoneId is absent, retaining teardrops, with minimum 0.0001–1,000 mm clearance (default 0.25 mm or a smaller supported positive board minimum); retains larger rules and saves rules/contours in one undo edit. |
 | `layout.net` | command / O | `{name:string}` | `{revision,netId}`; trimmed name must be nonempty and unique. Does not join schematic networks. |
 | `layout.properties` | command / O | `{thickness?:number, layers?:['F.Cu','B.Cu']/['F.Cu','In1.Cu','In2.Cu','B.Cu']}` | `RevisionResult`; validates the complete board. |
 | `layout.track.properties` | command / O | `{trackId, netId?:string, layer?:Layer, width?:number, locked?:boolean}` | `RevisionResult`; explicit `locked:false` unlocks before other copper edits. Canonical tracks store `locked:true` or omit it. |
@@ -83,6 +84,38 @@ takes the original inputs and the nonempty `poses` array, then returns
 requires the recomputed poses to match every supplied coordinate and rotation
 in order. Source and close barriers apply to both operations. The
 [Layout placement planner](placement.md#placement-suggestions) owns geometry and bounds.
+
+### Teardrop operation
+
+`layout.teardrops` uses the current board and the [interactive eligibility
+and scope rules](zones.md#teardrops). Omit `netId` for the whole board.
+A supplied ID must name an existing board net. `add` requires no active
+teardrops in scope. `replace` and `remove` require an existing set or enabled
+owner. Both affect the complete scope. `remove` accepts only `boardId`,
+`action` and the optional `netId`.
+
+For creation, `targets` is a nonempty array of distinct values from `pth`,
+`smd`, `via` and `track_end`. The first three are the default. Targets limit
+creation only. Both `roundOnly` and `allowPartial` default to false. A blocked
+site rejects the transaction unless the request expressly allows partial
+placement and at least one other site succeeds.
+
+The optional `settings` object accepts these fields. Ratios are fractions.
+
+| Field | Default | Accepted values |
+| --- | --- | --- |
+| `bestLengthRatio` | 0.5 | Greater than 0 through 2 |
+| `bestWidthRatio`, `filterRatio` | 0.9 | Greater than 0 through 1 |
+| `maxLength`, `maxWidth` | 1 mm, 2 mm respectively | Greater than 0 through 1,000 mm |
+| `curvedEdges`, `allowTwoSegments`, `preferZoneConnections` | true | Boolean |
+
+The result includes `revision`, counts of `created` and `removed` contours,
+`enabled` owners in scope, `covered` solid connections, `blocked` candidates
+and `byTarget` counts of newly placed `pth`, `smd`, `via` and `track_end`
+connections. On replacement the counts describe the old and new sets, even
+when a retained joint keeps its identity. An identical replacement preserves
+the revision and adds no undo step. The regular `layout.fill` operation
+preserves saved teardrops and rejects direct targeting of one.
 
 ## Layout object Properties
 

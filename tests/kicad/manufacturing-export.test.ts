@@ -2,14 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { crc32 } from 'node:zlib';
-import { uid } from '../../lib/circuit';
+import { type Point, uid } from '../../lib/circuit';
 import { exportProjectFile } from '../../lib/export/manufacturing';
-import { exportZip } from '../../lib/export/zip';
+import { exportAssemblyZip, exportNativeSupport, exportZip } from '../../lib/export/zip';
 import { serializeProject } from '../../lib/project/model';
 import { manufacturingProject } from '../fixtures/manufacturing';
 import { GerberLayer } from '../../lib/export/gerber';
 import { projectNativeFiles, projectFromNativeFiles } from '../../lib/kicad/project';
 import { flipPCBFootprint } from '../../lib/pcb/layout';
+import { insidePolygon } from '../../lib/pcb/collision';
+import { copperFillContour } from '../../lib/pcb/polygons';
 import { solderMaskOpenings } from '../../lib/pcb/solder-mask';
 const yauzl = createRequire(import.meta.url)('yauzl');
 
@@ -128,6 +130,51 @@ test('straight chamfers keep their copper corners and export uniform mask and pa
   assert.match(plot(0.1), /X-1100000Y750000D0[12]\*/);
   assert.match(plot(-0.1), /X-900000Y675000D0[12]\*/);
   assert.doesNotMatch(plot(-1), /G36\*/);
+});
+
+test('Gerber split contours clear holes and keep nested islands in dark polarity', () => {
+  const square = (x: number, y: number, r: number) => [
+    { x: x - r, y: y - r },
+    { x: x + r, y: y - r },
+    { x: x + r, y: y + r },
+    { x: x - r, y: y + r },
+  ];
+  const outer = Array.from({ length: 192 }, (_, i) => {
+    const angle = (2 * Math.PI * i) / 192;
+    return { x: 14 * Math.cos(angle), y: 14 * Math.sin(angle) };
+  });
+  const holes = Array.from({ length: 25 }, (_, i) =>
+    square((i % 5) * 4 - 8, Math.floor(i / 5) * 4 - 8, 1),
+  );
+  const contours = [copperFillContour({ outer, holes }), square(0, 0, 0.5)];
+  const before = structuredClone(contours);
+  const layer = new GerberLayer('Copper,L1,Top');
+  layer.zoneFills(contours);
+  assert.deepEqual(contours, before);
+  // A single Gerber region may trace several aligned holes. Check the
+  // plotted copper between them and the island after all polarity changes.
+  let clear = false;
+  const regions: { clear: boolean; ring: Point[] }[] = [];
+  for (const command of layer.finish().split('\n')) {
+    if (command === '%LPC*%') clear = true;
+    if (command === '%LPD*%') clear = false;
+    if (command === 'G36*') regions.push({ clear, ring: [] });
+    const xy = /^X(-?\d+)Y(-?\d+)D0[12]\*$/.exec(command);
+    if (xy) regions.at(-1)!.ring.push({ x: Number(xy[1]) / 1e6, y: -Number(xy[2]) / 1e6 });
+  }
+  assert.equal(clear, false);
+  function copper(x: number, y: number) {
+    let present = false;
+    for (const { clear, ring } of regions)
+      if (insidePolygon({ x, y }, { outer: ring, holes: [] })) present = !clear;
+    return present;
+  }
+  for (let y = -8; y <= 8; y += 4)
+    for (let x = -8; x <= 8; x += 4) {
+      assert.equal(copper(x, y), x === 0 && y === 0);
+      assert.equal(copper(x + 0.75, y), false);
+      assert.equal(copper(x + 2, y), true);
+    }
 });
 
 test('Gerber manufacturing archive has actual layers, analytic rounded pads, separate drills and no native design files', async () => {
@@ -408,6 +455,45 @@ test('ZIP entries round trip independently and unsafe names are rejected', async
         { name: 'a', source: '' },
       ]),
     /filename/,
+  );
+});
+
+test('stored ZIP members retain exact binary, Latin-1 and UTF-8 bytes at unaligned offsets', async () => {
+  const contents = Uint8Array.from({ length: 270 }, (_, i) => (i * 193) & 255);
+  const entries = Array.from({ length: 9 }, (_, i) => ({
+    name: 'part-' + i + '.bin',
+    bytes: contents.subarray(1, i === 0 ? 1 : 252 + i),
+  }));
+  const text = 'µ😀Ω'.repeat(8_193) + '\ud800';
+  const mixed = exportAssemblyZip([...entries, { name: '表.xml', source: text }]);
+  const files = await unzip(mixed);
+  assert.equal(files.get('表.xml'), Buffer.from(text).toString('utf8'));
+  const latin1 = exportNativeSupport([
+    {
+      name: 'models/vendor.lib',
+      source: Buffer.from(contents).toString('latin1'),
+      encoding: 'latin1',
+    },
+  ]);
+  for (const [archive, members] of [
+    [mixed, [...entries, { bytes: Buffer.from(text) }]],
+    [latin1, [{ bytes: contents }]],
+  ] as const) {
+    const view = Buffer.from(archive);
+    let offset = 0;
+    for (const { bytes } of members) {
+      assert.equal(view.readUInt32LE(offset), 0x04034b50);
+      assert.equal(view.readUInt32LE(offset + 14), crc32(bytes));
+      assert.equal(view.readUInt32LE(offset + 18), bytes.length);
+      offset += 30 + view.readUInt16LE(offset + 26) + view.readUInt16LE(offset + 28);
+      assert.ok(view.subarray(offset, offset + bytes.length).equals(bytes));
+      offset += bytes.length;
+    }
+    assert.equal(view.readUInt32LE(offset), 0x02014b50);
+  }
+  assert.throws(
+    () => exportNativeSupport([{ name: 'models/vendor.lib', source: 'Ω', encoding: 'latin1' }]),
+    /Latin-1/,
   );
 });
 

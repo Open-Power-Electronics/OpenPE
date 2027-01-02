@@ -6,14 +6,25 @@ import { readProjectModelFile } from '../server/project/model-files.mjs';
 import { atomicWrite } from '../server/atomic-write.mjs';
 import models from '../resources/power-models-lock.json';
 import { projectFromNativeFiles, projectSchematicPages } from '../lib/kicad/project';
-import { spiceCircuitForPages } from '../plugins/spice-simulation/domain/spice';
+import { spiceCircuitForPages } from '../plugins/spice-simulation/domain/spice-circuit';
 import {
   powerCircuit,
+  unpackPowerProfile,
   type PowerCircuitProfile,
 } from '../plugins/spice-simulation/domain/power-circuit';
 
 const { readNativeProject } = createRequire(import.meta.url)('../electron/native-project.cjs');
-const profiles: Record<string, PowerCircuitProfile> = {};
+const profiles: Record<string, PowerCircuitProfile<number>> = {};
+const signatures = new Map<string, number>();
+function pack(records: Record<string, string>) {
+  return Object.fromEntries(
+    Object.entries(records).map(([key, signature]) => {
+      if (!signatures.has(signature)) signatures.set(signature, signatures.size);
+      return [key, signatures.get(signature)!];
+    }),
+  );
+}
+
 for (const [stem, model] of Object.entries(models.projects)) {
   // EMC Flyback has a dedicated compiler and pin signature generator.
   if (stem === 'emc-flyback') continue;
@@ -51,11 +62,14 @@ for (const [stem, model] of Object.entries(models.projects)) {
       assert.equal(fields['Sim.Pins'], '1=+ 2=-', ref);
     }
   }
-  profiles[stem] = profile;
+  profiles[stem] = { ...profile, symbols: pack(profile.symbols), parts: pack(profile.parts) };
+  assert.deepEqual(unpackPowerProfile(profiles[stem], [...signatures.keys()]), profile, stem);
   console.log(stem, devices.size, 'physical references,', profile.nets.length, 'pin groups');
 }
 const file = 'plugins/spice-simulation/domain/power-spice-profiles.json';
-const bytes = Buffer.from(JSON.stringify(profiles, null, 2) + '\n');
+const bytes = Buffer.from(
+  JSON.stringify({ signatures: [...signatures.keys()], profiles }, null, 2) + '\n',
+);
 const old = await readFile(file).catch((error: NodeJS.ErrnoException) => {
   if (error.code !== 'ENOENT') throw error;
 });

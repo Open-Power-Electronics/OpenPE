@@ -654,10 +654,3 @@ export function parseLibrary(source: string) {
     throw new Error('Unsupported symbol library version. Use KiCad 10 libraries.');
   return children(root, 'symbol');
 }
-
-export {
-  exampleModelPath,
-  modelReferenceKey,
-  resolveExampleModelRelative,
-  portableExampleModelSource,
-} from '../example-model-paths';

@@ -5361,6 +5361,9 @@ pre.tool-preview-reader,
   color: var(--history-accent, var(--openpe-green));
   background: color-mix(in srgb, currentColor 15%, var(--annotation-chrome));
 }
+:is(.annotation-toolbar, .history-toolbar) .toolbar-exit-icon {
+  color: color-mix(in srgb, var(--error) 75%, var(--annotation-ink));
+}
 :is(.annotation-toolbar, .history-toolbar) button:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: -2px;
@@ -9041,13 +9044,6 @@ pre.tool-preview-reader,
   align-items: center;
 }
 
-:root[data-translucent-sidebar='true'] :is(.workspace, .home-layout) {
-  background: linear-gradient(155deg, var(--profile-accent-soft), var(--shell) 65%);
-}
-:root[data-translucent-sidebar='true'] :is(.nav-rail, .home-sidebar, .conversation-dock) {
-  background: color-mix(in srgb, var(--panel) var(--sidebar-opacity), transparent);
-  backdrop-filter: blur(12px);
-}
 :root[data-full-width='true'] .home-content {
   max-width: none;
   width: 100%;
@@ -9095,6 +9091,9 @@ pre.tool-preview-reader,
 
 .home-surface {
   --home-inset: clamp(var(--space-4), 3vw, var(--space-8));
+  --home-pulse-strength: 42%;
+  --home-card-border: color-mix(in srgb, var(--line-soft) 67%, var(--line));
+  --home-control-border: color-mix(in srgb, var(--line) 67%, var(--border-strong));
   position: relative;
   isolation: isolate;
   display: flex;
@@ -9133,6 +9132,14 @@ pre.tool-preview-reader,
 
 .home-intro {
   padding: clamp(28px, 5vh, 56px) var(--home-inset) 40px;
+  background: radial-gradient(ellipse closest-side, var(--surface) 68%, transparent);
+}
+
+/* Keep the fixed circuit visible at the edges as the project list scrolls. */
+.home-projects {
+  display: flow-root;
+  background: var(--surface);
+  box-shadow: 0 0 var(--space-8) var(--space-3) var(--surface);
 }
 
 .home-backdrop {
@@ -9197,7 +9204,7 @@ pre.tool-preview-reader,
 }
 
 .home-signal-current {
-  stroke: color-mix(in srgb, var(--profile-accent) 18%, transparent);
+  stroke: color-mix(in srgb, var(--profile-accent) var(--home-pulse-strength, 18%), transparent);
   stroke-dasharray: 5 95;
   stroke-dashoffset: -36;
   animation: home-signal-flow 6s linear infinite;
@@ -9217,6 +9224,7 @@ pre.tool-preview-reader,
 
 .home-composer .composer {
   padding: 14px 16px 10px;
+  border-color: var(--home-control-border);
 }
 
 .home-intro .home-recovery-error {
@@ -9240,6 +9248,7 @@ pre.tool-preview-reader,
 }
 
 .home-composer textarea::placeholder {
+  color: var(--muted);
   opacity: var(--home-example-opacity);
 }
 
@@ -9308,13 +9317,13 @@ pre.tool-preview-reader,
   gap: var(--space-1);
   font-size: var(--font-control);
   font-variant-numeric: tabular-nums;
-  color: var(--muted);
+  color: var(--text);
 }
 
 .home-recent-empty {
   margin: 0;
   padding-block: var(--space-2);
-  color: var(--muted);
+  color: var(--text);
   font-size: var(--font-control);
 }
 
@@ -9371,9 +9380,20 @@ pre.tool-preview-reader,
 }
 
 .home-section-heading h2 {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-3);
   color: var(--text-strong);
-  font-size: var(--font-control);
+  font-size: var(--font-heading);
   font-weight: 600;
+}
+
+.home-section-heading h2::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
 }
 
 .home-project-card {
@@ -9389,7 +9409,7 @@ pre.tool-preview-reader,
   width: var(--control-height);
   height: var(--control-height);
   background: var(--surface);
-  border: 1px solid var(--line-soft);
+  border: 1px solid var(--home-card-border);
   color: var(--muted);
 }
 
@@ -9425,7 +9445,7 @@ pre.tool-preview-reader,
   width: 100%;
   padding: 0;
   overflow: hidden;
-  border: 1px solid var(--line-soft);
+  border: 1px solid var(--home-card-border);
   border-radius: var(--radius);
   text-align: left;
   background: var(--surface);
@@ -9447,7 +9467,7 @@ pre.tool-preview-reader,
 
 .home-example:is(:hover, :focus-visible):not(:disabled) {
   background: var(--surface-hover);
-  border-color: var(--line);
+  border-color: var(--home-control-border);
   box-shadow: var(--shadow-panel);
 }
 
@@ -9463,11 +9483,6 @@ pre.tool-preview-reader,
   padding: 6px 12px;
   border-bottom: 1px solid var(--line-soft);
   background: var(--panel);
-  background-image: radial-gradient(
-    color-mix(in srgb, var(--grid-dot) 45%, transparent) 0.8px,
-    transparent 0.8px
-  );
-  background-size: 10px 10px;
 }
 
 .home-example-preview > svg {
@@ -9509,13 +9524,13 @@ pre.tool-preview-reader,
 .home-example small {
   display: block;
   margin-top: 6px;
-  font-size: var(--font-small);
+  font-size: max(12px, var(--font-control));
   line-height: 1.5;
-  color: var(--muted);
+  color: var(--text);
 }
 
 .home-example-arrow {
-  color: var(--soft);
+  color: var(--muted);
   flex-shrink: 0;
   width: 24px;
   height: 24px;
@@ -13018,6 +13033,9 @@ pre.tool-preview-reader,
 .workspace[data-history-open] .file-editor-surface[data-active] :is(.schematic-canvas-area, .layout-canvas, .pcb-object-stage) {
   anchor-name: --history-canvas;
 }
+.workspace[data-history-open] .editor-body .editor-tool-sheet {
+  display: none;
+}
 .workspace[data-history-open] .editor-body :is(.editor-sidebar-sections, .editor-toolbar, .sheet-path),
 .workspace[data-history-open] .editor-body :is(.status-bar, .status-leading) > :not(.status-leading, .status-canvas-controls),
 .workspace[data-history-open] .editor-body .status-canvas-controls > :not(.canvas-mode-switch) {
@@ -13247,6 +13265,10 @@ pre.tool-preview-reader,
   padding: 6px 6px 6px calc(var(--history-content-start) + 4px);
   gap: 6px;
 }
+.history-create:has(.history-limit) {
+  width: max-content;
+  max-width: calc(100cqw - 16px);
+}
 .history-empty-timeline,
 .history-feedback {
   padding: var(--space-2) var(--space-3);
@@ -13275,8 +13297,10 @@ pre.tool-preview-reader,
 }
 .history-commit {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: center;
+  white-space: nowrap;
   gap: var(--space-1);
   min-height: 26px;
   padding: 2px var(--space-3);
@@ -13542,6 +13566,9 @@ pre.tool-preview-reader,
 }
 .history-limit {
   padding: var(--space-1);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: var(--muted);
   font-size: var(--font-caption);
 }

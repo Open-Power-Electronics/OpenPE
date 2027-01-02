@@ -11,8 +11,10 @@ For the commands that produce these resources, see [generation checks](../develo
 [Format generation](../../scripts/build-format.mjs) compiles the canonical TypeScript editor and recovery schemas into
 separate entry points in `lib/project/validator.mjs`. They share common
 definitions and identical PCB records. Ordered records remain distinct
-from editor records. The compiler works on private copies, leaving the
-published snapshot schema and capability definitions unchanged.
+from editor records. Both use the same checkers for exact, self-contained
+geometry and option schemas in properties and array items. The compiler
+works on private copies, leaving the published snapshot schema and
+capability definitions unchanged.
 The [Home thumbnail renderer](../../scripts/draw-home-sheet.mjs) loads the
 project model. Format generation finishes the validator before building
 the [Home previews](../examples/MAINTENANCE.md#thumbnail-and-project-data) and the project
@@ -22,14 +24,24 @@ service bundle.
 
 Static validation
 keeps the schema branches read by enum errors and property-key checks.
-Unrecognized generated accesses fail the build. The validators and Node ESM
-services use compact syntax and retain function names and complete errors.
-The validator generator shortens local names and shares literal diagnostics
-across both roots. A single error assignment followed by an immediate false
-return can share its schema path prefix and rejection code. Each failure gets
-fresh parameters. Enum values, dynamic expressions and temporary branch errors
-stay in their original scope. The tests compare complete diagnostics with
-standalone Ajv output, including property paths and escaped keys.
+Unrecognized generated accesses fail the build. Generated code retains
+exports and function names. The validators and ES modules shorten local
+identifiers. CommonJS keeps parameter names used by native errors.
+Both roots share schema path prefixes and constant parts
+of diagnostic messages. Each failure gets fresh parameters. The generator
+evaluates dynamic keys, enum values and messages in their original order.
+A single error assignment followed by an immediate false return can share
+rejection code. Temporary branch failures retain Ajv’s normal control flow.
+Literal type errors in those branches stay inline because even a valid
+nested list can fail the string alternative at every level.
+Tests compare complete diagnostics with standalone Ajv output, including
+property paths and escaped keys.
+Calls between known static validators forward the original diagnostic path.
+Private validators take this path directly when every reference is a
+recognized call or a read of their errors. Exported validators and
+recursive wrappers keep the context object.
+The generator omits unused parent and root arguments only after checking
+the parameter lists and calls. Other reads of those bindings fail the build.
 
 ### Shared service bundles
 
@@ -37,8 +49,12 @@ Host services share `server/generated/project-format.mjs` for project data. Manu
 and XML export use its native board reader and schematic hierarchy. Services
 that need polygon operations, capability checks or KiCad stroke text import
 `server/generated/clipper-format.mjs`, `server/generated/capability-schema-format.mjs` or
-`server/generated/pcb-stroke-format.mjs` once per host realm. Each bundle retains its
-own immutable input registry. The renderer and its workers bundle their own
+`server/generated/pcb-stroke-format.mjs` once per host realm. Agent context
+uses the host's existing `datasheet-format.mjs` catalog reader. Manufacturing,
+component STEP and Agent context use `model-cad-format.mjs` for CAD geometry.
+Project readers and the Agent file policy use the same
+`plugin-project-format.cjs` directory checks as the desktop host.
+Each bundle retains its own immutable input registry. The renderer and its workers bundle their own
 dependencies. Independent outputs build concurrently.
 `scripts/write-generated-file.mjs` compares complete bytes,
 preserves unchanged files and atomically replaces changed files with bounded
@@ -53,6 +69,15 @@ for review. Next fingerprints and packages the local fonts. The development
 cache checks both the dependency stylesheet and its generated output.
 
 ## Example and renderer preparation
+
+The Workbench reads Source status independently of Agent context assembly.
+The datasheet catalog loads with its readers. The PCB model preview loads
+the example model index and package preparation together. The library service
+exports the model path helpers alongside the catalog without adding that
+index to renderer startup. The part inspector uses the
+SPICE circuit, pin and example component helpers directly. Opening simulation
+loads the deck compiler, the EMC Flyback validation data and the
+[power-stage profiles](../examples/TESTBENCHES.md).
 
 `scripts/examples/shared/native-files.ts` publishes the example converters' output to
 the Home catalog's explicit root, directories and filenames. [Example maintenance](../examples/MAINTENANCE.md#regeneration-and-resource-preparation)
@@ -92,8 +117,9 @@ See [solver sources](../development/packaging.md#installed-solver-sources) for e
 ## Desktop packages and resources
 
 The package includes runtime dependencies and matching optional dependencies.
-PDF.js retains its package entry, legacy reader and worker, fonts, character
-maps, colour profiles and WebAssembly. File filters omit the viewer, duplicate
+PDF.js retains its package entry, the pinned distribution's minified legacy
+reader and worker, fonts, character maps, colour profiles and WebAssembly.
+File filters omit the viewer, duplicate
 builds and selected source maps from PDF.js and QuickJS. The CFB reader
 uses the Node entry point. Its duplicate browser builds, Flow copy and
 development files stay out of the archive. The plugin worker

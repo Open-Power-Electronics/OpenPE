@@ -360,8 +360,13 @@ export function modelCadShape(body: ModelCadObject | ModelCadShape): ModelCadSha
     };
   return shape;
 }
+const geometryKeys = new WeakMap<ModelCadObject | ModelCadShape, string>();
 export function modelCadGeometryKey(body: ModelCadObject | ModelCadShape): string {
-  return JSON.stringify(modelCadShape(body));
+  const cached = geometryKeys.get(body);
+  if (cached !== undefined) return cached;
+  const key = JSON.stringify(modelCadShape(body));
+  if (isOwnedProjectNode(body)) geometryKeys.set(body, key);
+  return key;
 }
 export function modelCadRequiresPreparation(body: ModelCadObject | ModelCadShape): boolean {
   return (

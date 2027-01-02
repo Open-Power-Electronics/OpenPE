@@ -22,19 +22,19 @@ import {
   effectiveSimulationModelFields,
 } from '../../../lib/simulation/model-source';
 import { libraries, type Circuit, type Part } from '../../../lib/circuit';
-import { displayPartValue, partFields, unitPins } from '../../../lib/library/catalog';
+import { displayPartValue, partFields } from '../../../lib/library/catalog';
 import { children, val } from '../../../lib/kicad/sexpr';
 import { schematicTexts } from '../../../lib/schematic/text';
 import {
   spiceHasNoConnects,
   spiceLibrary,
-  spicePinSignature,
+  spiceUnitPins,
   spiceNets,
   type SpiceCircuit,
   type SpiceDeck,
   type SpiceTrace,
   type TransientConfig,
-} from './spice';
+} from './spice-circuit';
 import referenceSnapshot from '../../../lib/reference-simulation.json';
 import { transientOutputStep, validateTransientTiming } from './spice-timing';
 import { lm2596AdjustableDerivedModel } from '../../../lib/reference-models';
@@ -72,18 +72,35 @@ function stringRecord(input: Record<string, unknown>): Record<string, string> {
     }),
   );
 }
-const profiles: Profile[] = referenceSnapshot.profiles.map((profile) => ({
-  ...profile,
-  options: stringRecord(profile.options),
-  parts: profile.parts.map((part) => ({
-    ...part,
-    sim: stringRecord(part.sim),
-  })),
-}));
+// Preserve first-match order across the reviewed reference sheets. No
+// project-specific state is stored in either index.
+const definitionsBySignature = new Map<string, Definition[]>();
+const controllers: { profile: Omit<Profile, 'parts'>; def: Definition }[] = [];
+const indexed = new Set<number>();
+for (const settings of referenceSnapshot.profiles) {
+  if (!settings.id.startsWith('reference-')) continue;
+  const profile = { ...settings, options: stringRecord(settings.options) };
+  for (const { ref, definition, value } of settings.parts) {
+    // Both lookups take the first match. Later instances of the same
+    // definition differ only in reference and value, neither a lookup key.
+    if (indexed.has(definition)) continue;
+    const binding = referenceSnapshot.definitions[definition];
+    if (!Number.isSafeInteger(definition) || !binding)
+      throw new Error('Invalid bundled reference definition.');
+    indexed.add(definition);
+    const def = { ref, ...binding, value, sim: stringRecord(binding.sim) };
+    const group = definitionsBySignature.get(def.signature) ?? [];
+    group.push(def);
+    definitionsBySignature.set(def.signature, group);
+    if (def.kind === 'X') controllers.push({ profile, def });
+  }
+}
+const controllerLibraries = new Set(controllers.map(({ def }) => def.sim['Sim.Library']));
+const controllerSymbols = new Set(controllers.map(({ def }) => def.libId));
 function signature(d: Circuit, p: Part) {
   const definition = spiceLibrary(d, p);
   if (!definition) return '';
-  return spicePinSignature(unitPins(definition, p.unit || 1));
+  return spiceUnitPins(definition, p.unit || 1).signature;
 }
 function fields(
   d: Circuit,
@@ -105,29 +122,22 @@ export function exampleSimulationProfile(d: Circuit) {
   // Model support follows the pinned library identity and physical terminals,
   // not a project UUID, fixed reference list or provenance extension. A resistor
   // placed from the bundled library remains simulatable in an edited example.
-  const candidates = profiles.filter((p) => p.id.startsWith('reference-'));
-  const controllerLibraries = new Set(
-    candidates.flatMap((profile) =>
-      profile.parts.filter((def) => def.kind === 'X').map((def) => def.sim['Sim.Library']),
-    ),
-  );
   // Recognize a disabled or mistyped known device for an explicit validation
   // error too. Only exact reviewed bindings below can produce a runnable model.
-  const isKnownController = (p: Part, def: Definition) =>
-    def.kind === 'X' &&
-    signature(d, p) === def.signature &&
-    (fields(d, p)['Sim.Library'] === def.sim['Sim.Library'] || p.libId === def.libId);
-  const controller = d.parts.find(
-    (p) =>
-      controllerLibraries.has(fields(d, p)['Sim.Library']) ||
-      candidates.some((profile) => profile.parts.some((def) => isKnownController(p, def))),
-  );
-  if (!controller) return undefined;
-  const base = candidates.find((profile) =>
-    profile.parts.some((def) => isKnownController(controller, def)),
-  );
+  let base: Omit<Profile, 'parts'> | undefined;
+  for (const p of d.parts) {
+    const library = fields(d, p)['Sim.Library'];
+    const bound = controllerLibraries.has(library);
+    if (!bound && !controllerSymbols.has(p.libId)) continue;
+    const pins = signature(d, p);
+    base = controllers.find(
+      ({ def }) =>
+        pins === def.signature && (library === def.sim['Sim.Library'] || p.libId === def.libId),
+    )?.profile;
+    // A recognized binding with invalid pins must not fall through to a later controller.
+    if (base || bound) break;
+  }
   if (!base) return undefined;
-  const known = candidates.flatMap((p) => p.parts);
   const parts = d.parts.map((p) => {
     const actualSignature = signature(d, p);
     if (!participatesInSimulation(p))
@@ -144,19 +154,27 @@ export function exampleSimulationProfile(d: Circuit) {
         value: p.value,
       };
     const binding = fields(d, p);
-    const definition = known.find(
-      (def) =>
-        def.signature === actualSignature &&
-        (def.kind === 'X'
+    const definition = definitionsBySignature
+      .get(actualSignature)
+      ?.find((def) =>
+        def.kind === 'X'
           ? binding['Sim.Library'] === def.sim['Sim.Library'] &&
             binding['Sim.Name'] === def.sim['Sim.Name']
-          : def.libId === p.libId),
-    );
+          : def.libId === p.libId,
+      );
     const connectorModel =
       p.libId === passiveConnectorSymbol && canSelectPassiveSimulationModel(p, d)
         ? activePassiveModel(partFields(p))
         : undefined;
-    if (definition && !connectorModel) return { ...definition, ref: p.ref, libId: p.libId };
+    if (definition && !connectorModel)
+      return {
+        ...definition,
+        ref: p.ref,
+        libId: p.libId,
+        terminals: [...definition.terminals],
+        pinOrder: [...definition.pinOrder],
+        sim: { ...definition.sim },
+      };
     const kind = /^Device:([RCL])$/.exec(p.libId)?.[1];
     if (
       connectorModel ||
@@ -192,11 +210,18 @@ export function exampleSimulationProfile(d: Circuit) {
   return {
     ...base,
     parts,
-    ...(base.magnetic && magnetic ? { magnetic: { ...base.magnetic, ref: magnetic.ref } } : {}),
+    directives: [...base.directives],
+    options: { ...base.options },
+    ...(base.input && { input: { ...base.input } }),
+    ...(base.magnetic && { magnetic: { ref: magnetic?.ref ?? base.magnetic.ref } }),
   };
 }
-export function exampleTransient(d: Circuit): TransientConfig {
-  const profile = exampleSimulationProfile(d)!;
+export function exampleTransient(d: Circuit) {
+  const profile = exampleSimulationProfile(d);
+  return profile && transientFor(profile);
+}
+
+function transientFor(profile: Profile): TransientConfig {
   return {
     inputId: '',
     pwmId: '',
@@ -276,9 +301,13 @@ const annotations = (d: SpiceCircuit) =>
   );
 
 function validate(d: SpiceCircuit, profile: Profile) {
-  for (const p of simulationParts(d)) {
+  const active = simulationParts(d);
+  const activeRefs = new Set(active.map((part) => part.ref));
+  const byRef = new Map<string, Definition>();
+  for (const def of profile.parts) if (!byRef.has(def.ref)) byRef.set(def.ref, def);
+  for (const p of active) {
     assertSimulationModelConfiguration(p);
-    const original = profile.parts.find((v) => v.ref === p.ref)!;
+    const original = byRef.get(p.ref)!;
     const model = activePassiveModel(partFields(p));
     const def =
       model && ['R', 'C', 'L'].includes(original.kind) ? { ...original, kind: model } : original;
@@ -286,7 +315,7 @@ function validate(d: SpiceCircuit, profile: Profile) {
       throw new Error(`${p.ref}: the example requires its original simulation device.`);
     if (def.kind === 'unsupported')
       throw new Error(`${p.ref}: unsupported model identity or simulation field for ${p.libId}.`);
-    const signature = spicePinSignature(unitPins(spiceLibrary(d, p), p.unit || 1));
+    const { signature } = spiceUnitPins(spiceLibrary(d, p), p.unit || 1);
     if ((p.unit || 1) !== 1 || def.signature !== signature)
       throw new Error(`${p.ref}: unsupported electrical pin definitions.`);
     if (profile.id.startsWith('reference-') && def.kind === 'X' && p.value !== def.value)
@@ -351,10 +380,7 @@ function validate(d: SpiceCircuit, profile: Profile) {
     }
   }
   if (profile.input) {
-    const active = simulationParts(d);
-    const sourceDefinitions = profile.parts.filter(
-      (p) => p.kind === 'V' && active.some((part) => part.ref === p.ref),
-    );
+    const sourceDefinitions = profile.parts.filter((p) => p.kind === 'V' && activeRefs.has(p.ref));
     if (sourceDefinitions.length !== 1)
       throw new Error('This official chip profile requires one input voltage source.');
     const sourcePart = d.parts.find((p) => p.ref === sourceDefinitions[0].ref)!;
@@ -383,9 +409,7 @@ function validate(d: SpiceCircuit, profile: Profile) {
         `Use ${profile.input.minimum}–${profile.input.maximum} V at the chip input; a startup pulse must start at 0 V.`,
       );
     const nets = spiceNets(d),
-      controller = active.find(
-        (p) => profile.parts.find((def) => def.ref === p.ref)?.kind === 'X',
-      )!;
+      controller = active.find((p) => byRef.get(p.ref)?.kind === 'X')!;
     if (!controller)
       throw new Error('Include the official controller in simulation before running this profile.');
     if (
@@ -394,10 +418,7 @@ function validate(d: SpiceCircuit, profile: Profile) {
     )
       throw new Error('Connect the input voltage source to the controller VIN and ground pins.');
     for (const p of active)
-      if (
-        (activePassiveModel(partFields(p)) ??
-          profile.parts.find((def) => def.ref === p.ref)?.kind) === 'C'
-      ) {
+      if ((activePassiveModel(partFields(p)) ?? byRef.get(p.ref)?.kind) === 'C') {
         const voltage = initialVoltage(d, p);
         if (voltage !== undefined && Math.abs(voltage) > profile.input.initialLimit)
           throw new Error(
@@ -413,19 +434,23 @@ function validate(d: SpiceCircuit, profile: Profile) {
       throw new Error(
         'Custom simulation directives are not supported. Restore the original example annotations.',
       );
+  return { active, activeRefs, byRef };
 }
 export function exampleSimulationSupportError(d: Circuit) {
+  const profile = exampleSimulationProfile(d);
+  if (!profile) return undefined;
   try {
-    validate(d, exampleSimulationProfile(d)!);
+    validate(d, profile);
     return '';
   } catch (error) {
     return (error as Error).message;
   }
 }
-export function buildExampleSpice(d: Circuit, c: TransientConfig): SpiceDeck {
-  const profile = exampleSimulationProfile(d)!;
-  validate(d, profile);
-  const expected = exampleTransient(d);
+export function buildExampleSpice(d: Circuit, c: TransientConfig): SpiceDeck | undefined {
+  const profile = exampleSimulationProfile(d);
+  if (!profile) return undefined;
+  const { active, activeRefs, byRef } = validate(d, profile);
+  const expected = transientFor(profile);
   if (
     Object.keys(c).length !== Object.keys(expected).length ||
     Object.keys(c).some(
@@ -443,8 +468,8 @@ export function buildExampleSpice(d: Circuit, c: TransientConfig): SpiceDeck {
     throw new Error('The simulation circuit contains unsupported no-connect markers.');
   const nets = spiceNets(d);
   const connections = new Map<string, Set<string>>();
-  for (const p of simulationParts(d)) {
-    const def = profile.parts.find((v) => v.ref === p.ref)!;
+  for (const p of active) {
+    const def = byRef.get(p.ref)!;
     if (def.kind === 'power') continue;
     const nodes = def.pinOrder.map((pin) => nets.node(p, pin));
     for (const a of nodes)
@@ -469,7 +494,7 @@ export function buildExampleSpice(d: Circuit, c: TransientConfig): SpiceDeck {
   const modelIds = [
     ...new Set(
       profile.parts
-        .filter((def) => simulationParts(d).some((p) => p.ref === def.ref))
+        .filter((def) => activeRefs.has(def.ref))
         .map((p) => p.modelId)
         .filter(Boolean),
     ),
@@ -491,7 +516,7 @@ export function buildExampleSpice(d: Circuit, c: TransientConfig): SpiceDeck {
   const identifiers = new Map<string, string>();
   d.parts.forEach((p, i) => {
     if (!participatesInSimulation(p)) return;
-    const original = profile.parts.find((v) => v.ref === p.ref)!;
+    const original = byRef.get(p.ref)!;
     const model = activePassiveModel(partFields(p));
     const def = model ? { ...original, kind: model } : original;
     if (def.kind === 'power') return;

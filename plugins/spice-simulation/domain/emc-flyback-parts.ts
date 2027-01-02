@@ -1,0 +1,53 @@
+import type { Circuit } from '../../../lib/circuit';
+
+// The inspector and compiler identify the same reviewed testbench parts.
+export const isEmcFlyback = (d: Circuit) =>
+  d.parts.some((p) => p.libId === 'EMC_Demo:Wurth_750311591');
+export const emcFlybackResistors = [
+  'R1',
+  'R2',
+  'R3',
+  'R4',
+  'R5',
+  'R6',
+  'R7',
+  'R8',
+  'R9',
+  'R10',
+  'R11',
+  'R13',
+  'R14',
+  'R15',
+  'R16',
+  'R17',
+  'R18',
+  'R19',
+  'R20',
+  'R21',
+  'R22',
+];
+export const emcFlybackCapacitors = [
+  'C1',
+  'C2',
+  'C3',
+  'C4',
+  'C5',
+  'C6',
+  'C7',
+  'C8',
+  'C9',
+  'C10',
+  'C11',
+  'C12',
+  'C13',
+  'C14',
+  'C15',
+  'C16',
+  'C18',
+  'C19',
+  'C20',
+  'C21',
+  'C22',
+  'C23',
+  'C24',
+];

@@ -1,12 +1,18 @@
-import { readExampleProject } from '../../scripts/read-example-project';
+import { readExampleFiles, readExampleProject } from '../../scripts/read-example-project';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ProjectCore } from '../../core/project-core';
 import { createPart, emptyCircuit, serializeCircuit, uid } from '../../lib/circuit';
 import { ownProject } from '../../lib/project/immutable';
-import { prepareCleanBoardSource, projectFromNativeFiles } from '../../lib/kicad/project';
+import {
+  prepareCleanBoardSource,
+  projectFromNativeFiles,
+  serializeNativeProject,
+} from '../../lib/kicad/project';
 import {
   createProject,
+  importDocument,
+  importDocumentForAdmission,
   projectNativeFiles,
   serializeProject,
   type Project,
@@ -68,6 +74,37 @@ test('owned clean Source preparation preserves imported bytes, state, history an
   core.undo();
   assert.equal(core.getSnapshot().source, source);
   assert.deepEqual(core.getNativeFiles(), managed);
+});
+
+test('a first title edit retains the same native bytes across interrupted board preparation', () => {
+  const native = readExampleFiles('reference-lm2596-to220-5-buck');
+  const source = serializeNativeProject(native);
+  // Both readers start with the same snapshot ordering of native fields.
+  const original = importDocument(source);
+  const title = 'Board Ω · 5 V';
+  const edited = { ...original, schematic: { ...original.schematic, title } };
+  const expected = projectNativeFiles(edited, native.entry);
+  const expectedSource = serializeProject(edited);
+  for (const steps of [0, 3, Infinity]) {
+    const project = importDocumentForAdmission(source);
+    const core = new ProjectCore(project, { nativeEntryName: native.entry });
+    const preparation = prepareCleanBoardSource(core.getSnapshot().project!);
+    let completed = 0;
+    while (completed < steps && !preparation.next().done) completed++;
+    if (steps === Infinity) assert.ok(completed > 3, 'The interrupted run stops before completion.');
+    else assert.equal(completed, steps);
+    preparation.return(undefined);
+    assert.equal(core.getSnapshot().source, source);
+    core.replaceSchematic({ ...project.schematic, title });
+    assert.equal(core.getSnapshot().source, expectedSource);
+    assert.deepEqual(core.getNativeFiles(), expected);
+    assert.equal(core.getSnapshot().undoDepth, 1);
+    assert.ok(core.undo());
+    assert.equal(core.getSnapshot().source, source);
+    assert.deepEqual(core.getNativeFiles(), projectNativeFiles(original, native.entry));
+    assert.ok(core.redo());
+    assert.deepEqual(core.getNativeFiles(), expected);
+  }
 });
 
 test('owned schematic validation rechecks its complete UUID ledger against every new project', () => {

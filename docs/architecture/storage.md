@@ -85,4 +85,19 @@ host for the column between its rail and conversation, filled only while that
 project is on screen. WorkspaceDivider subtracts the host's width. The pin is an
 Agent setting, outside recovery.
 
-Recovery validates the full current envelope; a private LRU retains up to 24 successfully validated exact project and save-baseline strings and eight million characters. Envelope, session and draft checks still run on every write. Malformed current recovery is preserved; retired `workspace.json` is deleted without migration. Replacement waits for grant release; quit pauses ordinary writes and removes discarded revisions only after all decisions succeed.
+Recovery validates the full current envelope, including sessions and drafts, on
+every write. A private LRU holds up to 24 exact validated project and save-baseline
+texts within 16,000,000 bytes. Plain text counts two bytes per UTF-16 code unit.
+When a text exceeds an equal share per open document or the remaining space,
+the generated Node service can store it in independent compressed blocks of
+up to 524,288 code units. Each block uses UTF-8 when it round-trips exactly
+and UTF-16LE for isolated or split surrogates. Only the compressed bytes are
+retained. The cache checks length and every code unit before reusing a
+validation, with at most two compressed candidates per project
+ID. Unretained or changed text goes through complete import again. The renderer
+uses plain text only. [Core admission](../CORE.md#workspace-admission-and-snapshot-limits)
+describes the temporary handoff during reopening.
+
+Malformed current recovery is preserved. The reader deletes retired `workspace.json`
+without migration. Replacement waits for grant release. Quit pauses ordinary writes
+and removes discarded revisions only after all decisions succeed.

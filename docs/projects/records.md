@@ -84,6 +84,9 @@ the board total. A failed board validation publishes no new reusable result.
 
 The native writer keys each retained footprint chunk by its owned record,
 linked captions and path, schematic identity and exact ordered net table.
+It freezes every list in a generated PCB chunk and registers the whole record
+for reuse. When a merge changes individual fields, only the original frozen
+fields can share that ownership. New metadata goes through normal copying.
 For changed native boards of at least 262,144 characters, preparation may
 yield between generating the board, parsing its immutable chunks and merging
 complete groups of records. Both scheduled and synchronous callers use the
@@ -92,7 +95,12 @@ same writer and expose only complete file sets.
 An unchanged board keeps its original native bytes. For a schematic-backed
 packet the parser can release its second PCB model after retaining the exact
 comparison text, layer table and group lock IDs. Board-only packets still
-depend on the receiving schematic. Requesting Layout starts first-edit
+depend on the receiving schematic. The first merge can reuse a weak reference
+to the private normalized parse of that exact immutable board file. Editable
+imports never supply this reference. If it has expired the writer parses
+the same original bytes again.
+
+Requesting Layout starts first-edit
 preparation alongside the saved-copper display worker. After the initial
 paint opportunity the [shared scheduler](../../components/project/project-preparation.ts)
 checks a six-millisecond budget between batches. A single large record can

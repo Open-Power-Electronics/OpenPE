@@ -151,6 +151,10 @@ const ownedSheetDocuments = new WeakMap<
 type EditorComponent = NonNullable<EditorDocument['schematic']['components']>[number];
 const ownedComponentDocuments = new WeakMap<Part, { library: SExpr; component: EditorComponent }>();
 const ownedDrawingDocuments = new WeakMap<SExpr, NativeDetails>();
+const ownedTextDocuments = new WeakMap<
+  SExpr,
+  NonNullable<EditorDocument['schematic']['texts']>[number]
+>();
 function freezeSheetDocument(value: unknown): void {
   if (!value || typeof value !== 'object' || Object.isFrozen(value)) return;
   for (const child of Object.values(value)) freezeSheetDocument(child);
@@ -180,18 +184,28 @@ function documentTexts(root: SExpr): EditorDocument['schematic']['texts'] {
   const texts = schematicTexts(root);
   if (!texts.length) return [];
   const byId = new Map<string, SExpr>();
-  for (const node of children(root, 'text')) {
+  const nodes = children(root, 'text');
+  for (const node of nodes) {
     const id = val(child(node, 'uuid'));
     if (!byId.has(id)) byId.set(id, node);
   }
-  return texts.map(({ x, y, vertical, ...text }) => {
-    const excluded = child(byId.get(text.id)!, 'exclude_from_sim');
-    return {
+  return texts.map((note, index) => {
+    const first = byId.get(note.id)!;
+    const reusable = first === nodes[index] && isOwnedProjectNode(first);
+    const cached = reusable ? ownedTextDocuments.get(first) : undefined;
+    if (cached) return cached;
+    const { x, y, vertical, ...text } = note;
+    const excluded = child(first, 'exclude_from_sim');
+    const entry = {
       ...text,
       position: { x, y },
       vertical: vertical as 'top' | 'middle' | 'bottom',
       ...(excluded ? { excludeFromSimulation: val(excluded) === 'yes' } : {}),
     };
+    if (!reusable) return entry;
+    const owned = ownProjectData(entry);
+    ownedTextDocuments.set(first, owned);
+    return owned;
   });
 }
 

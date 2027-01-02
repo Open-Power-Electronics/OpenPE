@@ -50,7 +50,7 @@ export default function ModelCadTreatment({
   return toolbar ? (
     <div className="tool-menu">{select}</div>
   ) : (
-    <label>
+    <label className="layout-field">
       <span>Type</span>
       {select}
     </label>

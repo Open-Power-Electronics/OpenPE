@@ -57,11 +57,12 @@ Use shared typography and surfaces with soft section dividers and 12 px content 
 | Draw a copper zone or graphic | Use [Draw rectangle or Draw polygon](placement.md#drawing-a-closed-region), then adjust width, layer, net or fill in Properties. |
 | Resize a board or region | Use [rectangle handles or numeric bounds](placement.md#rectangular-outline-editing). |
 | Round selected corners | Use [Fillet corners](zones.md#fillet-corners) for a polygon graphic, copper zone or rule area. |
+| Reinforce track ends | Open [Teardrops](zones.md#teardrops) in the toolbar or the track, via or teardrop menu. Start with **All nets**, choose a net from **Net** or click copper. Click empty canvas to reset the scope. |
 | Pour copper | Use [Fill zone or Refill zone](zones.md#manual-and-automatic-refill) in Properties. Blank-canvas actions include Fill all zones. Non-copper graphics use the native graphic fill flag. |
 
 ### Track and via settings
 
-Use a [nonmodal tool sheet](../design/controls.md#tool-sheets) in the upper left. **Track width** prefixes three inline millimetre fields for width, via diameter and drill. All are available before a via transition. **Net** prefixes the standalone via strip, followed by diameter and a smaller drill. Pin Close at the right and allow horizontal scrolling when constrained.
+Use a [nonmodal tool sheet](../design/controls.md#tool-sheets) in the upper left. Routing shows **Track width**, **Diameter** and **Drill** in millimetres. All three are available before a via transition. Standalone via placement shows **Net**, **Diameter** and **Drill**. Pin Close at the right and allow horizontal scrolling when constrained.
 
 Close, deactivation and tool changes cancel the drawing and retain settings. Modal suspension retains blocked drafts. Escape in a number field restores the accepted value and canvas focus. In a selector it closes the options first. IME composition, including key code 229, cannot apply or cancel input. Settings alone leave the project clean.
 

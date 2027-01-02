@@ -3,17 +3,36 @@ import { partFields, unitPins } from '../../../lib/library/catalog';
 import { nonDefaultComponentDetails } from '../../../lib/project/document';
 import { isSimulationField } from '../../../lib/simulation/fields';
 import { participatesInSimulation } from '../../../lib/simulation/participation';
-import { child, children, val } from '../../../lib/kicad/sexpr';
+import { isOwnedProjectNode } from '../../../lib/project/immutable';
+import { child, children, val, type SExpr } from '../../../lib/kicad/sexpr';
 import { activePassiveModel, simulationModelSource } from '../../../lib/simulation/model-source';
-import { spiceLibrary, spiceNets, spiceNoConnectPins, type SpiceCircuit } from './spice';
+import { spiceLibrary, spiceNets, spiceNoConnectPins, type SpiceCircuit } from './spice-circuit';
 
-export type PowerCircuitProfile = {
-  symbols: Record<string, string>;
-  parts: Record<string, string>;
+export type PowerCircuitProfile<Signature = string> = {
+  symbols: Record<string, Signature>;
+  parts: Record<string, Signature>;
   noConnectPins: string[];
   entries: string[];
   nets: string[];
 };
+
+/** Only the generated resource uses indices. Compare the full, exact signatures. */
+export function unpackPowerProfile(
+  profile: PowerCircuitProfile<number>,
+  signatures: readonly string[],
+): PowerCircuitProfile {
+  function unpack(records: Record<string, number>) {
+    return Object.fromEntries(
+      Object.entries(records).map(([key, index]) => {
+        if (!Number.isSafeInteger(index) || index < 0 || typeof signatures[index] !== 'string')
+          throw new Error('Invalid bundled power-stage signature for ' + key + '.');
+        return [key, signatures[index]];
+      }),
+    );
+  }
+  return { ...profile, symbols: unpack(profile.symbols), parts: unpack(profile.parts) };
+}
+
 export type PowerDevice = {
   part: Part;
   terminals: Map<string, string>;
@@ -27,6 +46,36 @@ export type PowerView = {
 };
 export function powerGrounds(stem: string) {
   return stem === 'boost-pfc' ? ['GND_311V'] : [];
+}
+
+const symbolSignatures = new WeakMap<readonly SExpr[], { library: SExpr; symbol: string }>();
+function powerSymbolSignature(lib: SExpr, pins: readonly SExpr[]) {
+  const cached = symbolSignatures.get(pins);
+  if (cached?.library === lib) return cached.symbol;
+  const definition = JSON.stringify([
+    child(lib, 'power')?.slice(1),
+    children(lib, 'property')
+      .filter((p) => isSimulationField(val(p)))
+      .map((p) => [val(p), val(p, 2)])
+      .sort(),
+  ]);
+  const records = pins
+    .map((pin) =>
+      JSON.stringify([
+        val(child(pin, 'number')),
+        val(child(pin, 'name')),
+        pin[1],
+        pin[2],
+        child(pin, 'at')?.slice(1),
+        child(pin, 'length')?.slice(1),
+      ]),
+    )
+    .sort();
+  // Each record is already a complete JSON array. Preserve the exact sort
+  // order and duplicates without escaping every pin a second time.
+  const symbol = `[${definition},[${records.join(',')}]]`;
+  if (isOwnedProjectNode(lib)) symbolSignatures.set(pins, { library: lib, symbol });
+  return symbol;
 }
 
 // Build the signature from physical pins, independently of sheet order,
@@ -77,25 +126,7 @@ export function powerCircuit(d: SpiceCircuit, stem: string): PowerView {
     // Library fields are not an alternate source of executable bindings.
     // Check them separately, including changes masked by an instance property.
     const symbolKey = libId + '/' + unit;
-    const symbol = JSON.stringify([
-      child(lib, 'power')?.slice(1),
-      children(lib, 'property')
-        .filter((p) => isSimulationField(val(p)))
-        .map((p) => [val(p), val(p, 2)])
-        .sort(),
-      pins
-        .map((pin) =>
-          JSON.stringify([
-            val(child(pin, 'number')),
-            val(child(pin, 'name')),
-            pin[1],
-            pin[2],
-            child(pin, 'at')?.slice(1),
-            child(pin, 'length')?.slice(1),
-          ]),
-        )
-        .sort(),
-    ]);
+    const symbol = powerSymbolSignature(lib, pins);
     if (definitions.has(symbolKey) && definitions.get(symbolKey) !== symbol)
       throw new Error(ref + ': inconsistent power-stage pin definitions.');
     definitions.set(symbolKey, symbol);

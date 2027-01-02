@@ -1,7 +1,7 @@
 'use client';
 import { flushSync } from 'react-dom';
 import { OperationNotice } from '../OperationNotice';
-import CanvasModeSwitch, { type CanvasModes } from '../CanvasModeSwitch';
+import CanvasModeSwitch, { CanvasHistory, type CanvasModes } from '../CanvasModeSwitch';
 import PropertyDeleteButton from '../PropertyDeleteButton';
 import usePanelFindCanvas, { panelFindCanvasView } from '../usePanelFindCanvas';
 import { highlightedDrawingView } from '../drawing/highlight-view';
@@ -14,6 +14,7 @@ import type { FootprintSource } from '@/lib/pcb/sync';
 import {
   memo,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useImperativeHandle,
@@ -31,6 +32,7 @@ import {
   CircuitBoard,
   CopyPlus,
   Cpu,
+  Droplet,
   ImageDown,
   FlipHorizontal2,
   LockKeyhole,
@@ -56,7 +58,10 @@ import CanvasPlanarScale from '../CanvasPlanarScale';
 import { pointerGuideStroke } from '../pointer-guide-stroke';
 import { FootprintIcon, ThroughViaIcon, TrackIcon } from '../EditorIcons';
 import { bindToolbarWheel } from '../toolbar-scroll';
+import { guardButtonActivation } from '../button-activation';
 import LayoutRegionFilletDialog from './LayoutRegionFilletDialog';
+import LayoutTeardropSettings from './LayoutTeardropSettings';
+import LayoutToolSheet from './LayoutToolSheet';
 import type { PCBRegionTarget } from '@/lib/pcb/region-fillet';
 import { MeasurementDrawing, MeasurementReadout } from '../CanvasMeasurement';
 import { createCanvasMeasurement } from '@/lib/canvas-measurement';
@@ -110,6 +115,7 @@ import {
   type PCB,
   type Footprint,
   hasNativePCBPadPruning,
+  hasNativePCBTeardrops,
   hasPCBTrackMask,
   hasNativePCBPadMachining,
   type CopperLayer,
@@ -313,7 +319,7 @@ export type LayoutAnalysisTerminal = {
   point: Point;
   layers: readonly CopperLayer[];
 };
-type AnalysisPickChoice = { basis: PCB; position: Point } & (
+type CopperPickChoice = { basis: PCB; position: Point } & (
   { mode: 'net'; ids: string[] } | { mode: 'terminal'; terminals: LayoutAnalysisTerminal[] }
 );
 function analysisTerminalMarker(terminal: LayoutAnalysisTerminal, index: number, scale: number) {
@@ -398,7 +404,16 @@ function mergeSelectionMode(e: { shiftKey: boolean; ctrlKey: boolean; metaKey: b
       : ('replace' as const);
 }
 type Tool =
-  'select' | 'hand' | 'place' | 'route' | 'via' | 'outline' | 'zone' | 'annotate' | 'measure';
+  | 'select'
+  | 'hand'
+  | 'place'
+  | 'route'
+  | 'via'
+  | 'outline'
+  | 'zone'
+  | 'teardrops'
+  | 'annotate'
+  | 'measure';
 type View = { x: number; y: number; width: number };
 type RouteLeg = {
   points: Point[];
@@ -601,9 +616,14 @@ function LayoutEditor({
   const controller = useRef<CanvasAnnotationsHandle>(null);
   const pattern = useId().replaceAll(':', '');
   const toolSettingsId = useId();
+  const reviewing = useContext(CanvasHistory)?.active === 'layout';
   const [layoutTool, setLayoutTool] = useState<Exclude<Tool, 'annotate'>>('select');
   const annotating = !!canvasModes?.annotating && !analysisPicking && !annotationDisabled;
   const tool: Tool = annotating ? 'annotate' : layoutTool;
+  const [teardropNet, setTeardropNet] = useState<string>();
+  const pickingTeardrops = tool === 'teardrops' && !analysisPicking;
+  const pickMode = pickingTeardrops ? 'net' : analysisPickMode;
+  const pickedNet = pickingTeardrops ? teardropNet : analysisNetId;
   function setTool(next: Tool) {
     if (visible && active) canvasModes?.setAnnotating(next === 'annotate');
     setLayoutTool(next === 'annotate' ? 'select' : next);
@@ -661,7 +681,7 @@ function LayoutEditor({
     [],
   );
   const drawing = tool === 'outline' || tool === 'zone';
-  const toolSettings = tool === 'route' || tool === 'via' || drawing;
+  const toolSettings = tool === 'route' || tool === 'via' || drawing || tool === 'teardrops';
   const [selection, writeSelection] = useState<Selection[]>([]);
   const [selectionPaint] = useState(createLayoutSelection);
   const setSelection = useCallback((input: SetStateAction<Selection[]>) => {
@@ -730,12 +750,13 @@ function LayoutEditor({
       : tagAnalysis
         ? undefined
         : analysisNetId;
+  const focusNet = pickingTeardrops ? teardropNet : analysisFocusNet;
   const highlightNets = useMemo(
     () =>
-      analysisPicking
-        ? new Set(analysisFocusNet ? [analysisFocusNet] : [])
+      pickMode
+        ? new Set(focusNet ? [focusNet] : [])
         : (manualHighlightNets ?? new Set<string>()),
-    [analysisPicking, analysisFocusNet, manualHighlightNets],
+    [pickMode, focusNet, manualHighlightNets],
   );
   const setHighlightNets = useCallback(
     (next: Set<string>) => {
@@ -780,7 +801,7 @@ function LayoutEditor({
     [active && visible && tool === 'annotate', pcb, layers, filters, footprintTextValues],
   );
   const [inspectedPadId, setInspectedPadId] = useState('');
-  const paintedPadId = analysisPicking ? '' : inspectedPadId;
+  const paintedPadId = pickMode ? '' : inspectedPadId;
   const [exporting, setExporting] = useState(false);
   const [imageStatus, setImageStatus] = useState('');
   const [inspector, writeInspector] = useState(false);
@@ -1124,7 +1145,7 @@ function LayoutEditor({
   const [selectionChoice, setSelectionChoice] = useState<
     (LayoutSelectionChoice & { position: { x: number; y: number } }) | null
   >(null);
-  const [analysisChoice, setAnalysisChoice] = useState<AnalysisPickChoice | null>(null);
+  const [copperChoice, setCopperChoice] = useState<CopperPickChoice | null>(null);
   const [gesture, setGesture] = useState<{
     start: Point;
     end: Point;
@@ -1626,7 +1647,17 @@ function LayoutEditor({
     positioning || footprintDrag || drag?.ids.some(({ kind }) => kind === 'footprint')
       ? 'footprint-position'
       : undefined;
-  const fillMotionBoard = footprintPositionEdit ? pcb : motionBoard;
+  const attachedCopper = useMemo(() => hasNativePCBTeardrops(pcb), [pcb]);
+  // The tool already checked this candidate. Do not treat the pending
+  // replacement as an unreviewed route drag while waiting for the refill.
+  const fillMotionBoard =
+    tool === 'teardrops' && committing
+      ? pcb
+      : footprintPositionEdit
+        ? attachedCopper
+          ? placed
+          : pcb
+        : motionBoard;
   const footprintMotionIds = useMemo(() => {
     const ids = footprintDrag ? trackDrag?.ids : moveIds;
     if (!ids) return null;
@@ -1651,7 +1682,7 @@ function LayoutEditor({
         : motionBoard,
     [motionBoard, placement, cursor, committing],
   );
-  // Positioning footprints displays saved copper without running the worker or masks.
+  // Free positioning retains saved pours unless an attachment needs a refill.
   // Move can detach the old tracks. Keep its exact airwires on every pose.
   const connectivityBoard = moveIds ? placed : motionBoard;
   // Detach stale fills only for airwires. Replayed analysis of this exact
@@ -1696,18 +1727,13 @@ function LayoutEditor({
     if (!completed || completed.error !== undefined) return acceptedFillPreview;
     try {
       return {
-        ...preparePCBFillPreview(
-          completed.candidate,
-          fillMotionBoard,
-          fillRules,
-          completed.filledZones,
-        ),
+        ...preparePCBFillPreview(pcb, fillMotionBoard, fillRules, completed),
         error: '',
       };
     } catch (error) {
       return { zones: [], changed: true, error: (error as Error).message };
     }
-  }, [acceptedFillPreview, backgroundFill.completed, fillMotionBoard, fillRules]);
+  }, [acceptedFillPreview, backgroundFill.completed, fillMotionBoard, fillRules, pcb]);
   const fillPreviewZones = useMemo(
     () => new Map(fillPreview.zones.map((zone) => [zone.id, zone])),
     [fillPreview.zones],
@@ -2118,10 +2144,8 @@ function LayoutEditor({
   }, [coordinates, tool, viaTarget, routeHead]);
   const selectedIds = useMemo(
     () =>
-      new Set(
-        analysisPicking ? [] : tool === 'annotate' ? annotationIds : selection.map(({ id }) => id),
-      ),
-    [analysisPicking, tool === 'annotate', tool === 'annotate' ? annotationIds : selection],
+      new Set(pickMode ? [] : tool === 'annotate' ? annotationIds : selection.map(({ id }) => id)),
+    [pickMode, tool === 'annotate', tool === 'annotate' ? annotationIds : selection],
   );
   const pickupInk = useMemo(() => {
     if (
@@ -2169,7 +2193,7 @@ function LayoutEditor({
     const context = {
       boardId: pcb.id,
       tool,
-      selection: analysisPicking ? [] : selection,
+      selection: pickMode ? [] : selection,
       annotationIds,
       annotationMode,
       viewport: { ...view, height: view.width / ratio },
@@ -2587,8 +2611,15 @@ function LayoutEditor({
       return complete(false, error);
     }
   }
+  function containsTeardrops(ids: Selection[]) {
+    return ids.some(
+      (item) => item.kind === 'zone' && pcb.zones.some((z) => z.id === item.id && z.teardrop),
+    );
+  }
   function editableSelection(ids: Selection[]) {
     try {
+      if (containsTeardrops(ids))
+        throw new Error('Use Teardrops to replace or remove generated copper.');
       assertPCBSelectionUnlocked(pcb, ids);
       return true;
     } catch (error) {
@@ -2635,16 +2666,20 @@ function LayoutEditor({
         current[outlineLayer] ? current : { ...current, [outlineLayer]: true },
       );
     if (next !== 'annotate') setAnnotationIds((current) => (current.length ? [] : current));
-    svg.current?.focus({ preventScroll: true });
+    if (!reviewing) focusCanvas();
     return true;
   }
+  // Review can also open from the keyboard. Leave the tool only after entry succeeds.
+  useLayoutEffect(() => {
+    if (reviewing && toolSettings) activate('select');
+  }, [reviewing, toolSettings]);
   useLayoutEffect(() => {
     if (analysisPicking) activate('select');
   }, [analysisPicking]);
   useLayoutEffect(() => {
     releasePointer();
-    setAnalysisChoice(null);
-  }, [analysisPickMode]);
+    setCopperChoice(null);
+  }, [pickMode]);
   useLayoutEffect(() => {
     if (!analysisLocateRef) return;
     const locate = (id: string) => {
@@ -2813,7 +2848,7 @@ function LayoutEditor({
     setMarquee(null);
     setPlacementSuggestion(null);
     setSelectionChoice(null);
-    setAnalysisChoice(null);
+    setCopperChoice(null);
     setGesture(null);
     setOutlineResize(null);
   }
@@ -3341,7 +3376,7 @@ function LayoutEditor({
         objects.push(object);
         if (object.kind === 'graphic' && element.closest('[data-footprint-text]'))
           directText.add(object.id);
-        if (analysisPickMode === 'net' && object.kind === 'footprint' && placed === pcb) {
+        if (pickMode === 'net' && object.kind === 'footprint' && placed === pcb) {
           const zoneId = element.closest('[data-copper-fill]')?.getAttribute('data-copper-fill');
           const zone = zoneId ? selectionZones.get(zoneId) : undefined;
           if (
@@ -3439,7 +3474,7 @@ function LayoutEditor({
     const canvas = svg.current;
     if (canvas && canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
   }
-  function analysisPickCurrent() {
+  function copperPickCurrent() {
     return (
       active &&
       visible &&
@@ -3448,18 +3483,24 @@ function LayoutEditor({
       latestBoard.current === pcb
     );
   }
-  function chooseAnalysisNet(netId?: string) {
-    if (!analysisPickCurrent()) return;
-    onAnalysisNetSelection?.({ board: pcb, netId });
+  function chooseCopperNet(netId?: string) {
+    if (!copperPickCurrent()) return;
+    if (pickingTeardrops) {
+      if (pendingCommit.current || syncStatus?.pending || syncStatus?.error) return;
+      setTeardropNet(netId);
+    } else onAnalysisNetSelection?.({ board: pcb, netId });
     setError('');
   }
   function chooseAnalysisTerminal(terminal?: LayoutAnalysisTerminal) {
-    if (!analysisPickCurrent()) return;
+    if (!copperPickCurrent()) return;
     onAnalysisTerminalSelection?.({ board: pcb, terminal });
     setError('');
   }
-  function pickAnalysisNet(e: React.PointerEvent<SVGSVGElement>) {
-    const candidates = selectionCandidates(e, { includeFills: true }).flatMap((candidate) => {
+  function pickCopperNet(e: React.PointerEvent<SVGSVGElement>) {
+    const hits = selectionCandidates(e, { includeFills: true });
+    // Only a blank click can broaden a net edit to the entire board.
+    if (pickingTeardrops && !hits.length) return chooseCopperNet();
+    const candidates = hits.flatMap((candidate) => {
       const padNet = candidate.padId
         ? pcb.footprints
             .find(({ pads }) => pads.some(({ id }) => id === candidate.padId))
@@ -3471,7 +3512,7 @@ function LayoutEditor({
         padNet,
       );
       const netIds = (candidate.fillNetIds ?? (netId ? [netId] : [])).filter(
-        (id) => netNames.has(id) && !hiddenNets.has(id),
+        (id) => netNames.has(id) && (pickingTeardrops || !hiddenNets.has(id)),
       );
       return netIds.length ? [{ ...candidate, netIds }] : [];
     });
@@ -3482,9 +3523,9 @@ function LayoutEditor({
     const ids = [
       ...new Set((tied ?? (candidate ? [candidate] : [])).flatMap(({ netIds }) => netIds)),
     ];
-    if (ids.length === 1) chooseAnalysisNet(ids[0]);
+    if (ids.length === 1) chooseCopperNet(ids[0]);
     else if (ids.length > 1)
-      setAnalysisChoice({ mode: 'net', ids, basis: pcb, position: { x: e.clientX, y: e.clientY } });
+      setCopperChoice({ mode: 'net', ids, basis: pcb, position: { x: e.clientX, y: e.clientY } });
   }
   function resolveAnalysisTerminal(
     candidate: SelectionCandidate,
@@ -3535,7 +3576,7 @@ function LayoutEditor({
       tied = items;
     });
     if (tied)
-      setAnalysisChoice({
+      setCopperChoice({
         mode: 'terminal',
         terminals: tied.map(({ terminal }) => terminal),
         basis: pcb,
@@ -4210,7 +4251,7 @@ function LayoutEditor({
       ruleTargetPress.current = { picker: ruleTargetPicker, board: pcb };
       return;
     }
-    if (analysisPicking) return;
+    if (pickMode) return;
     setPlacementSuggestion(null);
     if (tool === 'measure') return;
     if (analysisProbing || (analysisComponentDetail && tool === 'select' && !annotationDisabled))
@@ -4523,7 +4564,14 @@ function LayoutEditor({
     }
     // Idle pointer motion only updates the coordinate subscriber. Tools keep
     // their live cursor preview without rebuilding the entire board on hover.
-    updateCursor(p, !overlayOpen && tool !== 'select' && tool !== 'hand' && tool !== 'annotate');
+    updateCursor(
+      p,
+      !overlayOpen &&
+        !pickingTeardrops &&
+        tool !== 'select' &&
+        tool !== 'hand' &&
+        tool !== 'annotate',
+    );
     if (pickingRuleTarget && ruleTargetPicker) {
       const target =
         !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && ruleTargetAt(e, ruleTargetPicker);
@@ -4534,7 +4582,7 @@ function LayoutEditor({
       return;
     }
     if (
-      analysisPicking ||
+      pickMode ||
       analysisProbing ||
       (analysisComponentDetail && tool === 'select' && !annotationDisabled)
     ) {
@@ -4690,7 +4738,7 @@ function LayoutEditor({
       setGesture(null);
       return;
     }
-    if (analysisPicking) {
+    if (pickMode) {
       if (
         !moved &&
         e.button === 0 &&
@@ -4704,7 +4752,7 @@ function LayoutEditor({
       ) {
         try {
           if (analysisPickMode === 'terminal') pickAnalysisTerminal(e);
-          else if (analysisPickMode === 'net') pickAnalysisNet(e);
+          else if (pickMode === 'net') pickCopperNet(e);
         } catch (error) {
           setError((error as Error).message);
         }
@@ -4924,6 +4972,12 @@ function LayoutEditor({
       return;
     }
     if (pickingRuleTarget) return;
+    if (tool === 'teardrops' && key === 'escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      activate('select');
+      return;
+    }
     const layerKey = ['pageup', 'pagedown', '+', '-'].includes(key);
     const layerFromKey = (current: CopperLayer) =>
       key === 'pageup'
@@ -4934,7 +4988,7 @@ function LayoutEditor({
               (copperLayers.indexOf(current) + (key === '+' ? 1 : copperLayers.length - 1)) %
                 copperLayers.length
             ];
-    if (analysisPicking) {
+    if (pickMode) {
       const command = isCommandModifier(e);
       if (
         (key === 'escape' && !command) ||
@@ -4946,8 +5000,8 @@ function LayoutEditor({
         e.stopPropagation();
         if (key === 'escape') {
           if (analysisPickMode === 'terminal') chooseAnalysisTerminal();
-          else if (tagAnalysis && analysisPickCurrent()) tagAnalysis.select('');
-          else if (analysisPickMode === 'net') chooseAnalysisNet();
+          else if (tagAnalysis && copperPickCurrent()) tagAnalysis.select('');
+          else if (analysisPickMode === 'net') chooseCopperNet();
         } else if (layerKey) changePriorityLayer(layerFromKey(layer));
         else fit(command ? 'all' : fitMode);
       } else if (command && key === 'a') {
@@ -5550,6 +5604,7 @@ function LayoutEditor({
                 {
                   key: zone.id,
                   zoneId: zone.id,
+                  hasNet: !zone.keepout && !!zone.netId,
                   layer: zone.layer,
                   locked: zone.locked,
                   path: drawing?.path ?? '',
@@ -6126,7 +6181,9 @@ function LayoutEditor({
         hiddenNets={hiddenNets}
         onHiddenNetsChange={setHiddenNets}
         highlightNets={highlightNets}
-        onHighlightNetsChange={setHighlightNets}
+        onHighlightNetsChange={
+          pickingTeardrops ? (nets) => chooseCopperNet([...nets][0]) : setHighlightNets
+        }
         netSearch={netSearch}
         onNetSearchChange={setNetSearch}
         netEdges={appearanceEdges}
@@ -6148,6 +6205,13 @@ function LayoutEditor({
       hiddenNets,
       highlightNets,
       setHighlightNets,
+      pickingTeardrops,
+      active,
+      visible,
+      annotationDisabled,
+      syncStatus,
+      analysisComposing,
+      pcb,
       netSearch,
       appearanceEdges,
       connectivity.error,
@@ -6159,8 +6223,11 @@ function LayoutEditor({
   const contextEditingBlocked = Boolean(
     analysisProbing || fillBusy || syncStatus?.pending || syncStatus?.error,
   );
-  const contextLocked = selection.some((item) => pcbLockObject(pcb, item)?.locked);
+  const containsGeneratedCopper = containsTeardrops(selection);
+  const contextLocked =
+    containsGeneratedCopper || selection.some((item) => pcbLockObject(pcb, item)?.locked);
   const canDuplicateSelection =
+    !containsGeneratedCopper &&
     selection.length > 0 &&
     !selection.some(
       ({ kind, id }) =>
@@ -6173,16 +6240,29 @@ function LayoutEditor({
   const contextAllLocked =
     contextLockTargets.length > 0 &&
     contextLockTargets.every((item) => pcbLockObject(pcb, item)?.locked);
-  const regionTarget: PCBRegionTarget | null = selectedZone
-    ? { kind: 'zone', id: selectedZone.id }
-    : selectedGraphic?.kind === 'polygon'
-      ? { kind: 'graphic', id: selectedGraphic.id }
-      : null;
+  const regionTarget: PCBRegionTarget | null =
+    selectedZone && !selectedZone.teardrop
+      ? { kind: 'zone', id: selectedZone.id }
+      : selectedGraphic?.kind === 'polygon'
+        ? { kind: 'graphic', id: selectedGraphic.id }
+        : null;
   const contextIdentity = useMemo(
     () => ({ pcb, selection, inspectedPadId, tool, revision: getRevision?.() }),
     [pcb, selection, inspectedPadId, tool, getRevision?.()],
   );
-  const copperPour = (zone: PCB['zones'][number]) => !zone.keepout && zone.layer.endsWith('.Cu');
+  const copperPour = (zone: PCB['zones'][number]) =>
+    !zone.keepout && !zone.teardrop && zone.layer.endsWith('.Cu');
+  const teardropBlocked =
+    (!contextIdle && !toolSettings) ||
+    analysisPicking ||
+    contextEditingBlocked ||
+    annotationDisabled ||
+    Boolean(route || outline);
+  function showTeardrops() {
+    if (!active || !visible || teardropBlocked || pendingCommit.current) return;
+    setTeardropNet(undefined);
+    activate('teardrops');
+  }
   const enabledPour = (zone: PCB['zones'][number]) =>
     copperPour(zone) && zone.fillEnabled !== false;
   const contextFillAll: CanvasMenuAction[] =
@@ -6296,6 +6376,16 @@ function LayoutEditor({
           run: () => setFilletTarget(regionTarget),
         });
       }
+      if (selectedZone?.teardrop || selectedVia || selectedTrack) {
+        contextObjectActions.push({
+          id: 'teardrops',
+          group: 'copper',
+          label: 'Teardrops',
+          icon: Droplet,
+          disabled: teardropBlocked,
+          run: showTeardrops,
+        });
+      }
       if (selectedZone && copperPour(selectedZone)) {
         contextObjectActions.push({
           id: 'fill',
@@ -6341,7 +6431,10 @@ function LayoutEditor({
       group: 'protection',
       label: contextAllLocked ? 'Unlock' : 'Lock',
       icon: contextAllLocked ? LockKeyholeOpen : LockKeyhole,
-      disabled: contextEditingBlocked || Boolean(inspectedFootprint?.locked),
+      disabled:
+        contextEditingBlocked ||
+        Boolean(inspectedFootprint?.locked) ||
+        (containsGeneratedCopper && !contextAllLocked),
       run: () => {
         commit(setPCBLocked(pcb, contextLockTargets, !contextAllLocked));
       },
@@ -6363,7 +6456,10 @@ function LayoutEditor({
     activate,
     openPlacement,
     connect(value: Tool) {
-      if (value === 'via' && route) requestVia();
+      if (value === 'teardrops') {
+        if (tool === 'teardrops') activate('select');
+        else showTeardrops();
+      } else if (value === 'via' && route) requestVia();
       else if (value === 'route' && route) svg.current?.focus({ preventScroll: true });
       else activate(value);
     },
@@ -6372,7 +6468,6 @@ function LayoutEditor({
   useLayoutEffect(() => {
     toolbarActions.current = currentToolbarActions;
   });
-  const connectionSettingsVisible = toolSettings;
   const modeToolGroup = useMemo(
     () => (
       <CanvasModeSwitch
@@ -6409,6 +6504,7 @@ function LayoutEditor({
             ['via', 'Place through via', ThroughViaIcon],
             ['outline', 'Draw rectangle', Square],
             ['zone', 'Draw polygon', Pentagon],
+            ['teardrops', 'Teardrops', Droplet],
           ] as const
         ).map(([value, label, Icon]) => (
           <button
@@ -6417,13 +6513,11 @@ function LayoutEditor({
             aria-pressed={tool === value || (value === 'via' && Boolean(viaTarget))}
             aria-label={label}
             title={label}
-            disabled={analysisPicking}
-            aria-expanded={
-              value === 'route' || value === 'via' || value === 'outline' || value === 'zone'
-                ? tool === value
-                : undefined
-            }
-            aria-controls={tool === value && connectionSettingsVisible ? toolSettingsId : undefined}
+            disabled={value === 'teardrops' && tool !== value ? teardropBlocked : analysisPicking}
+            aria-expanded={tool === value}
+            aria-controls={tool === value ? toolSettingsId : undefined}
+            onKeyDown={(event) => guardButtonActivation(event)}
+            onKeyUp={(event) => guardButtonActivation(event)}
             onClick={() => toolbarActions.current.connect(value)}
           >
             <Icon size={17} />
@@ -6431,7 +6525,7 @@ function LayoutEditor({
         ))}
       </>
     ),
-    [tool, viaTarget, connectionSettingsVisible, toolSettingsId, choosing, analysisPicking],
+    [tool, viaTarget, toolSettingsId, choosing, analysisPicking, teardropBlocked],
   );
   const layoutToolbar = useMemo(
     () => (
@@ -6630,8 +6724,8 @@ function LayoutEditor({
               data-layout-motion-active={showFootprintMotion || undefined}
               data-layout-active={active ? 'true' : 'false'}
               data-rule-target-pick={pickingRuleTarget || undefined}
-              data-layout-net-pick={analysisPickMode === 'net' ? 'true' : undefined}
-              data-layout-selected-net={analysisPickMode === 'net' ? analysisNetId : undefined}
+              data-layout-net-pick={pickMode === 'net' ? 'true' : undefined}
+              data-layout-selected-net={pickMode === 'net' ? pickedNet : undefined}
               data-layout-tag-pick={tagAnalysis ? 'true' : undefined}
               data-layout-terminal-pick={analysisPickMode === 'terminal' ? 'true' : undefined}
               data-layout-edit={
@@ -6645,7 +6739,7 @@ function LayoutEditor({
                   ? 'select'
                   : undefined
               }
-              data-layout-selection-count={analysisPicking ? 0 : selection.length}
+              data-layout-selection-count={pickMode ? 0 : selection.length}
               onPointerDown={start}
               onPointerMove={move}
               onPointerUp={end}
@@ -6682,7 +6776,7 @@ function LayoutEditor({
               onDoubleClick={(e) => {
                 if (!active || pickingRuleTarget || hasOpenOverlay()) return;
                 e.preventDefault();
-                if (analysisPicking || analysisProbing) return;
+                if (pickMode || analysisProbing) return;
                 if (trackDrag || drag?.mode === 'move') return;
                 if (route) finishRoute();
                 else if (drawing) finishShape();
@@ -6691,7 +6785,7 @@ function LayoutEditor({
               onWheel={(e) => {
                 if (!visible || hasOpenOverlay() || e.deltaY === 0) return;
                 setSelectionChoice(null);
-                setAnalysisChoice(null);
+                setCopperChoice(null);
                 const factor = e.deltaY > 0 ? layoutWheelScale : 1 / layoutWheelScale;
                 const width = camera.getSnapshot().width;
                 if (layoutZoomWidth(width, factor) === width) zoom(factor);
@@ -7240,150 +7334,150 @@ function LayoutEditor({
               )}
             </LayoutCameraRender>
             {tool === 'measure' && <MeasurementReadout measurement={measurement} />}
-            {toolSettings && (
-              <aside
+            {tool === 'teardrops' && (
+              <LayoutTeardropSettings
                 id={toolSettingsId}
-                className="layout-tool-settings editor-tool-sheet"
-                data-tool={tool}
-                aria-label={
+                board={pcb}
+                rules={fillRules}
+                netId={teardropNet}
+                onNetChange={chooseCopperNet}
+                sourcePending={annotationDisabled}
+                active={active && visible}
+                syncBlocked={Boolean(syncStatus?.pending || syncStatus?.error)}
+                getRevision={getRevision}
+                onCommit={async (board) => {
+                  const ok = await commit(board);
+                  if (ok) {
+                    setLayers((current) => ({ ...current, copper: true }));
+                    setSelection((items) =>
+                      items.filter(
+                        (item) => item.kind !== 'zone' || board.zones.some((z) => z.id === item.id),
+                      ),
+                    );
+                  }
+                  return ok;
+                }}
+                pending={committing}
+                onClose={() => activate('select')}
+              />
+            )}
+            {toolSettings && tool !== 'teardrops' && (
+              <LayoutToolSheet
+                id={toolSettingsId}
+                tool={tool}
+                label={
                   tool === 'route'
                     ? 'Routing settings'
                     : drawing
                       ? 'Region settings'
                       : 'Via settings'
                 }
-                onKeyDown={(e) => {
-                  if (
-                    !active ||
-                    e.nativeEvent.isComposing ||
-                    e.nativeEvent.keyCode === 229 ||
-                    e.key !== 'Escape' ||
-                    e.defaultPrevented
-                  )
-                    return;
-                  e.preventDefault();
-                  e.stopPropagation();
-                  activate('select');
-                }}
+                active={active && visible}
+                onClose={() => activate('select')}
               >
-                <header>
-                  <strong>
-                    {tool === 'route' ? 'Track width' : trackDrag ? 'Diameter' : 'Net'}
-                  </strong>
-                </header>
-                <div className="layout-tool-settings-content">
-                  {drawing && (
-                    <>
-                      <label className="layout-field">
-                        <span>Net</span>
-                        <Select
-                          label="Region net"
-                          active={active && visible}
-                          disabled={!copperLayers.includes(outlineLayer as CopperLayer)}
-                          onClosedEscape={active ? () => activate('select') : undefined}
-                          value={regionNetId}
-                          options={[{ value: '', label: 'Unassigned' }, ...netOptions]}
-                          onChange={(value) => {
-                            if (value === regionNetId) return;
-                            setOutline(null);
-                            setError('');
-                            setRegionNet(value);
-                          }}
-                        />
-                      </label>
-                      <label className="layout-field">
-                        <span>Layer</span>
-                        <Select
-                          label="Region layer"
-                          active={active && visible}
-                          onClosedEscape={active ? () => activate('select') : undefined}
-                          value={outlineLayer}
-                          options={displayLayers.map((value) => ({ value, label: value }))}
-                          onChange={(value) => {
-                            changePriorityLayer(value as BoardLayer);
-                            setLayers((current) => ({ ...current, [value]: true }));
-                          }}
-                        />
-                      </label>
-                    </>
-                  )}
-                  {tool === 'via' && !trackDrag && (
+                {drawing && (
+                  <>
                     <label className="layout-field">
                       <span>Net</span>
                       <Select
-                        label="Via placement net"
+                        label="Region net"
+                        active={active && visible}
+                        disabled={!copperLayers.includes(outlineLayer as CopperLayer)}
                         onClosedEscape={active ? () => activate('select') : undefined}
-                        value={validNet}
-                        options={netOptions}
-                        placeholder="Choose a net"
-                        onChange={(v) => {
-                          setRoute(null);
-                          setViaTarget(null);
+                        value={regionNetId}
+                        options={[{ value: '', label: 'Unassigned' }, ...netOptions]}
+                        onChange={(value) => {
+                          if (value === regionNetId) return;
+                          setOutline(null);
                           setError('');
-                          setNet(v);
+                          setRegionNet(value);
                         }}
                       />
                     </label>
-                  )}
-                  {tool === 'route' ? (
-                    <>
-                      <NumberField
-                        label="Track width (mm)"
-                        value={width}
-                        min={0.05}
-                        max={20}
-                        onCommit={setWidth}
-                        onCancel={focusCanvas}
+                    <label className="layout-field">
+                      <span>Layer</span>
+                      <Select
+                        label="Region layer"
+                        active={active && visible}
+                        onClosedEscape={active ? () => activate('select') : undefined}
+                        value={outlineLayer}
+                        options={displayLayers.map((value) => ({ value, label: value }))}
+                        onChange={(value) => {
+                          changePriorityLayer(value as BoardLayer);
+                          setLayers((current) => ({ ...current, [value]: true }));
+                        }}
                       />
-                      <NumberField
-                        label="Diameter (mm)"
-                        accessibleLabel="Via diameter (mm)"
-                        value={viaDiameter}
-                        min={Math.max(0.2, viaDrill + 0.01)}
-                        max={20}
-                        onCommit={setViaDiameter}
-                        onCancel={focusCanvas}
-                      />
-                      <NumberField
-                        label="Drill (mm)"
-                        accessibleLabel="Via drill (mm)"
-                        value={viaDrill}
-                        min={0.1}
-                        max={viaDiameter - 0.01}
-                        onCommit={setViaDrill}
-                        onCancel={focusCanvas}
-                      />
-                    </>
-                  ) : tool === 'via' ? (
-                    <div className="layout-two-fields">
-                      <NumberField
-                        label="Diameter (mm)"
-                        value={viaDiameter}
-                        min={Math.max(0.2, viaDrill + 0.01)}
-                        max={20}
-                        onCommit={setViaDiameter}
-                        onCancel={focusCanvas}
-                      />
-                      <NumberField
-                        label="Drill (mm)"
-                        value={viaDrill}
-                        min={0.1}
-                        max={viaDiameter - 0.01}
-                        onCommit={setViaDrill}
-                        onCancel={focusCanvas}
-                      />
-                    </div>
-                  ) : null}
-                </div>
-                <button
-                  className="layout-tool-settings-close"
-                  aria-label="Close tool settings"
-                  title="Close"
-                  onClick={() => activate('select')}
-                >
-                  <X size={15} />
-                </button>
-              </aside>
+                    </label>
+                  </>
+                )}
+                {tool === 'via' && !trackDrag && (
+                  <label className="layout-field">
+                    <span>Net</span>
+                    <Select
+                      label="Via placement net"
+                      onClosedEscape={active ? () => activate('select') : undefined}
+                      value={validNet}
+                      options={netOptions}
+                      placeholder="Choose a net"
+                      onChange={(v) => {
+                        setRoute(null);
+                        setViaTarget(null);
+                        setError('');
+                        setNet(v);
+                      }}
+                    />
+                  </label>
+                )}
+                {tool === 'route' ? (
+                  <>
+                    <NumberField
+                      label="Track width (mm)"
+                      value={width}
+                      min={0.05}
+                      max={20}
+                      onCommit={setWidth}
+                      onCancel={focusCanvas}
+                    />
+                    <NumberField
+                      label="Diameter (mm)"
+                      accessibleLabel="Via diameter (mm)"
+                      value={viaDiameter}
+                      min={Math.max(0.2, viaDrill + 0.01)}
+                      max={20}
+                      onCommit={setViaDiameter}
+                      onCancel={focusCanvas}
+                    />
+                    <NumberField
+                      label="Drill (mm)"
+                      accessibleLabel="Via drill (mm)"
+                      value={viaDrill}
+                      min={0.1}
+                      max={viaDiameter - 0.01}
+                      onCommit={setViaDrill}
+                      onCancel={focusCanvas}
+                    />
+                  </>
+                ) : tool === 'via' ? (
+                  <div className="layout-two-fields">
+                    <NumberField
+                      label="Diameter (mm)"
+                      value={viaDiameter}
+                      min={Math.max(0.2, viaDrill + 0.01)}
+                      max={20}
+                      onCommit={setViaDiameter}
+                      onCancel={focusCanvas}
+                    />
+                    <NumberField
+                      label="Drill (mm)"
+                      value={viaDrill}
+                      min={0.1}
+                      max={viaDiameter - 0.01}
+                      onCommit={setViaDrill}
+                      onCancel={focusCanvas}
+                    />
+                  </div>
+                ) : null}
+              </LayoutToolSheet>
             )}
             {notice && <OperationNotice {...notice} composing={analysisComposing} />}
             {showScaleBar && (
@@ -7409,28 +7503,28 @@ function LayoutEditor({
                 )}
               />
             )}
-            {analysisChoice &&
-              analysisChoice.basis === pcb &&
-              analysisChoice.mode === analysisPickMode &&
+            {copperChoice &&
+              copperChoice.basis === pcb &&
+              copperChoice.mode === pickMode &&
               visible && (
                 <CanvasContextMenu
                   target={svg}
                   active={active}
                   identity={contextIdentity}
-                  label={analysisChoice.mode === 'net' ? 'Choose PCB net' : 'Choose terminal'}
-                  initialPosition={analysisChoice.position}
-                  onDismiss={() => setAnalysisChoice(null)}
+                  label={copperChoice.mode === 'net' ? 'Choose PCB net' : 'Choose terminal'}
+                  initialPosition={copperChoice.position}
+                  onDismiss={() => setCopperChoice(null)}
                   onError={setError}
                   actions={
-                    analysisChoice.mode === 'net'
-                      ? analysisChoice.ids.map((id) => ({
+                    copperChoice.mode === 'net'
+                      ? copperChoice.ids.map((id) => ({
                           id,
                           group: 'candidate',
                           label: netNames.get(id) ?? id,
                           icon: CircuitBoard,
-                          run: () => chooseAnalysisNet(id),
+                          run: () => chooseCopperNet(id),
                         }))
-                      : analysisChoice.terminals.map((terminal) => ({
+                      : copperChoice.terminals.map((terminal) => ({
                           id: terminal.id,
                           group: 'candidate',
                           label: terminal.label,
@@ -7442,7 +7536,7 @@ function LayoutEditor({
               )}
             <CanvasContextMenu
               target={svg}
-              active={active && !selectionChoice && !analysisPicking && !pickingRuleTarget}
+              active={active && !selectionChoice && !pickMode && !pickingRuleTarget}
               identity={contextIdentity}
               onError={setError}
               onOpen={(_target, position) => {
@@ -7603,9 +7697,11 @@ function LayoutEditor({
                                 ? 'Annotation mode'
                                 : tool === 'measure'
                                   ? 'Measure distance'
-                                  : tool === 'hand'
-                                    ? 'Pan'
-                                    : 'Interaction mode'
+                                  : tool === 'teardrops'
+                                    ? `Teardrops · ${teardropNet ? (netNames.get(teardropNet) ?? teardropNet) : 'All nets'}`
+                                    : tool === 'hand'
+                                      ? 'Pan'
+                                      : 'Interaction mode'
             }
             coordinates={<CanvasCoordinates coordinates={coordinates} />}
             actions={gridControl}

@@ -52,6 +52,7 @@ const pinnedModelDirectories = homeManifest.examples.map(
 );
 const defaultOutputs = [
   'app/katex.generated.css',
+  'core/layout-property-schemas.ts',
   'resources/assembly-previews',
   'resources/example-catalog/simulation',
   ...nativeExampleDirectories.map((directory) => `${directory}/models`),

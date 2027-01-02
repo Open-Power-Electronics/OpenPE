@@ -218,18 +218,20 @@ function hasNativePCBSource(value: unknown): boolean {
   );
 }
 
-function boundProject(value: unknown, freshSnapshot = false) {
+type SnapshotPass = 'own' | 'freeze' | undefined;
+
+function boundProject(value: unknown, snapshot?: SnapshotPass) {
   bounded(value, 0, {
     nodes: 0,
     limit: hasNativePCBSource(value) ? MAX_NATIVE_PCB_NODES : MAX_PROJECT_NODES,
-    freshSnapshot,
+    snapshot,
   });
 }
 
 function bounded(
   value: unknown,
   depth: number,
-  budget: { nodes: number; limit: number; freshSnapshot: boolean },
+  budget: { nodes: number; limit: number; snapshot: SnapshotPass },
 ): number {
   if (depth > 80 || ++budget.nodes > budget.limit)
     fail('document nesting or object count exceeds the supported limit.');
@@ -254,7 +256,7 @@ function bounded(
     let height = 0;
     if (!Array.isArray(value) && ![Object.prototype, null].includes(Object.getPrototypeOf(value)))
       fail('only plain JSON objects are allowed.');
-    if (budget.freshSnapshot && Array.isArray(value)) {
+    if (budget.snapshot && Array.isArray(value)) {
       // Only JSON.parse and the private reconstruction produce these dense lists.
       for (let i = 0; i < value.length; i++)
         height = Math.max(height, 1 + bounded(value[i], depth + 1, budget));
@@ -266,14 +268,14 @@ function bounded(
         height = Math.max(height, 1 + bounded(fields[key], depth + 1, budget));
       }
     }
-    if (budget.freshSnapshot && !owned) {
+    if (budget.snapshot && !owned) {
       Object.freeze(value);
-      recordOwnedProjectNode(value);
+      if (budget.snapshot === 'own') recordOwnedProjectNode(value);
     }
     // The parent already accounts for flat coordinate pairs and atom lists.
     // A changed parent can cheaply recount these leaves without retaining
     // another object per saved copper vertex.
-    if ((owned || budget.freshSnapshot) && height > 1)
+    if ((owned || budget.snapshot === 'own') && height > 1)
       ownedBounds.set(value, { nodes: budget.nodes - start + 1, depth: height });
     return height;
   } else if (!['string', 'number', 'boolean'].includes(typeof value) && value !== null)
@@ -306,6 +308,7 @@ const validatedOwnedBoards = new WeakMap<
     childFiles?: Project['nativeFiles'];
     nativePCB: boolean;
     ids: string[];
+    otherIds?: string[];
   }
 >();
 export function validateProject(input: unknown): asserts input is Project {
@@ -316,8 +319,8 @@ export function validateProject(input: unknown): asserts input is Project {
   const project = input as Project;
   if (isOwnedProject(project)) validatedOwnedProjects.add(project);
 }
-function validateProjectContent(input: unknown): void {
-  boundProject(input);
+function validateProjectContent(input: unknown, snapshot?: 'freeze'): void {
+  boundProject(input, snapshot);
   if (!validateEditor(input)) {
     const e = validateEditor.errors?.[0];
     fail(
@@ -491,9 +494,21 @@ function validateProjectContent(input: unknown): void {
     cachedBoard.childFiles === childFiles &&
     cachedBoard.nativePCB === nativePCB
   ) {
-    for (const value of cachedBoard.ids) id(value);
+    // The board is internally unique. For a large board the complete set of
+    // non-board IDs is often much smaller and unchanged after a pose edit.
+    const previous = cachedBoard.otherIds;
+    if (previous?.length === ids.size && previous.every((key) => ids.has(key))) return;
+    for (const value of cachedBoard.ids)
+      if (ids.has(value.toLowerCase())) fail(`duplicate UUID ${value}.`);
+    if (ids.size < cachedBoard.ids.length) cachedBoard.otherIds = [...ids];
     return;
   }
+  // The initial board pass checks the same collisions as a later replay.
+  // Remember the smaller side immediately on track-heavy boards.
+  const otherIds =
+    reusable && ids.size < board.tracks.length + board.vias.length + board.footprints.length
+      ? [...ids]
+      : undefined;
   if (reusable) boardIds = [];
   id(board.id);
   const netIds = new Set(board.nets.map((n) => n.id));
@@ -966,16 +981,17 @@ function validateProjectContent(input: unknown): void {
       childFiles,
       nativePCB,
       ids: boardIds!,
+      otherIds,
     });
   // A later track/zone error must not publish a new local certificate.
   for (const [footprint, result] of pendingFootprints)
     ownedFootprintCertificates.set(footprint, result);
 }
 export function parseProject(source: string): Project {
-  return readProject(source, false);
+  return readProject(source, 'editable');
 }
 
-function readProject(source: string, admission: boolean): Project {
+function readProject(source: string, mode: 'editable' | 'admission' | 'recovery'): Project {
   if (exceedsUtf8ByteLimit(source, MAX_NATIVE_PCB_SNAPSHOT_BYTES))
     fail('file exceeds the 48 MB native PCB snapshot limit.');
   let data: unknown;
@@ -992,7 +1008,7 @@ function readProject(source: string, admission: boolean): Project {
     fail('file exceeds 8 MB.');
   // The parsed input is detached. Its arrays (large filled contours in
   // particular) pass unchanged into the editor tree. Account for them once.
-  boundProject(data, admission);
+  boundProject(data, mode === 'admission' ? 'own' : undefined);
   if (!data || typeof data !== 'object' || (data as { version?: unknown }).version !== 1)
     fail(
       'unsupported format version. This project format is not supported; older projects are not migrated. Re-export the schematic from KiCad or create a new project.',
@@ -1005,8 +1021,23 @@ function readProject(source: string, admission: boolean): Project {
   const project = fromDetachedProjectDocument(document, schematic);
   // Only the fresh JSON parse and its newly reconstructed editor records
   // qualify. Never adopt a caller's Project, even a deeply frozen one.
-  if (admission) boundProject(project, true);
-  validateProject(project);
+  if (mode === 'recovery') {
+    // Keep the expensive native parse on its own immutable file packet.
+    // Other editor caches can wait until this project's grant is ready.
+    if (project.nativeFiles) boundProject(project.nativeFiles, 'own');
+    validateProjectContent(project, 'freeze');
+  } else if (
+    mode === 'editable' &&
+    project.nativeFiles &&
+    hasSchematicHierarchy(project.schematic)
+  ) {
+    // Both the native checks and the cross-sheet symbol index need the
+    // same parse. Keep their private packet out of the editable result.
+    validateProject({ ...project, nativeFiles: ownProjectData(project.nativeFiles) });
+  } else {
+    if (mode === 'admission') boundProject(project, 'own');
+    validateProject(project);
+  }
   if (exceedsUtf8ByteLimit(formatProjectJson(toProjectDocument(project, true)), sizeLimit))
     fail(`canonical JSON exceeds ${sizeLimit / 1_000_000} MB.`);
   return project;
@@ -1101,14 +1132,20 @@ export function* prepareProjectSource(project: Project): Generator<void, string>
   const cached = ownedProjectSources.get(project);
   if (cached !== undefined) return cached.source;
   const owned = isOwnedProject(project);
-  validateProject(project);
+  // The synchronous native writer starts by validating the complete project.
+  // Consume that result in this call only. Owned edits retain the pause after
+  // validation and can reuse their successful check when the writer starts.
+  const native =
+    !owned && project?.nativeFiles ? yield* prepareNativeFilesSnapshot(project) : undefined;
+  if (!native) validateProject(project);
   if (owned) yield;
   const document = toProjectDocument(project, true);
   if (owned) yield;
   // IPC/recovery/history must carry the same native bytes that Source displays.
   // The working model may still retain the pre-edit native backing files, while
   // the private object format omits redundant native defaults and raw ordering.
-  if (project.nativeFiles) {
+  if (native) document.nativeFiles = native;
+  else if (project.nativeFiles) {
     document.nativeFiles = yield* prepareNativeFilesSnapshot(project);
     if (owned) yield;
   }
@@ -1129,7 +1166,17 @@ export function importDocument(source: string): Project {
 /** Mounting and staging share a single immutable, fully checked parse.
  * The ordinary document reader still returns independent editable data. */
 export function importDocumentForAdmission(source: string): Project {
-  return source.trimStart().startsWith('{') ? readProject(source, true) : importSchematic(source);
+  return source.trimStart().startsWith('{') ? readProject(source, 'admission') : importSchematic(source);
+}
+
+/** Validate and freeze a private recovery snapshot now. Only this closure
+ * can register its editor subtrees later, after the exact text check. */
+export function prepareRecoveryProject(source: string, first: boolean): () => Project {
+  const project = readProject(source, first ? 'admission' : 'recovery');
+  return () => {
+    if (!first) boundProject(project, 'own');
+    return project;
+  };
 }
 
 function importSchematic(source: string): Project {
@@ -1225,8 +1272,12 @@ export function exportKiCadSchematicTree(project: Project, schematicId?: string)
     if (footprint === undefined) continue;
     const property = children(s, 'property').find((p) => val(p) === 'Footprint');
     if (property) {
+      // A replacement with identical atoms would invalidate the cached
+      // symbol instance and all its rendered fields on every unrelated edit.
+      const value = quote(footprint);
+      if (property[2] === value) continue;
       const replacement = [...property];
-      replacement[2] = quote(footprint);
+      replacement[2] = value;
       s[s.indexOf(property)] = replacement;
     } else
       s.push([

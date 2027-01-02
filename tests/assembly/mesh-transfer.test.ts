@@ -7,8 +7,8 @@ import {
   type MeshData,
 } from '../../components/assembly/model-mesh';
 import { decodeModelBuffers, type MeshReply } from '../../components/assembly/model-mesh-transfer';
+import { prepareOpeningPackages } from '../../components/assembly/opening-packages';
 import {
-  prepareOpeningPackages,
   previewModel,
   readPreviewMeshes,
   sceneStepTemplates,

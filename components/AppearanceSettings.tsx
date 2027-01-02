@@ -376,31 +376,6 @@ export default function AppearanceSettings({
       <section>
         <h4 className="settings-group-heading">Interface</h4>
         <div className="settings-card">
-          <ToggleSetting
-            label="Translucent sidebar"
-            checked={appearance.translucentSidebar}
-            disabled={!ready}
-            onChange={(translucentSidebar) => update({ ...appearance, translucentSidebar })}
-          />
-          {appearance.translucentSidebar && (
-            <div className="appearance-row">
-              <span>Sidebar opacity</span>
-              <div className="appearance-range">
-                <input
-                  aria-label="Sidebar opacity"
-                  type="range"
-                  min="40"
-                  max="100"
-                  value={appearance.sidebarOpacity}
-                  disabled={!ready}
-                  onChange={(e) =>
-                    update({ ...appearance, sidebarOpacity: Number(e.target.value) })
-                  }
-                />
-                <output>{appearance.sidebarOpacity}%</output>
-              </div>
-            </div>
-          )}
           <div className="appearance-row">
             <span>Contrast</span>
             <div className="appearance-range">

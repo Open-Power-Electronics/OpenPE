@@ -25,7 +25,7 @@ import { estimateFootprintContacts, readFootprintDrawing } from '../lib/footprin
 import { componentStepBodiesSchema, componentStepBodyLimit } from '../lib/assembly/component-step';
 import { transformComponentModel } from '../lib/assembly/component-model-edit';
 import type { CoreDefinition } from './project-core';
-import propertySchemas from './layout-property-schemas.json';
+import propertySchemas from './layout-property-schemas';
 import {
   preparePCBFootprintProperties,
   preparePCBZoneProperties,
@@ -40,6 +40,8 @@ import {
 } from '../lib/pcb/outline-resize';
 import { assertPCBLockedEdits, setPCBLocked } from '../lib/pcb/lock';
 import { preparePCBRegionFillet } from '../lib/pcb/region-fillet';
+import { preparePCBTeardrops } from '../lib/pcb/teardrop-edit';
+import { teardropTargets } from '../lib/pcb/teardrop-geometry';
 import { layoutGridSpacingOptions } from '../lib/layout-grid';
 import { suggestPCBPlacement } from '../lib/pcb/placement-suggestion';
 
@@ -65,6 +67,8 @@ const propertyChanges = (input: Record<string, any>, nullableKeys: readonly stri
 const identity = { type: 'string', minLength: 1, maxLength: 200 };
 const coordinate = { type: 'number', minimum: -100000, maximum: 100000 };
 const positive = { type: 'number', exclusiveMinimum: 0, maximum: 1000 };
+const { enabled: _enabled, ...teardropFields } =
+  propertySchemas.via.properties.teardrops.properties;
 const object = (properties: Record<string, unknown> = {}, required: string[] = []) => ({
   type: 'object',
   properties,
@@ -345,6 +349,32 @@ export const layoutCommandDefinitions: CoreDefinition[] = [
     },
   ),
   operationCommand(
+    'layout.teardrops',
+    'Add, replace or remove teardrops on a board or net. Replace and remove affect all existing teardrops in scope. Targets control creation only. Ratios use fractions, maxima use mm. Reports created, removed, enabled owners, covered and blocked ends and counts by target.',
+    {
+      action: { enum: ['add', 'replace', 'remove'] },
+      netId: identity,
+      targets: {
+        type: 'array',
+        minItems: 1,
+        maxItems: teardropTargets.length,
+        uniqueItems: true,
+        items: { enum: [...teardropTargets] },
+      },
+      roundOnly: { type: 'boolean' },
+      allowPartial: { type: 'boolean' },
+      settings: object({
+        ...teardropFields,
+        bestLengthRatio: { ...positive, maximum: 2 },
+        bestWidthRatio: { ...positive, maximum: 1 },
+        filterRatio: { ...positive, maximum: 1 },
+        maxLength: positive,
+        maxWidth: positive,
+      }),
+    },
+    ['action'],
+  ),
+  operationCommand(
     'layout.fill',
     'Fill board copper zones, or enable and fill one selected zone, preserving larger zone clearances.',
     { zoneId: identity, clearance: { type: 'number', minimum: 0.0001, maximum: 1000 } },
@@ -466,7 +496,10 @@ export const layoutCommandDefinitions: CoreDefinition[] = [
   ),
 ];
 
-function checkBoard(board: PCB | null | undefined, id: string): asserts board is PCB {
+export function requireLayoutBoard(
+  board: PCB | null | undefined,
+  id: string,
+): asserts board is PCB {
   if (!board || board.id !== id)
     throw new Error(
       'This board is no longer in the project. Query the current project and try again.',
@@ -513,7 +546,7 @@ function preparePlacement(board: PCB, footprintIds: string[], spacing: number) {
 }
 
 export function queryLayout(board: PCB | null | undefined, id: string, args: Record<string, any>) {
-  checkBoard(board, args.boardId);
+  requireLayoutBoard(board, args.boardId);
   if (id === 'layout.footprint.get' || id === 'layout.model.transform') {
     const footprint = board.footprints.find((item) => item.id === args.footprintId);
     if (!footprint) throw new Error('Choose a footprint on the current board.');
@@ -575,7 +608,7 @@ export function planLayoutFill(
   args: Record<string, any>,
   rules?: PCBFillRuleContext,
 ) {
-  checkBoard(board, args.boardId);
+  requireLayoutBoard(board, args.boardId);
   return planCopperFill(board, args.zoneId, args.clearance, rules);
 }
 
@@ -585,7 +618,7 @@ export function executeLayout(
   args: Record<string, any>,
   options: { fillRules?: PCBFillRuleContext; reservedReferences?: readonly string[] } = {},
 ): { board: PCB; footprintPosition: boolean; result?: Record<string, unknown> } {
-  checkBoard(board, args.boardId);
+  requireLayoutBoard(board, args.boardId);
   if (args.selection) checkSelection(board, args.selection);
   const footprintPosition = args.footprintPlacement === 'free';
   if (
@@ -797,6 +830,16 @@ export function executeLayout(
           : [...board.zones, zone],
       };
       result = { zoneId: zone.id };
+      break;
+    }
+    case 'layout.teardrops': {
+      const { board: candidate, counts } = preparePCBTeardrops(
+        board,
+        { ...args, action: args.action },
+        options.fillRules,
+      );
+      next = candidate;
+      result = counts;
       break;
     }
     case 'layout.fill':

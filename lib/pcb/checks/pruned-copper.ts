@@ -69,7 +69,7 @@ function boreContact(bore: Shape, candidate: Shape, spend: Spend) {
   return near ? 'uncertain' : false;
 }
 
-/** Prepare DRC-only flashing for remove_unused_layers. KiCad probes the drilled
+/** Resolve flashing for checks and refill. KiCad probes the drilled
  * section of a conditional ring against same-net copper before flashing it. */
 export function resolvePCBPrunedCopper(board: PCB, spend: Spend) {
   const pads = new Map<Pad, CopperLayer[]>();

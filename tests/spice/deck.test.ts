@@ -7,6 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { emptyCircuit, createPart, pinPositions, uid } from '../../lib/circuit';
 import { createProject, serializeProject } from '../../lib/project/model';
+import { ownProject } from '../../lib/project/immutable';
+import { exampleProject } from '../../lib/project/example';
 import {
   buildSpiceDeck,
   defaultTransient,
@@ -89,6 +91,25 @@ test('a load extracted twice stays connected after reopening the nested sheets',
   assert.ok(
     buildSpiceDeck(circuit, defaultTransient(root)).traces.some((t) => t.label.startsWith('I(R1)')),
   );
+
+  const livePages = projectSchematicPages(core.getSnapshot().project!).map((page) => ({ ...page }));
+  const live = spiceCircuitForPages(livePages);
+  const connected = () => {
+    const nets = spiceNets(live);
+    return nets.node(load, '1') === nets.node(output, '1');
+  };
+  assert.ok(connected());
+  const child = livePages[2];
+  const { blockId, circuit: original } = child;
+  child.blockId = uid();
+  assert.equal(connected(), false);
+  child.blockId = blockId;
+  assert.ok(connected());
+  child.circuit = structuredClone(original);
+  child.circuit.parts[0].x += 10;
+  assert.equal(connected(), false);
+  child.circuit.parts[0].x -= 10;
+  assert.ok(connected());
 });
 
 test('Buck netlist uses actual pin numbers and source-referenced PWM without changing the project', () => {
@@ -167,6 +188,28 @@ test('net extraction joins T endpoints and named labels, but not incidental cros
   d.wires[1].b = { x: 0, y: 0 };
   nets = spiceNets(d);
   assert.equal(nets.node(a, '1'), nets.node(b, '1'));
+});
+
+test('one owned sheet isolates SPICE ground choices, probe order and edited connections', () => {
+  const project = ownProject(exampleProject());
+  const d = project.schematic;
+  const [resistor] = d.parts;
+  const initial = spiceNets(d);
+  assert.equal(initial.node(resistor, '2'), 'n1');
+  const grounded = spiceNets(d, ['IN']);
+  const fresh = spiceNets(d);
+  assert.equal(grounded.node(resistor, '1'), '0');
+  assert.equal(fresh.node(resistor, '1'), 'n1');
+  assert.equal(initial.node(resistor, '1'), 'n2');
+  const probes = fresh.probeNodes();
+  probes[0].target.id = 'caller change';
+  assert.deepEqual(spiceNets(d).probeNodes(), spiceNets(structuredClone(d)).probeNodes());
+
+  const copy = structuredClone(project);
+  copy.schematic.parts[0].y += 10;
+  const moved = ownProject(copy, project).schematic;
+  assert.notEqual(spiceNets(moved, ['IN']).node(resistor, '1'), '0');
+  assert.equal(spiceNets(d, ['IN']).node(resistor, '1'), '0');
 });
 
 test('passive values preserve SI units and reject expressions or executable syntax', () => {

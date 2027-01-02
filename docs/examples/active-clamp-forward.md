@@ -19,7 +19,10 @@ Its 23.37 × 20.83 × 9.14 mm envelope follows the [Coilcraft PL160 drawing, pag
 The carrier layers meet the ferrite at its sides. The internal construction is illustrative.
 The courtyard adds 0.25 mm on every side, leaving about 0.064 mm to the Q1 courtyard.
 The original pad centres and 150 regenerated teardrop zones remain. Each of the 48 original copper arcs now uses two straight segments meeting at a 45° bend. The curved edges of the connector tabs remain on Edge.Cuts.
-Use [Source for copper changes](../layout/objects.md) and regenerate teardrops in KiCad.
+[Fill all zones](../layout/zones.md#manual-and-automatic-refill) preserves the
+150 saved teardrops. [Replace existing](../layout/zones.md#teardrops) explicitly
+regenerates the selected scope and can change shapes and counts. Use Source
+for routing changes that need native connection-dependent via layers.
 
 The black tray supports a 55.88 × 44.196 mm board at its edges. Each
 side flange has two 4.5 × 11 mm mounting slots outside the saddles. The tray

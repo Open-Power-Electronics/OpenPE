@@ -152,7 +152,10 @@ results for the renderer, host services and WebAssembly module separate.
   reachable at startup once each. **startupValidatorBytes** reports the
   validator's share of that total. **beforeBytes** adds deferred editors to
   the same revision. The check also keeps full projects out of the thumbnail
-  and project loader imports. These figures measure the import graph only.
+  and project loader imports. It verifies the datasheet catalog, example model
+  index and power-stage profiles load with their respective readers and stay
+  outside startup.
+  These figures measure the import graph only.
 - Run `npm run build:format` and `npm run build:kernel` before comparing
   generated files. Count the validator inside the renderer or the service
   that bundles it only once. Measure installer size from a packaged build.
@@ -186,7 +189,15 @@ results for the renderer, host services and WebAssembly module separate.
   after collection at open, after edits and after replay. Compare one example
   per fresh process with the same Node version and inputs. These values exclude
   native allocations and do not measure peak desktop memory. Use `all` for a
-  correctness sweep. Both modes accept 1 to 100 edits.
+  correctness sweep. All modes accept 1 to 100 samples.
+- For a fresh first edit, build the kernel and run
+  `node --expose-gc --import tsx scripts/benchmarks/project-runtime.ts --first-edit <example-id> 5`.
+  Each sample opens four independent documents from the same native files.
+  It times a title change and a component move, each with and without completing
+  idle board preparation. The order alternates. Opening and preparation have
+  separate timings. Edit time includes the native read and dirty check.
+  Hash comparison and undo/redo checks run outside that timing. Compare sample
+  zero separately from subsequent runs in the same process.
 
 ## Test selection and scheduling
 

@@ -14,6 +14,7 @@ import {
 } from '../../lib/pcb/board';
 import { createEmptyPCB } from '../../lib/pcb/layout';
 import { fillCopperZones, refreshPCBFill } from '../../lib/pcb/fill/solve';
+import { sameCopperZoneClip, type CopperZoneClip } from '../../lib/pcb/polygons';
 import { rectangle } from '../fixtures/copper-fill';
 import { seededRandom } from '../fixtures/seeded-random';
 
@@ -229,6 +230,88 @@ function makeBoard(corners = 4): PCB {
   ];
   return board;
 }
+
+test('clip reuse requires the complete ordered sweep, holes, priority offsets and thickness', () => {
+  const polygon = (x: number) => ({
+    outer: rectangle(x, 0, 20, 20),
+    holes: [rectangle(x + 2, 1, 2, 2), rectangle(x + 7, 5, 5, 5)],
+  });
+  const job: CopperZoneClip = {
+    region: [polygon(0)],
+    obstacles: [polygon(-1000), polygon(1000)],
+    priority: [[polygon(10)], { gap: 0.3, polygons: [polygon(15)] }],
+    thickness: 0.25,
+  };
+  assert.ok(sameCopperZoneClip(job, structuredClone(job)));
+  const mutations: ((next: CopperZoneClip) => void)[] = [
+    (next) => next.region[0].outer.reverse(),
+    (next) => next.region[0].holes.reverse(),
+    (next) => next.region[0].holes[1].pop(),
+    (next) => next.obstacles.reverse(),
+    (next) => next.obstacles.pop(),
+    (next) => (next.obstacles[1].holes[1][2].y += 1e-10),
+    (next) => next.priority.reverse(),
+    (next) => next.priority.shift(),
+    (next) => (next.priority[0] = { gap: 0, polygons: [polygon(10)] }),
+    (next) => (next.priority[1] = { gap: 0.31, polygons: [polygon(15)] }),
+    (next) => (next.priority[1] = { gap: 0.3, polygons: [polygon(15.001)] }),
+    (next) => (next.thickness += 0.01),
+  ];
+  for (const change of mutations) {
+    const next = structuredClone(job);
+    change(next);
+    assert.equal(sameCopperZoneClip(job, next), false);
+    assert.equal(sameCopperZoneClip(next, job), false);
+  }
+});
+
+test('lower pours can alternate clearances against the same higher priority copper', () => {
+  const { nets, graphics } = makeBoard();
+  const top = pour({
+    netId: nets[0].id,
+    layer: 'F.Cu',
+    outline: rectangle(16, 1, 8, 22),
+    priority: 2,
+  });
+  const strips = [0.3, 1.2, 0.3].map((clearance, index) =>
+    pour({
+      netId: nets[1].id,
+      layer: 'F.Cu',
+      outline: rectangle(4, 3 + index * 6, 32, 4),
+      priority: 1,
+      clearance,
+    }),
+  );
+  const fill = (lower: BoardZone[]) =>
+    fillCopperZones({ ...createEmptyPCB(), nets, graphics, zones: [top, ...lower] });
+  const together = fill(strips);
+  for (const [i, strip] of strips.entries()) {
+    const isolated = fill([strip]).zones[1].filledPolygons;
+    assert.equal(isolated?.length, 2);
+    assert.deepEqual(together.zones[i + 1].filledPolygons, isolated);
+  }
+  assert.notDeepEqual(
+    together.zones[2].filledPolygons,
+    fill([{ ...strips[1], clearance: 0.3 }]).zones[1].filledPolygons,
+  );
+});
+
+test('a later target cannot borrow contours from an untargeted pour', () => {
+  const all = ownProjectData(fillCopperZones(makeBoard(4)));
+  const partial = edited(all, (board) => {
+    delete board.zones[1].filledPolygons;
+  });
+  const moved = edited(partial, (board) => {
+    board.footprints[0].x += 0.6;
+  });
+  const first = compareRefresh(partial, moved, schematic, 'one saved pour');
+  assert.equal(first.incremental.zones[1].filledPolygons, undefined);
+  const both = compareRefresh(all, moved, schematic, 'both saved pours');
+  assert.ok(both.incremental.zones[1].filledPolygons);
+  const again = compareRefresh(partial, moved, schematic, 'back to one saved pour');
+  assert.equal(again.incremental.zones[1].filledPolygons, undefined);
+  assert.equal(fillBytes(first.incremental), fillBytes(again.incremental));
+});
 
 test('incremental refill matches a full refill on holes, thermals, keepouts and large outlines', () => {
   for (const corners of [4, 24]) {

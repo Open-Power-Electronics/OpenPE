@@ -36,7 +36,7 @@ import {
 import { displayPartValue } from '@/lib/library/catalog';
 import { isFollower } from '../domain/spice-follower';
 import { exampleSimulationProfile } from '@/plugins/spice-simulation/domain/spice-examples';
-import { isEmcFlyback } from '@/plugins/spice-simulation/domain/spice-emc-flyback';
+import { isEmcFlyback } from '@/plugins/spice-simulation/domain/emc-flyback-parts';
 import { powerProfile } from '@/plugins/spice-simulation/domain/spice-power';
 import { participatesInSimulation, simulationParts } from '@/lib/simulation/participation';
 import { validateSimulationModels, type SimulationModelReference } from '@/lib/simulation/models';

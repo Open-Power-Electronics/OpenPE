@@ -2,16 +2,142 @@ import { readExampleProject } from '../../scripts/read-example-project';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ProjectCore } from '../../core/project-core';
+import { materializedCircuitTree } from '../../lib/circuit';
+import { exampleProject } from '../../lib/project/example';
+import { projectFromNativeFiles, projectNativeFilesSnapshot } from '../../lib/kicad/project';
 import { ownProjectData } from '../../lib/project/immutable';
 import { projectNativeFiles, serializeProject } from '../../lib/project/model';
 import { formatProjectJson, rememberNativeSourceJson } from '../../lib/project/json';
 import {
+  child,
+  children,
+  parseSExpr,
   primeSExprJsonChildren,
   quote,
+  renderNativeSExpr,
+  val,
   writeSExpr,
   writeSExprJsonPayload,
   type SExpr,
 } from '../../lib/kicad/sexpr';
+
+test('native fragment measurements include indentation and the final LF across cache changes', () => {
+  const owned = ownProjectData<SExpr>([
+    'footprint',
+    quote('Ω中😀\n\\'),
+    ['at', '0', '-0.000'],
+    ['polygon', ['pts', ['xy', '1.0', '2']]],
+  ]);
+  const mutable = ['property', '"initial"'];
+  const source: SExpr = ['root', mutable, owned, [], ['xy', '1', '2']];
+  Object.freeze(source);
+  for (const atom of [
+    '"\ud800"',
+    '"é😀"',
+    '"\udfff"',
+    '"raw\0control"',
+    '"escaped\\u0000"',
+    'ok',
+  ]) {
+    mutable[1] = atom;
+    let node = source;
+    for (let depth = 0; depth < 5; depth++) {
+      primeSExprJsonChildren(node);
+      const body = writeSExpr(structuredClone(node));
+      const expected = body.includes('\0') ? undefined : Buffer.byteLength(body + '\n');
+      assert.deepEqual(renderNativeSExpr(node), { body, textBytes: expected });
+      assert.equal(writeSExprJsonPayload(node), JSON.stringify(body).slice(1, -1));
+      node = ['nested', node];
+    }
+  }
+  const bad = ownProjectData<SExpr>(['a', ['b', 'c\0d']]);
+  primeSExprJsonChildren([bad]);
+  assert.equal(renderNativeSExpr([bad]).textBytes, undefined);
+  assert.equal(renderNativeSExpr(bad).textBytes, undefined);
+});
+
+test('regenerated schematic chunks retain exact fields, library order and destination instances', (t) => {
+  const native = projectNativeFiles(exampleProject(), 'Filter.kicad_pro');
+  const file = native.files.find((item) => item.name.endsWith('.kicad_sch'))!;
+  file.source = file.source.replace('(kicad_sch', '(kicad_sch\n    ');
+  const core = new ProjectCore(projectFromNativeFiles(native));
+  const clean = core.getSnapshot();
+  const block = () =>
+    child(materializedCircuitTree(core.getSnapshot().project!.schematic), 'lib_symbols');
+  const initial = block();
+  assert.ok(initial);
+  const check = () => {
+    const snapshot = core.getSnapshot();
+    const detached = structuredClone(snapshot.project!);
+    assert.equal(snapshot.source, serializeProject(detached));
+    assert.deepEqual(JSON.parse(snapshot.source).nativeFiles, projectNativeFiles(detached));
+    for (const name of ['Filter', 'Renamed', 'Third', 'Fourth', 'Filter']) {
+      const entry = name + '.kicad_pro';
+      assert.deepEqual(
+        projectNativeFiles(snapshot.project!, entry),
+        projectNativeFiles(detached, entry),
+      );
+    }
+  };
+  check();
+  const sheet = clean.project!.schematic;
+  core.replaceSchematic({
+    ...sheet,
+    parts: sheet.parts.map((part, i) =>
+      i ? part : { ...part, value: 'R Ω中😀\\\"\n', x: part.x + 1.27 },
+    ),
+  });
+  assert.equal(block(), initial);
+  check();
+  const current = core.getSnapshot().project!;
+  const board = current.pcb!;
+  core.replaceBoard({
+    ...board,
+    footprints: board.footprints.map((item, i) =>
+      i ? item : { ...item, libraryId: 'OpenPE:Different' },
+    ),
+  });
+  const saved = core.getNativeFiles().files.find((item) => item.name === file.name)!;
+  const symbol = children(parseSExpr(saved.source), 'symbol').find(
+    (node) => val(child(node, 'uuid')) === board.footprints[0].symbolId,
+  )!;
+  const footprint = children(symbol, 'property').find((field) => val(field) === 'Footprint');
+  assert.equal(val(footprint, 2), 'OpenPE:Different');
+  check();
+  core.replaceSchematic({
+    ...current.schematic,
+    libraries: Object.fromEntries(Object.entries(sheet.libraries).reverse()),
+  });
+  assert.notEqual(block(), initial);
+  check();
+  const revised = core.getSnapshot().project!;
+  const packet = projectNativeFilesSnapshot(revised);
+  assert.ok(core.undo());
+  assert.ok(core.redo());
+  assert.equal(projectNativeFilesSnapshot(revised), packet);
+  assert.notEqual(core.getNativeFiles(), packet);
+  // Exercise collection deterministically, including the renamed board
+  // and a revision that regenerated both the root sheet and board.
+  const collected = t.mock.method(WeakRef.prototype, 'deref', () => undefined);
+  try {
+    for (let i = 0; i < 3; i++) {
+      assert.ok(core.undo());
+      check();
+    }
+    assert.equal(core.getSnapshot().source, clean.source);
+    assert.equal(
+      core.getNativeFiles().files.find((item) => item.name === file.name)!.source,
+      file.source,
+    );
+    for (let i = 0; i < 3; i++) {
+      assert.ok(core.redo());
+      check();
+    }
+    assert.ok(collected.mock.callCount() > 0);
+  } finally {
+    collected.mock.restore();
+  }
+});
 
 test('owned native JSON chunks preserve Unicode and surrogate boundaries through indentation eviction', (t) => {
   const node = ownProjectData<SExpr>([
@@ -170,4 +296,22 @@ test('EMC clean native bytes and changed Core Source remain exact through chunk 
   core.redo();
   assert.equal(core.getSnapshot().project, accepted.project);
   assert.equal(core.getSnapshot().source, accepted.source);
+  // A new branch after undo must rebuild replaced pour trees and merge
+  // the retained metadata just like an independent writer.
+  core.undo();
+  const prior = core.getSnapshot().project!;
+  const board = prior.pcb!;
+  core.replaceBoard({
+    ...board,
+    tracks: board.tracks.map((track) =>
+      track.id === selectedId ? { ...track, width: track.width + 0.01 } : track,
+    ),
+  });
+  const branch = core.getSnapshot();
+  assert.equal(branch.redoDepth, 0);
+  assert.equal(branch.source, serializeProject(structuredClone(branch.project!)));
+  assert.deepEqual(
+    core.getNativeFiles(),
+    projectNativeFiles(structuredClone(branch.project!), 'Managed.kicad_pro'),
+  );
 });

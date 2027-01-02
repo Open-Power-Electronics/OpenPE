@@ -197,7 +197,7 @@ On **Theme**, the compact **Mode** selector changes the appearance immediately. 
 
 The OpenPE theme uses the brand and canvas colours in the [visual foundation](foundation.md#drawing-and-data-colours). Graphite uses blue. Paper pairs warm ivory with brown ink in Light mode and deep brown with cream ink in Dark mode. Its accent is muted olive green in both. Contrast ranges from 0 to 100 and defaults to 60. It adjusts derived text and rules. Schematic references, values, fields, pin text, notes and the Codex mark follow the actual canvas or panel brightness.
 
-The **Interface** group controls contrast and translucent sidebar opacity (40–100%, default 85%). The default appearance follows system motion preferences and uses one profile across light and dark. Saved motion overrides and separate profiles remain in effect until Reset. When separate profiles are saved, edits apply to the active theme.
+The **Interface** group controls contrast. The navigation rail and pinned conversation list share the solid panel colour. The default appearance follows system motion preferences and uses one profile across light and dark. Saved motion overrides and separate profiles remain in effect until Reset. When separate profiles are saved, edits apply to the active theme.
 
 #### Fonts
 

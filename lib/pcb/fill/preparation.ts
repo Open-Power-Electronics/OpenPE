@@ -47,6 +47,7 @@ export function decodeZoneContours(data: Float64Array, budget: { vertices: numbe
 function writable(plan: PCBFillPlan, zone: BoardZone) {
   return (
     zone.layer.endsWith('.Cu') &&
+    !zone.teardrop &&
     !zone.keepout &&
     zone.fillEnabled !== false &&
     (!plan.targets || plan.targets.has(zone.id)) &&

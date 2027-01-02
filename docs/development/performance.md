@@ -81,8 +81,10 @@ must preserve the ordered edges and exact comparison count. A separate check
 verifies that the compiled path charges the full work in one call.
 
 The **savedCopper** measurements decode each Home board's saved zones with
-Clipper alone and with the
-[Layout sweep and ring index](../layout/zones.md#clipping-and-ring-reconstruction).
+the TypeScript Clipper adapter and with the
+[Layout kernel](../layout/zones.md#clipping-and-ring-reconstruction).
+Both paths skip ordered rows. On an inverted row the first uses Clipper's
+crossing search and the second uses Rust within its scratch limits.
 Both medians include integer conversion, clipping and polygon materialization. The
 benchmark compares ordered zones, outer contours and holes on every run
 and checks that inputs remain unchanged. The `indexed` field identifies boards
@@ -93,8 +95,9 @@ Add `--fill` to the same command to compare complete serial **copperFill**
 calculations with the native clearance rules of each Home project.
 Both paths use the same unowned board copy. The benchmark checks ordered
 board results outside each timing and compares native PCB text across
-implementations. Before timing, the benchmark checks for [native teardrops](../layout/objects.md)
-and other geometry excluded by the copper support check. For these boards,
+implementations. Boards with [teardrops](../layout/zones.md#teardrops)
+retain their saved teardrop contours during refill. Before timing, the
+benchmark checks for excluded copper geometry. For excluded boards,
 both paths must refuse the fill for the same reason and leave the input intact.
 The report lists the refusal without a timing. A calculation failure on an
 eligible board stops the sweep. The `filtered` field identifies boards where

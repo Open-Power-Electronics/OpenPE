@@ -7,6 +7,7 @@ import { homeExampleCatalog } from '../../lib/home-examples';
 import { moveExampleComponent } from '../fixtures/home-schematic';
 import { createProject, projectNativeFiles, serializeProject } from '../../lib/project/model';
 import { toProjectDocument } from '../../lib/project/document';
+import { exampleProject } from '../../lib/project/example';
 import { schematicDocumentItems } from '../../lib/project/objects';
 import { child, parseSExpr } from '../../lib/kicad/sexpr';
 
@@ -61,18 +62,43 @@ test('footprint ownership follows a mutable sheet even when the board is retaine
   assert.ok(index >= 0);
   const [removed] = parts.splice(index, 1);
   const detached = toProjectDocument(mixed, true);
+  const linked = detached.pcb!.footprints!.find((item) => item.id === footprint.id)!;
+  assert.equal(linked.symbolId, removed.id);
+  assert.notEqual(linked, footprint);
   assert.equal(
-    detached.pcb!.footprints!.find((item) => item.id === footprint.id)?.symbolId,
-    removed.id,
+    toProjectDocument(mixed, true).pcb!.footprints!.find((item) => item.id === footprint.id),
+    linked,
   );
   parts.splice(index, 0, removed);
   assert.deepEqual(toProjectDocument(mixed, true), initial);
+  assert.equal(linked.symbolId, removed.id);
   const editable = toProjectDocument(project);
   editable.schematic.components!.find(
     (part) => part.id === removed.id,
   )!.footprints![0].pads.length = 0;
   editable.pcb!.layers.reverse();
   assert.deepEqual(toProjectDocument(project), initial);
+});
+
+test('board net records follow disconnects and reconnects on the same board', () => {
+  const project = ownProject(exampleProject());
+  const before = toProjectDocument(project, true);
+  const input = before.schematic.nets!.find((net) => net.name === '/IN')!;
+  assert.ok(input.schematic?.wires?.length);
+  const moved = structuredClone(project);
+  moved.schematic.parts[0].y += 10;
+  const apart = ownProject(moved, project);
+  assert.equal(apart.pcb, project.pcb);
+  const separated = toProjectDocument(apart, true);
+  const net = separated.schematic.nets!.find((net) => net.id === input.id)!;
+  assert.equal(net.pcb, input.pcb);
+  assert.equal(net.schematic, undefined);
+  assert.deepEqual(separated, toProjectDocument(moved));
+  assert.equal(toProjectDocument(apart, true).schematic.nets!.find((n) => n.id === input.id), net);
+  assert.deepEqual(toProjectDocument(project, true), before);
+  assert.ok(input.schematic?.wires?.length);
+  assert.equal(net.schematic, undefined);
+  assert.equal(serializeProject(apart), serializeProject(structuredClone(apart)));
 });
 
 test('drawing packets retain unchanged identities while regrouping, metadata and order remain current', () => {

@@ -39,7 +39,7 @@ import { agentModelCatalog, resetAgentModelCatalogs } from './agent/model-catalo
 import { api, writeWorkspaceRecovery } from '@/lib/bridge';
 import { notificationProjectId } from '@/lib/agent/notifications';
 import { importDocumentForAdmission, projectFilename, serializeProject, type Project } from '@/lib/project/model';
-import { createProjectAdmissions } from '@/lib/project/admission';
+import { createProjectAdmissions, type RecoveryAdmission } from '@/lib/project/admission';
 import {
   createSession,
   hasConversationContent,
@@ -545,7 +545,8 @@ export default function DesktopWorkspace() {
           // Validate every project before accepting any of a recovered workspace.
           report({ label });
           await paintLoading(signal);
-          const restored = restoreWorkspace(raw);
+          const checked = new Map<string, RecoveryAdmission>();
+          const restored = restoreWorkspace(raw, checked);
           const entries = recoveryPlan(restored);
           if (entries.length) preloadProjectEditors();
           const pending = new Map(entries.map(({ state }) => [state.id, state]));
@@ -638,7 +639,11 @@ export default function DesktopWorkspace() {
                 openSessionIds(current, pending),
               ),
             };
-            const project = initialProjects.restore(recoveredState.id, recoveredState.source);
+            const project = initialProjects.restore(
+              recoveredState.id,
+              recoveredState.source,
+              checked.get(state.id),
+            );
             const item: OpenDocument = {
               state: recoveredState,
               initiallyDirty: recoveredState.dirty,
@@ -675,6 +680,7 @@ export default function DesktopWorkspace() {
                 } catch (error) {
                   if (!signal.aborted) failures.push((error as Error).message);
                 } finally {
+                  checked.delete(entries[index].state.id);
                   opening.delete(index);
                   settled++;
                   showProgress();

@@ -88,6 +88,17 @@ for (const deferred of [
   'components/drawing/batch.ts',
   'node_modules/katex/',
   'node_modules/react-markdown/',
+  'context/agent-workspace-context.ts',
+  'lib/example-datasheets.ts',
+  'resources/example-catalog/ic-datasheets.json',
+  'components/assembly/opening-packages.ts',
+  'lib/example-model-paths.ts',
+  'resources/example-catalog/footprints/manifest.json',
+  'resources/example-catalog/emc-flyback-assets.json',
+  'plugins/spice-simulation/domain/spice.ts',
+  'plugins/spice-simulation/domain/spice-emc-flyback.ts',
+  'lib/emc-flyback-simulation.json',
+  'plugins/spice-simulation/domain/power-spice-profiles.json',
   'lib/home-preview-sheets.json',
   'lib/home-project-data/',
 ])
@@ -99,6 +110,19 @@ for (const deferred of [
 // Count the same emitted graph with selected lazy entries included. This keeps
 // shared chunks unique and works independently of how the imports are written.
 const chunks = new Map(deferredEntries.map((file) => [path.parse(file).name, entryFile(file)]));
+for (const [file, input] of [
+  [chunks.get('PCBModelPreview'), 'components/assembly/opening-packages.ts'],
+  [chunks.get('PCBModelPreview'), 'lib/example-model-paths.ts'],
+  [chunks.get('PCBModelPreview'), 'resources/example-catalog/footprints/manifest.json'],
+  [chunks.get('PCBModelPreview'), 'resources/example-catalog/emc-flyback-assets.json'],
+  [chunks.get('SimulationDialog'), 'lib/emc-flyback-simulation.json'],
+  [chunks.get('SimulationDialog'), 'plugins/spice-simulation/domain/power-spice-profiles.json'],
+  [entryFile('lib/example-datasheets.ts'), 'resources/example-catalog/ic-datasheets.json'],
+])
+  assert.ok(
+    [...staticClosure(file)].some((chunk) => Object.hasOwn(outputs[chunk].inputs, input)),
+    `${input} is available with its deferred reader.`,
+  );
 function startupBytes(entries) {
   const files = new Set(startupFiles);
   for (const file of entries) staticClosure(file, files);

@@ -31,6 +31,7 @@ import {
   planCopperFill,
   prepareCopperFill,
   solveCopperFill,
+  type CopperClipResults,
 } from '../../lib/pcb/fill/solve';
 import { serializePCB } from '../../lib/pcb/board';
 import { kernel } from '../fixtures/kernel';
@@ -182,6 +183,13 @@ function airwireTrees() {
     return { edges, work };
   });
 }
+
+test('ordered rows, offsets and split contours match Clipper before installing the kernel', () => {
+  assert.equal(layoutKernel, undefined);
+  checkIntegerClips();
+  checkSignedOffsets();
+  checkSplitContours();
+});
 
 test('the compiled module preserves airwire ties, routing, work, plated contacts, priority pours, native bytes and holes', () => {
   const original = fixture(),
@@ -538,14 +546,7 @@ test('integer clipping locates boundary points and invalidates probes on scratch
   assert.throws(() => last(1, 1), /Invalid PCB/);
 });
 
-test('saved copper indexes the first outer probe and drops vertices from earlier splits', (t) => {
-  installOpenPEKernel(kernel);
-  const clipRing = layoutKernel!.clipRing;
-  const vertices: number[] = [];
-  t.mock.method(layoutKernel!, 'clipRing', (values: readonly number[]) => {
-    vertices.push(values.length / 2);
-    return clipRing(values);
-  });
+function checkSplitContours(vertices?: number[]) {
   const holes = Array.from({ length: 20 }, (_, i) => {
     const x = 10.5 + (i % 6);
     const y = 12.5 + Math.floor(i / 6);
@@ -567,10 +568,21 @@ test('saved copper indexes the first outer probe and drops vertices from earlier
     const expected = clipPaths([path], [], Clipper.ClipType.ctUnion);
     assert.equal(expected.length, 1);
     assert.equal(expected[0].holes.length, holes.length);
-    vertices.length = 0;
+    if (vertices) vertices.length = 0;
     assert.deepEqual(clipPaths([path], [], Clipper.ClipType.ctUnion, { mode: 'saved' }), expected);
-    assert.deepEqual(vertices, count === 111 ? [193, 160] : [194, 161, 128]);
+    if (vertices) assert.deepEqual(vertices, count === 111 ? [193, 160] : [194, 161, 128]);
   }
+}
+
+test('saved copper indexes the first outer probe and drops vertices from earlier splits', (t) => {
+  installOpenPEKernel(kernel);
+  const clipRing = layoutKernel!.clipRing;
+  const vertices: number[] = [];
+  t.mock.method(layoutKernel!, 'clipRing', (values: readonly number[]) => {
+    vertices.push(values.length / 2);
+    return clipRing(values);
+  });
+  checkSplitContours(vertices);
 });
 
 test('saved copper sweeps crossing boundaries and keeps collapsed rings empty', (t) => {
@@ -593,8 +605,13 @@ test('saved copper sweeps crossing boundaries and keeps collapsed rings empty', 
 
 test('signed pour offsets keep equal-height holes, islands and empty results in Clipper order', () => {
   installOpenPEKernel(kernel);
-  const box = (x: number, y: number, w: number, h: number) =>
-    rect(x, y, w, h).map(({ x: X, y: Y }) => ({ X, Y }));
+  checkSignedOffsets();
+});
+
+const box = (x: number, y: number, w: number, h: number) =>
+  rect(x, y, w, h).map(({ x: X, y: Y }) => ({ X, Y }));
+
+function checkSignedOffsets() {
   const paths = [
     box(-2100, -1700, 4200, 3500),
     ...Array.from({ length: 192 }, (_, i) =>
@@ -618,7 +635,7 @@ test('signed pour offsets keep equal-height holes, islands and empty results in 
     assert.deepEqual(offsetCopper(prepare(), delta), expected, 'offset ' + delta);
   }
   assert.deepEqual(paths, before);
-});
+}
 
 test('Assembly clips complete surfaces, including coincident holes and collapsed paths', (t) => {
   installOpenPEKernel(kernel);
@@ -661,6 +678,76 @@ test('Assembly clips complete surfaces, including coincident holes and collapsed
 
 test('integer clipping preserves scanline ties, shared edges, promotions and holes', () => {
   installOpenPEKernel(kernel);
+  checkIntegerClips();
+});
+
+function checkIntegerClips() {
+  // Alternate dense and sparse scanbeams. Some rows exceed the reusable
+  // crossing storage, and the following ones must leave earlier points intact.
+  const strips = [24, 3, 21].flatMap((count, row) => {
+    const y = row * 1600;
+    return Array.from({ length: count }, (_, i) => [
+      { X: i * 11, Y: y },
+      { X: i * 11 + 3, Y: y },
+      { X: -i * 11 + 2, Y: y + 1501 },
+      { X: -i * 11 - 1, Y: y + 1501 },
+    ]);
+  });
+  const kind = Clipper.ClipType.ctUnion;
+  const expected = clipPaths(strips, [], kind);
+  assert.ok(expected.length);
+  assert.deepEqual(clipPaths(strips, [], kind, { mode: 'pour' }), expected);
+
+  // The distant rectangles have no area in common with the subject. Their
+  // scanlines still change a rounded intersection at X = 500 from 215 to 210.
+  const target = [box(0, 0, 500, 500)];
+  const triangle = [
+    { X: 388, Y: 291 },
+    { X: 478, Y: 483 },
+    { X: 502, Y: 191 },
+  ];
+  const remote = Array.from({ length: 64 }, (_, i) => box(2000 + 7 * i, i * 10, 3, 7));
+  const difference = Clipper.ClipType.ctDifference;
+  const mask = [triangle, ...remote];
+  const full = clipPaths(target, mask, difference);
+  assert.notDeepEqual(full, clipPaths(target, [triangle], difference));
+  assert.ok(full[0].outer.some(({ X, Y }) => X === 500 && Y === 210));
+  assert.deepEqual(clipPaths(target, mask, difference, { mode: 'pour' }), full);
+  // An overlapping chain can extend far beyond the original subject.
+  const chain = Array.from({ length: 10 }, (_, i) => box(430 + 158 * i, 50, 165, 280));
+  for (const obstacles of [
+    [...mask, ...chain],
+    [...chain.toReversed(), ...mask, ...remote.map((p) => p.map(({ X, Y }) => ({ X: -X, Y })))],
+  ])
+    assert.deepEqual(
+      clipPaths(target, obstacles, difference, { mode: 'pour' }),
+      clipPaths(target, obstacles, difference),
+    );
+
+  // Keep more than 64 edges active across staggered promotions. A diagonal
+  // swaps neighbours while horizontal cutouts add minima between those rows.
+  const ribbons = Array.from({ length: 48 }, (_, index) => {
+    const side = Array.from({ length: 23 }, (_, j) => ({
+      X: index * 24 + (j % 2) * 4 - 560,
+      Y: j * 50 + index,
+    }));
+    return [...side, ...side.map(({ X, Y }) => ({ X: X + 11, Y })).reverse()];
+  });
+  const cuts = [
+    [
+      { X: -610, Y: 22 },
+      { X: -580, Y: 22 },
+      { X: 580, Y: 1100 },
+      { X: 550, Y: 1100 },
+    ],
+    ...[151, 409, 802].map((y) => box(-350, y, 780, 19)),
+  ];
+  for (const operation of [Clipper.ClipType.ctDifference, Clipper.ClipType.ctIntersection]) {
+    const regions = clipPaths(ribbons, cuts, operation);
+    assert.ok(regions.length > ribbons.length);
+    assert.deepEqual(clipPaths(ribbons, cuts, operation, { mode: 'pour' }), regions);
+  }
+
   const clip = (kind: Clipper.ClipType, i: number, accelerated: boolean) => {
     const engine = new Clipper.Clipper();
     engine.StrictlySimple = i % 4 === 0;
@@ -698,6 +785,50 @@ test('integer clipping preserves scanline ties, shared edges, promotions and hol
   ])
     for (let i = 0; i < 64; i++)
       assert.deepEqual(clip(kind, i, true), clip(kind, i, false), kind + ' case ' + i);
+}
+
+test('a nonadjacent local crossing keeps the complete sweep order across distant masks', (t) => {
+  installOpenPEKernel(kernel);
+  const ring = (...points: [number, number][]) => points.map(([X, Y]) => ({ X, Y }));
+  const subject = [box(-330, -310, 660, 620)];
+  // Coincident intersections can require Clipper to exchange a local
+  // event with a distant one. Compare the final replay even when the
+  // resulting polygon alone cannot distinguish the two orders.
+  const mask = [
+    ring([27, 320], [30, 320], [-24, -320], [-27, -320]),
+    ring([-36, -316], [39, 319], [36, 319]),
+    ring([48, 322], [-42, -320], [-45, -320]),
+    ring([111, 324], [-105, -316], [-108, -316]),
+    ring([-117, -325], [120, 317], [117, 317]),
+    ring([7967, -318], [8039, 320], [8036, 320]),
+    ring([8075, 323], [7931, -322], [7928, -322]),
+    ring([8084, 322], [7922, -315], [7919, -315]),
+    ring([7856, -323], [8147, 319], [8144, 319]),
+  ];
+  for (let i = 0; i < 39; i++) mask.push(box(2000 + 6 * i, 800, 3, 200));
+  type Trace = Clipper.Clipper & {
+    m_IntersectList: { Pt: Clipper.IntPoint }[];
+    ProcessIntersectList(): void;
+  };
+  const proto = Clipper.Clipper.prototype as Trace;
+  const process = proto.ProcessIntersectList;
+  let current: Trace | undefined;
+  let events: number[] = [];
+  t.mock.method(proto, 'ProcessIntersectList', function (this: Trace) {
+    if (current !== this) {
+      events = [];
+      current = this;
+    }
+    for (const { Pt } of this.m_IntersectList) if (Pt.X < 1000) events.push(Pt.X, Pt.Y);
+    process.call(this);
+  });
+  const difference = Clipper.ClipType.ctDifference;
+  const full = clipPaths(subject, mask, difference);
+  const expected = events;
+  assert.ok(expected.length);
+  events = [];
+  assert.deepEqual(clipPaths(subject, mask, difference, { mode: 'pour' }), full);
+  assert.deepEqual(events, expected);
 });
 
 test('independent final pours rejoin before island checks and preserve native board bytes', () => {
@@ -714,8 +845,8 @@ test('independent final pours rejoin before island checks and preserve native bo
   const { pair, finish } = prepareCopperFill(plan, true);
   assert.ok(pair);
   assert.throws(() => finish(), /Missing copper zone/);
-  const other = clipCopperZone(structuredClone(pair[1]));
-  const first = clipCopperZone(pair[0]);
+  const other = structuredClone(pair[1]).map(clipCopperZone);
+  const first = pair[0].map(clipCopperZone);
   const parallel = finish([first, other]);
   assert.deepEqual(parallel, serial);
   const schematic = emptyCircuit();
@@ -723,20 +854,56 @@ test('independent final pours rejoin before island checks and preserve native bo
   assert.deepEqual(board, source);
 });
 
-test('EMC fill preparation matches the serial native board with the current priority contours', async () => {
-  installOpenPEKernel(kernel);
-  const { readNativeProject } = createRequire(import.meta.url)('../../electron/native-project.cjs');
-  const project = projectFromNativeFiles(
-    await readNativeProject('examples/emc-flyback/emc-flyback.kicad_pro'),
-  );
-  const board = ownProjectData(project.pcb!, undefined, MAX_NATIVE_PCB_NODES);
-  const plan = planCopperFill(board, undefined, undefined, pcbFillRuleContext(project));
-  const serial = solveCopperFill(plan);
-  const { pair, finish } = prepareCopperFill(plan, true);
-  const prepared = finish(
-    pair && [clipCopperZone(pair[0]), clipCopperZone(structuredClone(pair[1]))],
-  );
-  assert.deepEqual(prepared, serial);
-  assert.equal(serializePCB(prepared, project.schematic), serializePCB(serial, project.schematic));
-  assert.deepEqual(board, project.pcb);
-});
+for (const name of ['emc-flyback', 'battery-balancer']) {
+  test(`${name} independent pours rejoin in priority order with identical native bytes`, async () => {
+    installOpenPEKernel(kernel);
+    const { readNativeProject } = createRequire(import.meta.url)(
+      '../../electron/native-project.cjs',
+    );
+    const project = projectFromNativeFiles(
+      await readNativeProject(`examples/${name}/${name}.kicad_pro`),
+    );
+    const board = ownProjectData(project.pcb!, undefined, MAX_NATIVE_PCB_NODES);
+    const plan = planCopperFill(board, undefined, undefined, pcbFillRuleContext(project));
+    const serial = solveCopperFill(plan);
+    const { pair, finish } = prepareCopperFill(plan, true);
+    if (name === 'battery-balancer') {
+      assert.ok(pair && pair[0].length > 1 && pair[1].length > 1);
+      const vertices = (polygons: Polygon[]) =>
+        polygons.reduce(
+          (sum, p) => sum + p.outer.length + p.holes.reduce((n, h) => n + h.length, 0),
+          0,
+        );
+      const sizes = pair.map((jobs) =>
+        jobs.reduce(
+          (sum, job) =>
+            sum +
+            vertices(job.region) +
+            vertices(job.obstacles) +
+            job.priority.reduce(
+              (n, item) => n + vertices(Array.isArray(item) ? item : item.polygons),
+              0,
+            ),
+          0,
+        ),
+      );
+      assert.ok(sizes[0] >= sizes[1] && sizes[1] <= 100_000 && sizes[0] + sizes[1] <= 200_000);
+    }
+    const replies: CopperClipResults | undefined = pair && [
+      pair[0].map(clipCopperZone),
+      structuredClone(pair[1]).map(clipCopperZone),
+    ];
+    if (replies) {
+      const [local, remote] = replies;
+      assert.throws(() => finish([local, remote.slice(1)]), /Missing copper zone/);
+      assert.throws(() => finish([local, [...remote, []]]), /Missing copper zone/);
+    }
+    const prepared = finish(replies);
+    assert.deepEqual(prepared, serial);
+    assert.equal(
+      serializePCB(prepared, project.schematic),
+      serializePCB(serial, project.schematic),
+    );
+    assert.deepEqual(board, project.pcb);
+  });
+}

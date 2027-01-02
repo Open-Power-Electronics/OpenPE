@@ -798,7 +798,7 @@ function pourOffset(
 ): Polygon[] {
   if (!amount) return polygons;
   const engine = prepareOffset(polygons, arcTolerance, chamfer);
-  if (layoutKernel && polygons.some((p) => p.outer.length >= 512 || p.holes.length))
+  if (polygons.some((p) => p.outer.length >= 512 || p.holes.length))
     return fromRegions(offsetCopper(engine, amount * scale));
   const tree = new Clipper.PolyTree();
   engine.Execute(tree, amount * scale);
@@ -912,6 +912,43 @@ export type CopperZoneClip = {
   obstacles: Polygon[];
   thickness: number;
 };
+
+function sameRing(a: Point[], b: Point[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++)
+    if (!Object.is(a[i].x, b[i].x) || !Object.is(a[i].y, b[i].y)) return false;
+  return true;
+}
+
+function samePolygons(a: Polygon[], b: Polygon[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i];
+    const y = b[i];
+    if (x.holes.length !== y.holes.length || !sameRing(x.outer, y.outer)) return false;
+    for (let h = 0; h < x.holes.length; h++)
+      if (!sameRing(x.holes[h], y.holes[h])) return false;
+  }
+  return true;
+}
+
+/** Exact inputs of clipCopperZone. Even distant obstacles and their order
+ * affect the scanlines used for rounding. Compare before any filtering. */
+export function sameCopperZoneClip(a: CopperZoneClip, b: CopperZoneClip): boolean {
+  return (
+    a.thickness === b.thickness &&
+    a.priority.length === b.priority.length &&
+    samePolygons(a.region, b.region) &&
+    a.priority.every((x, i) => {
+      const y = b.priority[i];
+      if (Array.isArray(x)) return Array.isArray(y) && samePolygons(x, y);
+      return !Array.isArray(y) && x.gap === y.gap && samePolygons(x.polygons, y.polygons);
+    }) &&
+    samePolygons(a.obstacles, b.obstacles)
+  );
+}
 
 function copperRegion({ region, priority, obstacles }: CopperZoneClip): Polygon[] {
   const blocked: Polygon[] = [];

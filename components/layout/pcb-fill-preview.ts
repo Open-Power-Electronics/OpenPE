@@ -6,6 +6,7 @@ import {
   type Pad,
   type PCB,
 } from '../../lib/pcb/board';
+import { checkTeardropAttachments } from '../../lib/pcb/teardrop-edit';
 import { pcbPadCopperClearance, pcbPadZoneConnection } from '../../lib/pcb/zone-settings';
 import { padDrillPosition } from '../../lib/pcb/layout';
 import { pcbZoneOutlineBoundsPoints } from '../../lib/pcb/geometry';
@@ -209,20 +210,25 @@ function outlineZones(board: PCB) {
  * These paths are presentation, never copper/connectivity or a commit result.
  * Vacated clearances remain empty until the exact accepted refill completes. */
 export function preparePCBFillPreview(
-  basis: PCB,
+  accepted: PCB,
   candidate: PCB,
   rules?: PCBFillRuleContext,
-  filledZones?: readonly string[],
+  frame?: { candidate: PCB; filledZones: readonly string[] },
 ): PCBFillPreview {
+  // A display frame has the last submitted pose, not the solved contours.
+  // Use it for mask deltas only. Attachment checks need the accepted board.
+  const basis = frame?.candidate ?? accepted;
   if (basis === candidate || basis.id !== candidate.id) return { changed: false, zones: [] };
   const saved = new Set(
-    filledZones ??
+    frame?.filledZones ??
       localZones(basis)
         .filter((zone) => zone.filledPolygons !== undefined)
         .map((zone) => zone.id),
   );
   if (!saved.size) return { changed: false, zones: [] };
-  assertImportedPCBCopperUnchanged(basis, candidate);
+  assertImportedPCBCopperUnchanged(accepted, candidate, (before, after) =>
+    checkTeardropAttachments(before, after, rules),
+  );
   const ruleLimits = preparePCBFillRules(candidate, rules);
   const defaultMinimum = projectFillClearance(rules);
   const tracks = changedItems(basis.tracks, candidate.tracks, sameTrack);
@@ -291,6 +297,7 @@ export function preparePCBFillPreview(
       .filter(
         (zone) =>
           saved.has(zone.id) &&
+          !(changed && zone.teardrop) &&
           zone.layer.endsWith('.Cu') &&
           !zone.keepout &&
           zone.fillEnabled !== false,

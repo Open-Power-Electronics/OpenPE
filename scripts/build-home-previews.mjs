@@ -1,5 +1,5 @@
 import { lstat, mkdir, readFile } from 'node:fs/promises';
-import { crc32, gzipSync, inflateRawSync } from 'node:zlib';
+import { constants, crc32, gzipSync, inflateRawSync } from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
@@ -43,8 +43,17 @@ async function drawingVersion() {
 
 // Accept only one anonymous gzip member. Verify its expanded bytes against
 // the reviewed drawing or the current native input, never a cache-supplied hash.
-const header = Buffer.from('1f8b08000000000002ff', 'hex');
-function reuse(cached, hash, limit) {
+const drawingGzip = {
+  header: Buffer.from('1f8b08000000000002ff', 'hex'),
+  options: { level: 9 },
+};
+// Native files benefit from shorter deflate blocks and filtered matching.
+// The smaller drawing streams compress better with the default strategy.
+const projectGzip = {
+  header: Buffer.from('1f8b08000000000000ff', 'hex'),
+  options: { level: 8, memLevel: 6, strategy: constants.Z_FILTERED },
+};
+function reuse(cached, hash, limit, { header }) {
   if (!hash || cached?.hash !== hash || typeof cached.gzip !== 'string') return;
   const packed = Buffer.from(cached.gzip, 'base64');
   if (packed.length < 18 || !packed.subarray(0, header.length).equals(header)) return;
@@ -65,12 +74,12 @@ function reuse(cached, hash, limit) {
   }
 }
 
-function compress(raw, cached) {
+function compress(raw, format, cached) {
   const hash = sha256(raw);
-  const existing = reuse(cached, hash, raw.length);
+  const existing = reuse(cached, hash, raw.length, format);
   if (existing) return existing;
-  const packed = gzipSync(raw, { level: 9 });
-  header.copy(packed);
+  const packed = gzipSync(raw, format.options);
+  format.header.copy(packed);
   return { bytes: raw.length, hash, gzip: packed.toString('base64') };
 }
 
@@ -99,10 +108,10 @@ export async function buildHomePreviews(root = process.cwd()) {
     const input = sha256(version + sha256(sheet.bytes));
     let drawing;
     if (cache?.[id]?.input === input)
-      drawing = reuse(cache[id], pins[id].thumbnailSha256, 2_000_000);
+      drawing = reuse(cache[id], pins[id].thumbnailSha256, 2_000_000, drawingGzip);
     if (!drawing) {
       renderer ??= await tsImport('./draw-home-sheet.mjs', import.meta.url);
-      drawing = compress(renderer.drawHomeSheet(sheet.bytes));
+      drawing = compress(renderer.drawHomeSheet(sheet.bytes), drawingGzip);
     }
     sheets[id] = { input, ...drawing };
     const target = path.join(directory, id + '.json');
@@ -111,7 +120,11 @@ export async function buildHomePreviews(root = process.cwd()) {
       entry,
       provenance,
       files: files.map(({ name, bytes }) => ({ name, length: bytes.length })),
-      ...compress(Buffer.concat(files.map(({ bytes }) => bytes)), await previous(target)),
+      ...compress(
+        Buffer.concat(files.map(({ bytes }) => bytes)),
+        projectGzip,
+        await previous(target),
+      ),
     };
     if (await writeGeneratedFile(target, JSON.stringify(data) + '\n')) changed.push(id);
     loaders.push(`  ["${id}", () => import("./${id}.json", { with: { type: "json" } })],`);

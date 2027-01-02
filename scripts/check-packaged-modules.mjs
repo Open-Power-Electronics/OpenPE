@@ -395,8 +395,17 @@ async function checkPackagedModules({ resources, host }) {
   }
   // PDF.js resolves these resources dynamically, outside the static import scan.
   const pdf = path.join(asarPath, 'node_modules', 'pdfjs-dist');
-  for (const asset of ['legacy/build/pdf.worker.mjs', 'cmaps', 'standard_fonts', 'wasm', 'iccs'])
+  for (const asset of [
+    'legacy/build/pdf.min.mjs',
+    'legacy/build/pdf.worker.min.mjs',
+    'cmaps',
+    'standard_fonts',
+    'wasm',
+    'iccs',
+  ])
     if (!existsSync(path.join(pdf, asset))) throw new Error(`Missing PDF.js asset: ${asset}`);
+  for (const asset of ['legacy/build/pdf.mjs', 'legacy/build/pdf.worker.mjs'])
+    if (existsSync(path.join(pdf, asset))) throw new Error(`Duplicate PDF.js build: ${asset}`);
   const libraryModels = readdirSync(path.join(resources, 'kicad', '10.0.0', 'models'), {
     recursive: true,
     withFileTypes: true,

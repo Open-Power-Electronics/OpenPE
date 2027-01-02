@@ -23,13 +23,16 @@ import {
   spiceLibrary,
   type SpiceCircuit,
 } from '../../plugins/spice-simulation/domain/spice';
-import { powerCircuit } from '../../plugins/spice-simulation/domain/power-circuit';
+import {
+  powerCircuit,
+  unpackPowerProfile,
+} from '../../plugins/spice-simulation/domain/power-circuit';
 import { createSimulationModelStore } from '../../server/example-models.mjs';
 import { projectSimulationModels } from '../../server/project/models.mjs';
 import { verifyProjectModelBytes } from '../../server/project/model-files.mjs';
 import { circuitFor, deckFor, sheetFor } from '../fixtures/power-examples';
 import lock from '../../resources/power-models-lock.json';
-import profiles from '../../plugins/spice-simulation/domain/power-spice-profiles.json';
+import resource from '../../plugins/spice-simulation/domain/power-spice-profiles.json';
 
 const { readNativeProject } = createRequire(import.meta.url)('../../electron/native-project.cjs');
 const { spiceModelDeclarations } = createRequire(import.meta.url)(
@@ -49,6 +52,16 @@ const primary = {
   'active-clamp-forward': 'V(Output)',
   'synchronous-sepic': 'V(Output)',
 };
+test('power-stage signature indices must name exact bundled strings', () => {
+  const profile = resource.profiles['boost-pfc'];
+  for (const index of [-1, 0.5, resource.signatures.length, Number.NaN]) {
+    assert.throws(
+      () => unpackPowerProfile({ ...profile, parts: { R1: index } }, resource.signatures),
+      /Invalid bundled power-stage signature for R1/,
+    );
+  }
+});
+
 for (const key of Object.keys(primary) as (keyof typeof primary)[]) {
   test(
     key + ' stamps the native units once and exposes exactly its public library entries',
@@ -57,7 +70,7 @@ for (const key of Object.keys(primary) as (keyof typeof primary)[]) {
         d = circuitFor(p);
       const c = defaultTransient(d);
       const { devices, profile } = powerCircuit(d, key);
-      assert.deepEqual(profile, profiles[key]);
+      assert.deepEqual(profile, unpackPowerProfile(resource.profiles[key], resource.signatures));
       const model = lock.projects[key],
         source = await readFile(path.join('examples', key, model.file));
       const entries = spiceModelDeclarations(source).models;

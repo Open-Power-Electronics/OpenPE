@@ -45,6 +45,7 @@ test('Core catalog distinguishes object and operation commands from infrastructu
       'schematic.drag',
       'layout.route',
       'layout.fill',
+      'layout.teardrops',
     ]) {
       const item = catalog.find((entry) => entry.id === id);
       assert.equal(item?.owner, 'core', id);

@@ -60,10 +60,17 @@ the examples require no catalog calls.
 
 The [EMC Flyback behavioural model](emc-flyback.md#behavioural-model) has a dedicated compiler and pin checks.
 
-For the nine designs beyond EMC Flyback, [power-circuit.ts](../../plugins/spice-simulation/domain/power-circuit.ts)
+For the eight designs beyond EMC Flyback, [power-circuit.ts](../../plugins/spice-simulation/domain/power-circuit.ts)
 matches the selected library, electrical units, pin definitions, participation,
 model fields, no-connects and physical terminal groups against the generated
 [profiles](../../plugins/spice-simulation/domain/power-spice-profiles.json).
+The symbol signature pairs the power and simulation fields with an ordered
+list of pin records. The compiler sorts the complete JSON pin records and
+inserts them as arrays, preserving duplicate pins without a second layer of
+string escaping. The generator stores each distinct symbol or device
+signature once and verifies that every index expands to the original string.
+The compiler expands a profile on first use and checks the full signatures
+on every run.
 [spice-power.ts](../../plugins/spice-simulation/domain/spice-power.ts) stamps one
 device per participating reference across the complete schematic. The
 profile comparison uses the [compact project representation](../plugins/SERVICE.md#spice-saved-results) for
@@ -71,17 +78,17 @@ profile comparison uses the [compact project representation](../plugins/SERVICE.
 Parallel package pins, unused pins, unpopulated options and external fixtures
 follow the reviewed mapping. Changing a required binding or connection
 blocks the run. The profiles carry no user-supplied SPICE statements.
-The nine experiments use Gear integration with `reltol=0.003`, finite shunt
+These eight experiments use Gear integration with `reltol=0.003`, finite shunt
 resistance and the checked initial conditions. The battery experiment starts
-from a DC operating point by default. These nine transients are independent
+from a DC operating point by default. These transients are independent
 of the paired SPICE and Layout Thermal checks.
 
 `node scripts/prepare-power-models.mjs` combines the [bench sources](../../resources/example-catalog/simulation/benches)
 with the pinned control library for EMC Flyback or `devices.lib` for the
-other nine projects. It writes one [project library](MAINTENANCE.md#spice-libraries)
+other eight projects. It writes one [project library](MAINTENANCE.md#spice-libraries)
 per design. After changing those sources,
 run the script before [regenerating the native projects](MAINTENANCE.md#regeneration-and-resource-preparation).
-`npm run simulation:build-power` rebuilds the shared model lock and the nine general profiles,
+`npm run simulation:build-power` rebuilds the shared model lock and the eight general profiles,
 checks public declaration pin counts and regenerates the service formats.
 The [host](../../server/example-models.mjs) verifies identity before staging
 bundled files. The same hash and grant checks apply to project copies.

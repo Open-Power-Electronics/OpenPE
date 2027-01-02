@@ -3,14 +3,39 @@ import assert from 'node:assert/strict';
 import { isOwnedProjectNode, ownProjectData } from '../../lib/project/immutable';
 import {
   child,
+  children,
   copySExpr,
   decodeKiCadString,
   parseOwnedSExpr,
+  parsePCBChunk,
   parseSExpr,
   val,
   writeSExpr,
   type SExpr,
 } from '../../lib/kicad/sexpr';
+
+test('wide native roots preserve first matches, duplicates and caller-owned changes', () => {
+  for (const tag of ['kicad_sch', 'kicad_pcb']) {
+    const root: SExpr = [
+      tag,
+      ...Array.from({ length: 140 }, (_, i) => [i % 2 ? 'item' : 'other', String(i)]),
+      ['__proto__', 'last'],
+    ];
+    const owned = ownProjectData(root);
+    const matches = children(owned, 'item');
+    assert.equal(matches.length, 70);
+    assert.equal(child(owned, 'item'), matches[0]);
+    matches.reverse().pop();
+    assert.deepEqual(children(owned, 'item'), children(root, 'item'));
+    assert.equal(val(child(owned, '__proto__')), 'last');
+    assert.equal(child(owned, 'missing'), undefined);
+    Object.freeze(root);
+    assert.equal(val(child(root, 'item')), '1');
+    child(root, 'item')![0] = 'other';
+    assert.equal(val(child(root, 'item')), '3');
+    assert.equal(val(child(owned, 'item')), '1');
+  }
+});
 
 test('native edits detach every list without decoding or normalizing the atoms', () => {
   const tree = parseOwnedSExpr('(root (value "±5 V Ω \\"x\\"" (at 1.000 -0.0)))');
@@ -112,6 +137,25 @@ test('private owned parsing retains malformed-text rejection and never adopts ca
   assert.equal(touched, false);
   assert.equal(isOwnedProjectNode(foreign), false);
   assert.deepEqual(parseOwnedSExpr('(root (valid))'), parseSExpr('(root (valid))'));
+});
+
+test('generated PCB records preserve atom spelling and freeze every nested list', () => {
+  const source =
+    '(footprint "R" (pad "1" smd rect (at 0 -0.00)) (zone (polygon (pts (xy 1.00 2)))))';
+  const chunk = parsePCBChunk(source);
+  assert.deepEqual(chunk, parseSExpr(source));
+  assert.ok(isOwnedProjectNode(chunk));
+  const check = (node: SExpr) => {
+    assert.ok(Object.isFrozen(node));
+    for (const field of node) if (Array.isArray(field)) check(field);
+  };
+  check(chunk);
+  const nested = child(child(chunk, 'pad')!, 'at')!;
+  assert.throws(() => nested.push('unexpected'), TypeError);
+  assert.equal(writeSExpr(chunk), writeSExpr(parseSExpr(source)));
+  assert.throws(() => parsePCBChunk(new String(source) as unknown as string), /primitive/);
+  assert.throws(() => parsePCBChunk('('.repeat(82) + ')'.repeat(82)));
+  assert.throws(() => parsePCBChunk(source + ' (extra)'));
 });
 
 test('private owned parsing preserves detachment node and atom-depth bounds while public parsing stays mutable', () => {

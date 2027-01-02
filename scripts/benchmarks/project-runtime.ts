@@ -1,23 +1,27 @@
 // Repeatable in-memory timings; never opens Electron, providers or a solver,
 // reads application data, downloads resources or writes project files.
-// Pass --history with node --expose-gc to measure retained undo state.
-import { readExampleProject } from '../read-example-project';
+// Use node --expose-gc for retained history or fresh first edits.
+import { readExampleFiles, readExampleProject } from '../read-example-project';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { ProjectCore } from '../../core/project-core';
 import { homeExampleCatalog } from '../../lib/home-examples';
+import { installOpenPEKernel } from '../../lib/kernel/runtime';
+import { prepareCleanBoardSource, serializeNativeProject } from '../../lib/kicad/project';
 import { createNativeProjectDirtyChecker } from '../../lib/project/native-dirty';
-import { projectNativeFiles } from '../../lib/project/model';
+import { importDocumentForAdmission, projectNativeFiles } from '../../lib/project/model';
 import { participatesInSimulation } from '../../lib/simulation/participation';
 
 const args = process.argv.slice(2);
 const history = args[0] === '--history';
-if (history) args.shift();
+const firstEdit = args[0] === '--first-edit';
+if (history || firstEdit) args.shift();
 const filter = args[0] === 'all' ? '' : (args[0] ?? homeExampleCatalog[0].id);
 const samples = Number(args[1] ?? (history ? 60 : 8));
 assert.ok(
   Number.isInteger(samples) && samples >= 1 && samples <= 100 && args.length <= 2,
-  'Usage: project-runtime.ts [--history] [example filter | all] [samples: 1-100]',
+  'Usage: project-runtime.ts [--history | --first-edit] [example filter | all] [samples: 1-100]',
 );
 const cases = homeExampleCatalog.filter((entry) => entry.id.includes(filter));
 assert.ok(cases.length, 'No Home project matched the requested filter.');
@@ -29,9 +33,91 @@ function nextPosition(part: { x: number; y: number }) {
 
 async function retainedHeap() {
   await new Promise<void>((resolve) => setImmediate(resolve));
-  assert.ok(global.gc, 'Use node --expose-gc for the history measurement.');
+  assert.ok(global.gc, 'Use node --expose-gc for this measurement.');
   global.gc();
   return process.memoryUsage().heapUsed;
+}
+
+function stateDigest(source: string, files: ReturnType<ProjectCore['getNativeFiles']>) {
+  return createHash('sha256')
+    .update(source, 'utf16le')
+    .update(JSON.stringify(files), 'utf16le')
+    .digest('hex');
+}
+
+async function measureFirstEdit(id: string) {
+  const native = readExampleFiles(id);
+  const expected = new Map<string, string>();
+  // The next collection runs after the previous Core and undo stack leave scope.
+  function run(sample: number, edit: 'title' | 'move', prepared: boolean) {
+    const opening = performance.now();
+    const source = serializeNativeProject(native);
+    const core = new ProjectCore(importDocumentForAdmission(source), {
+      nativeEntryName: native.entry,
+    });
+    const { project } = core.getSnapshot();
+    assert.ok(project);
+    const original = core.getNativeFiles();
+    const dirty = createNativeProjectDirtyChecker();
+    assert.equal(dirty(project, source, native.entry), false);
+    const sheet = project.schematic;
+    const part = sheet.parts.find((item) => !item.ref.startsWith('#'));
+    assert.ok(part);
+    const idle = performance.now();
+    let slices = 0;
+    if (prepared) for (const _ of prepareCleanBoardSource(project)) slices++;
+    const start = performance.now();
+    if (edit === 'title')
+      core.commitProject({
+        ...project,
+        schematic: { ...sheet, title: 'Changed benchmark schematic' },
+      });
+    else
+      core.execute('part.properties', {
+        schematicId: sheet.id,
+        partId: part.id,
+        position: nextPosition(part),
+      });
+    const snapshot = core.getSnapshot();
+    const files = core.getNativeFiles();
+    const changed = dirty(snapshot.project, source, native.entry);
+    const end = performance.now();
+    assert.ok(changed);
+    assert.equal(snapshot.undoDepth, 1);
+    const hash = stateDigest(snapshot.source, files);
+    if (expected.has(edit)) assert.equal(hash, expected.get(edit));
+    else expected.set(edit, hash);
+    assert.ok(core.undo());
+    assert.equal(core.getSnapshot().source, source);
+    assert.equal(dirty(core.getSnapshot().project, source, native.entry), false);
+    assert.deepEqual(core.getNativeFiles(), original);
+    assert.ok(core.redo());
+    assert.equal(core.getSnapshot().source, snapshot.source);
+    assert.equal(dirty(core.getSnapshot().project, source, native.entry), true);
+    assert.deepEqual(core.getNativeFiles(), files);
+    console.log(
+      JSON.stringify({
+        id,
+        operation: 'first edit',
+        sample,
+        edit,
+        prepared,
+        slices,
+        hash,
+        openMs: round(idle - opening),
+        preparationMs: round(start - idle),
+        editMs: round(end - start),
+      }),
+    );
+  }
+  for (let sample = 0; sample < samples; sample++) {
+    for (const edit of ['title', 'move'] as const) {
+      for (const prepared of sample % 2 ? [true, false] : [false, true]) {
+        await retainedHeap();
+        run(sample, edit, prepared);
+      }
+    }
+  }
 }
 
 async function measureHistory(id: string) {
@@ -51,10 +137,7 @@ async function measureHistory(id: string) {
     const files = core.getNativeFiles();
     assert.equal(files.entry, filename);
     assert.equal(dirty(snapshot.project, source, filename), index > 0);
-    return createHash('sha256')
-      .update(snapshot.source, 'utf16le')
-      .update(JSON.stringify(files), 'utf16le')
-      .digest('hex');
+    return stateDigest(snapshot.source, files);
   };
   const expected = [digest(0)];
   const baseline = await retainedHeap();
@@ -98,7 +181,15 @@ async function measureHistory(id: string) {
   );
 }
 
+if (firstEdit) {
+  const bytes = await readFile(new URL('../../public/openpe-kernel.wasm', import.meta.url));
+  installOpenPEKernel(await WebAssembly.compile(bytes));
+}
 for (const entry of cases) {
+  if (firstEdit) {
+    await measureFirstEdit(entry.id);
+    continue;
+  }
   if (history) {
     await measureHistory(entry.id);
     continue;

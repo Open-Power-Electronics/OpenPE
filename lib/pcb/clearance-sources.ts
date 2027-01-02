@@ -1,4 +1,5 @@
 import type { Project } from '../project/model';
+import { isOwnedProjectNode } from '../project/ownership.mjs';
 import { validPCBDesignRuleLimit } from '../design-rule-checks';
 import { parseSExpr, val, type SExpr } from '../kicad/sexpr';
 
@@ -72,12 +73,20 @@ function compileCondition(source: string): Condition {
   function conjunction(): Condition {
     const terms = [predicate()];
     while (take('&&')) terms.push(predicate());
-    return (a, b) => terms.every((term) => term(a, b));
+    if (terms.length === 1) return terms[0];
+    return (a, b) => {
+      for (let i = 0; i < terms.length; i++) if (!terms[i](a, b)) return false;
+      return true;
+    };
   }
   function expression(): Condition {
     const terms = [conjunction()];
     while (take('||')) terms.push(conjunction());
-    return (a, b) => terms.some((term) => term(a, b));
+    if (terms.length === 1) return terms[0];
+    return (a, b) => {
+      for (let i = 0; i < terms.length; i++) if (terms[i](a, b)) return true;
+      return false;
+    };
   }
   const matches = expression();
   if (i !== tokens.length) throw invalid();
@@ -330,8 +339,19 @@ export type PCBDesignRuleSources = ReturnType<typeof readPCBDesignRuleSources>;
 /** Pure, serializable rule texts without unrelated native files. */
 export type PCBFillRuleContext = { projectSource?: string; rulesSource?: string };
 
+const fillContexts = new WeakMap<NonNullable<Project['nativeFiles']>, PCBFillRuleContext>();
 export function pcbFillRuleContext(project: Pick<Project, 'nativeFiles'>): PCBFillRuleContext {
-  const { projectSource: source, rulesSource } = nativeRuleTexts(project.nativeFiles);
+  const files = project.nativeFiles;
+  if (!files || !isOwnedProjectNode(files)) return readFillContext(files);
+  const cached = fillContexts.get(files);
+  if (cached) return { ...cached };
+  const context = readFillContext(files);
+  fillContexts.set(files, context);
+  return { ...context };
+}
+
+function readFillContext(files: Project['nativeFiles']): PCBFillRuleContext {
+  const { projectSource: source, rulesSource } = nativeRuleTexts(files);
   if (source === undefined) return { rulesSource };
   const settings = JSON.parse(source);
   const rules = settings.board?.design_settings?.rules;

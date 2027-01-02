@@ -745,7 +745,20 @@ export default function LayoutProperties({
                 </PropertyTab>
               </PropertyTabs>
             )}
-            {zone && !isNativePCBEdgeCutFill(zone) && (
+            {zone?.teardrop && (
+              <PropertyTabs locked={locked}>
+                <PropertyTab label="General" icon={SlidersHorizontal}>
+                  <PropertyRow
+                    label="Teardrop"
+                    value={zone.teardrop === 'padvia' ? 'Pad or via' : 'Track end'}
+                    description="Use Teardrops to replace or remove generated copper."
+                  />
+                  <PropertyRow label="Net" value={netName(zone.netId)} />
+                  <PropertyRow label="Layer" value={zone.layer} />
+                </PropertyTab>
+              </PropertyTabs>
+            )}
+            {zone && !zone.teardrop && !isNativePCBEdgeCutFill(zone) && (
               <PropertyTabs locked={locked} action={actions}>
                 <PropertyTab label="General" icon={SlidersHorizontal}>
                   <PropertySection

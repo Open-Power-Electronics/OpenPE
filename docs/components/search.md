@@ -15,11 +15,11 @@ URLs:
 | `/api/libraries/footprints` | Ranked/paged search or detail by ID |
 | `/api/library-model` | STEP conversion by footprint ID/model index |
 
-`server/library/service.mjs` owns workers; `server/library/catalog-worker.mjs` indexes/resolves
-catalogs within the real resource root and file bounds. Shared resolution,
-placement and ranking rules in `lib/library/catalog.ts` generate
-`server/generated/library-format.mjs` through `npm run build:format`; edit sources, not
-bundles.
+`server/library/service.mjs` owns workers. `server/library/catalog-worker.mjs`
+indexes and resolves catalogs within the real resource root and file bounds.
+`lib/library/catalog.ts` defines the shared resolution, placement and ranking
+rules. Run `npm run build:format` to generate `server/generated/library-format.mjs`
+from the [library service entry](../../lib/library/service.ts).
 
 Symbol and Footprint drawing reuse the KiCad, NextPCB and JLCPCB catalog search,
 categories and detail. The Project source previews current project objects

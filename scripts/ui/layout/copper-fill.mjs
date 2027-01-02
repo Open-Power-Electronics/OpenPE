@@ -27,16 +27,24 @@ const bundle = await build({
   stdin: {
     contents: `import React,{useState,useSyncExternalStore} from 'react';import {createRoot} from 'react-dom/client';
       import LayoutEditor from './components/layout/LayoutEditor';import {ProjectCore} from './core/project-core';
+      import {CanvasHistory,useCanvasModes} from './components/CanvasModeSwitch';
+      import {pcbFillRuleContext} from './lib/pcb/clearance-sources';
       import {createCapabilityHost} from './api/capabilities';import {registerProjectCapabilities} from './core/register-project';
       function Test(){const [core]=useState(()=>new ProjectCore(window.fixture));
         const [host]=useState(()=>{const host=createCapabilityHost();registerProjectCapabilities(host,core);return host});
         const state=useSyncExternalStore(core.subscribe,core.getSnapshot);
+        const modes=useCanvasModes();
+        const [review,setReview]=useState();
+        const history={active:review,open:setReview,exit:annotate=>{setReview(undefined);modes.setAnnotating(annotate)}};
         window.readState=()=>({board:core.getSnapshot().project.pcb,undoDepth:core.getSnapshot().undoDepth,files:core.getSnapshot().sourceDraft===null?core.getNativeFiles():null});
         window.pendingSource=()=>core.updateSource('pending');window.clearSource=()=>core.discardSource();
-        return <LayoutEditor board={state.project.pcb} schematic={state.project.schematic} active capabilityHost={host}
+        return <CanvasHistory.Provider value={history}>
+          <LayoutEditor board={state.project.pcb} schematic={state.project.schematic} active={!review} canvasModes={modes} capabilityHost={host}
+          fillRules={pcbFillRuleContext(state.project)} getRevision={()=>core.getSnapshot().revision}
           onCommit={board=>core.replaceBoard(board)}
           undoAction={<button aria-label="Undo" disabled={!state.canUndo} onClick={()=>core.undo()}>Undo</button>}
-          annotations={[]} annotationSessionId="fill" onAnnotationsChange={()=>{}}/>}
+          annotations={[]} annotationSessionId="fill" onAnnotationsChange={()=>{}}/>
+        </CanvasHistory.Provider>}
       createRoot(document.getElementById('root')).render(<Test/>);`,
     resolveDir: process.cwd(),
     loader: 'tsx',
@@ -74,6 +82,235 @@ try {
   const canvas = page.getByTestId('layout-canvas');
   await canvas.waitFor();
   const before = await state();
+  const tool = button('Teardrops');
+  const teardrops = page.getByRole('complementary', { name: 'Teardrop settings' });
+  const control = (name) => teardrops.getByRole('button', { name, exact: true });
+  const apply = control('Add teardrops');
+  const length = teardrops.locator('input[aria-label="Max length (mm)"]');
+  const net = teardrops.getByRole('combobox', { name: 'Teardrop net' });
+  const connections = teardrops.getByRole('combobox', { name: 'Teardrop connections' });
+  const shape = teardrops.getByRole('combobox', { name: 'Teardrop shape' });
+  const option = (name) => page.getByRole('option', { name, exact: true });
+  const checkFields = async (names) => {
+    const labels = await page
+      .locator('.layout-tool-settings .layout-field > span:first-child')
+      .evaluateAll((items) =>
+        items.map((label) => {
+          const { color, fontWeight } = getComputedStyle(label);
+          const gap =
+            label.nextElementSibling.getBoundingClientRect().left -
+            label.getBoundingClientRect().right;
+          return { name: label.innerText, color, fontWeight, gap };
+        }),
+      );
+    assert.deepEqual(
+      labels.map(({ name }) => name),
+      names,
+    );
+    for (const label of labels) {
+      assert.equal(label.color, labels[1].color);
+      assert.equal(label.fontWeight, labels[1].fontWeight);
+      assert.equal(label.gap, 4);
+    }
+  };
+  await tool.click();
+  await teardrops.evaluate((element) =>
+    Promise.all(element.getAnimations().map((animation) => animation.finished)),
+  );
+  const bounds = await canvas.boundingBox();
+  const sheet = await teardrops.boundingBox();
+  assert.equal(sheet.x, bounds.x + 12);
+  assert.equal(sheet.y, bounds.y + 8);
+  assert.ok(sheet.width <= 720 && sheet.height <= 50);
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  assert.equal(await tool.getAttribute('aria-controls'), await teardrops.getAttribute('id'));
+  assert.equal(await tool.getAttribute('aria-pressed'), 'true');
+  assert.equal(await teardrops.locator('input[data-quantity-value]').count(), 1);
+  assert.equal(await teardrops.getByRole('checkbox').count(), 0);
+  assert.equal(await net.getAttribute('aria-description'), 'All nets');
+  await checkFields(['Net', 'Type', 'Max length', 'Shape']);
+  assert.equal(await shape.getAttribute('aria-description'), 'Curved');
+  const shapeBounds = await shape.boundingBox();
+  assert.ok(Math.abs(shapeBounds.y - (await connections.boundingBox()).y) < 2);
+  assert.equal(await control('Preview').count(), 0);
+  assert.equal(await apply.innerText(), '');
+  assert.equal(await apply.locator('svg.lucide-plus').count(), 1);
+  assert.ok(shapeBounds.x + shapeBounds.width <= (await apply.boundingBox()).x);
+  assert.ok(
+    await teardrops
+      .locator('.teardrop-options')
+      .evaluate((row) => row.scrollWidth <= row.clientWidth),
+  );
+  assert.equal((await tool.locator('svg').boundingBox()).width, 15);
+  assert.equal(await teardrops.locator('.select-leading-icon').count(), 0);
+  await page.screenshot({ path: `${uiOutput}/teardrops-sheet.png` });
+
+  // Pick a track on the canvas without changing the underlying selection.
+  const inputNet = before.board.nets.find((net) => net.name === '/VIN');
+  const netName = net.locator('bdi');
+  const cursorAt = (point) =>
+    page.evaluate(({ x, y }) => getComputedStyle(document.elementFromPoint(x, y)).cursor, point);
+  const pickInput = async () => {
+    const point = await canvas.evaluate((svg) => {
+      const p = new DOMPoint(47.7, 52.775).matrixTransform(svg.getScreenCTM());
+      return { x: p.x, y: p.y };
+    });
+    assert.equal(await cursorAt(point), 'pointer');
+    await page.mouse.click(point.x, point.y);
+    assert.equal(await canvas.getAttribute('data-layout-selected-net'), inputNet.id);
+    assert.equal(await apply.getAttribute('aria-description'), inputNet.name);
+    assert.equal(await netName.innerText(), inputNet.name);
+    assert.equal(await netName.getAttribute('title'), inputNet.name);
+    assert.equal(await apply.innerText(), '');
+  };
+  await pickInput();
+  const blank = { x: bounds.x + 8, y: bounds.y + bounds.height / 2 };
+  assert.equal(await cursorAt(blank), 'default');
+  await page.mouse.click(blank.x, blank.y);
+  assert.equal(await canvas.getAttribute('data-layout-selected-net'), null);
+  assert.equal(await netName.count(), 0);
+  assert.equal(await net.getAttribute('aria-description'), 'All nets');
+  await net.click();
+  await option(inputNet.name).click();
+  assert.equal(await canvas.getAttribute('data-layout-selected-net'), inputNet.id);
+  assert.equal(await netName.innerText(), inputNet.name);
+  await net.click();
+  await option('All nets').click();
+  assert.equal(await canvas.getAttribute('data-layout-selected-net'), null);
+  assert.equal(await apply.getAttribute('aria-description'), 'All nets');
+  assert.equal((await state()).undoDepth, 0);
+  await connections.click();
+  const modes = page.getByRole('listbox', { name: 'Teardrop connections' });
+  const labels = ['Pads + vias', 'Pads', 'Vias', 'Width changes', 'All types'];
+  assert.deepEqual(await modes.getByRole('option').allTextContents(), labels);
+  const typeWidth = (await connections.boundingBox()).width;
+  assert.ok((await modes.boundingBox()).width > typeWidth);
+  assert.equal(await modes.locator('[role="option"] > svg:first-child').count(), 0);
+  assert.ok(await modes.evaluate((menu) => menu.scrollHeight <= menu.clientHeight));
+  assert.ok(
+    await modes
+      .locator('strong')
+      .evaluateAll((rows) => rows.every((row) => row.scrollWidth <= row.clientWidth)),
+  );
+  await option('Width changes').click();
+  assert.equal(await connections.getAttribute('aria-description'), 'Width changes');
+  assert.ok((await connections.boundingBox()).width > typeWidth);
+  assert.ok(
+    await connections
+      .locator('.select-value')
+      .evaluate((label) => label.scrollWidth <= label.clientWidth),
+  );
+  await connections.click();
+  await connections.press('Escape');
+  assert.equal(await connections.getAttribute('aria-expanded'), 'false');
+  await connections.press('Escape');
+  await teardrops.waitFor({ state: 'hidden' });
+  assert.equal(await canvas.evaluate((svg) => svg === document.activeElement), true);
+  await tool.click();
+  await button('Route tracks').click();
+  await teardrops.waitFor({ state: 'hidden' });
+  await checkFields(['Track width', 'Diameter', 'Drill']);
+  await button('Place through via').click();
+  await checkFields(['Net', 'Diameter', 'Drill']);
+  for (const name of ['Draw rectangle', 'Draw polygon']) {
+    await button(name).click();
+    await checkFields(['Net', 'Layer']);
+  }
+  await tool.click();
+  assert.equal(await page.locator('.layout-tool-settings').count(), 1);
+  await canvas.press('Escape');
+  assert.equal(await tool.getAttribute('aria-expanded'), 'false');
+  for (const mode of ['Interaction mode', 'Annotation mode', 'Review mode']) {
+    await tool.click();
+    await teardrops.waitFor();
+    await button(mode).click();
+    assert.equal(await button(mode).getAttribute('aria-pressed'), 'true');
+    assert.equal(await tool.getAttribute('aria-expanded'), 'false');
+    assert.equal(await teardrops.count(), 0);
+    if (mode !== 'Interaction mode') await button('Interaction mode').click();
+    assert.equal(await page.locator('.layout-tool-settings').count(), 0);
+  }
+  await button('Route tracks').click();
+  await button('Review mode').click();
+  await button('Annotation mode').click();
+  await button('Interaction mode').click();
+  assert.equal(await page.locator('.layout-tool-settings').count(), 0);
+  assert.equal((await state()).undoDepth, 0);
+  await tool.click();
+  // Invalid controls and composing keys cannot dispatch a board edit.
+  await length.fill('-1');
+  await apply.click();
+  await teardrops.getByRole('alert').filter({ hasText: 'Maximum length' }).waitFor();
+  assert.equal(await length.inputValue(), '-1');
+  await length.fill('0.8');
+  await connections.click();
+  await option('Pads').click();
+  assert.deepEqual((await state()).files, before.files);
+  assert.equal(
+    await apply.evaluate((target) =>
+      target.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          bubbles: true,
+          cancelable: true,
+          key: 'Enter',
+          keyCode: 229,
+        }),
+      ),
+    ),
+    false,
+  );
+  await length.dispatchEvent('compositionstart');
+  await length.press('Escape');
+  await apply.click();
+  await length.dispatchEvent('compositionend');
+  assert.equal((await state()).undoDepth, 0);
+  await shape.click();
+  const shapes = page.getByRole('listbox', { name: 'Teardrop shape' });
+  assert.deepEqual(await shapes.getByRole('option').allTextContents(), ['Curved', 'Straight']);
+  assert.equal(await shapes.locator('[role="option"] > svg:first-child').count(), 0);
+  assert.ok(
+    await shapes
+      .locator('strong')
+      .evaluateAll((rows) => rows.every((row) => row.scrollWidth <= row.clientWidth)),
+  );
+  await option('Straight').click();
+  assert.equal(await shape.getAttribute('aria-description'), 'Straight');
+  await connections.click();
+  await option('Pads + vias').click();
+  await pickInput();
+  assert.equal(await length.inputValue(), '0.8');
+  await apply.click();
+  await teardrops.waitFor({ state: 'hidden' });
+  const added = await state();
+  const joints = added.board.zones.filter((zone) => zone.teardrop);
+  assert.ok(
+    joints.length > 1 &&
+      joints.every((zone) => zone.netId === inputNet.id && zone.outline.length === 5),
+  );
+  assert.equal(await canvas.getAttribute('data-layout-net-pick'), null);
+  assert.equal(added.undoDepth, 1);
+  assert.deepEqual(
+    projectFromNativeFiles(added.files).pcb.zones.filter((zone) => zone.teardrop),
+    joints,
+  );
+  await tool.click();
+  assert.equal(await net.getAttribute('aria-description'), 'All nets');
+  assert.equal(await length.inputValue(), '0.8');
+  assert.equal(await shape.getAttribute('aria-description'), 'Straight');
+  assert.equal(await control('Use defaults').count(), 0);
+  await length.fill('-1');
+  await control('Replace teardrops').click();
+  await control('Use defaults').click();
+  assert.equal(await length.inputValue(), '1');
+  assert.equal(await shape.getAttribute('aria-description'), 'Curved');
+  await teardrops.getByRole('combobox', { name: 'Teardrop action' }).click();
+  await option('Remove').click();
+  assert.equal(await length.count(), 0);
+  await control('Remove teardrops').waitFor();
+  await control('Close tool settings').click();
+  assert.deepEqual((await state()).files, added.files);
+  await button('Undo').click();
+  assert.deepEqual((await state()).files, before.files);
   assert.equal(await button('Fill copper zones').count(), 0);
   const menu = await openCanvasContextMenu(page);
   const fillAll = menu.getByRole('menuitem', { name: 'Fill all zones', exact: true });
@@ -252,7 +489,7 @@ try {
   assert.deepEqual((await state()).board, before.board);
   assert.deepEqual(errors, []);
   console.log(
-    'Canvas bulk fill, Properties fill, inactive outlines, native roundtrip, Source/IME guards and undo passed.',
+    'Teardrops, canvas bulk fill, Properties fill, inactive outlines, native roundtrip, Source/IME guards and undo passed.',
   );
 } finally {
   await browser.close();

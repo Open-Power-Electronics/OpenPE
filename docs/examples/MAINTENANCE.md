@@ -36,7 +36,9 @@ personal projects in the same root, are never build inputs. Only the library
 credit file `LICENSES/KICAD-LIBRARIES.txt` admits both LF and CRLF.
 
 `scripts/build-home-previews.mjs` generates two ignored outputs. It verifies
-the length, checksum and SHA-256 digest of cached gzip streams before reuse.
+the anonymous header, length, checksum and SHA-256 digest of cached gzip
+streams before reuse. Drawing streams use the default deflate strategy.
+Native project packs use filtered matching with smaller blocks.
 Unchanged files keep their timestamps.
 
 - `lib/home-preview-sheets.json` contains only drawing elements and text.
@@ -211,6 +213,12 @@ The [conversion audit](../../resources/example-catalog/conversion-audit.json)
 and [EMC record](../../resources/example-catalog/emc-flyback-provenance.json)
 carry provenance that cannot be reconstructed from the native files.
 Model bindings, tags and Assembly objects come from the files themselves.
+
+The reference simulation generator stores each distinct binding once in
+`lib/reference-simulation.json`. Each instance keeps its reference, binding
+index and value in sheet order. The inspector and compiler use the same
+ordered definitions. A recognized controller library with mismatched pins
+stops selection before any later controller can match.
 
 The reference projects ship their curated controller definitions in a local
 `Reference` symbol library matching the embedded definitions. Conversion uses

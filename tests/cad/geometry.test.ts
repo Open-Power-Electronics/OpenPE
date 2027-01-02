@@ -7,6 +7,7 @@ import { registerProjectCapabilities } from '../../core/register-project';
 import { emptyCircuit, uid } from '../../lib/circuit';
 import { createEmptyPCB } from '../../lib/pcb/layout';
 import { copyNativeExample } from '../../lib/example-copy';
+import { ownProjectData } from '../../lib/project/immutable';
 import {
   MODEL_CAD_EXTENSION,
   modelCadFromProject,
@@ -38,6 +39,18 @@ import {
 
 const fixture = () => withModelCad(readExampleProject('emc-flyback-demo'), null);
 const model = (object: ModelCadObject): ModelCAD => ({ version: 1, objects: [object] });
+
+test('CAD geometry keys follow nested edits outside the immutable project', () => {
+  const body = newModelCadObject(createEmptyPCB(), 'box');
+  const owned = ownProjectData(body);
+  const key = modelCadGeometryKey(owned);
+  Object.freeze(body);
+  assert.equal(modelCadGeometryKey(body), key);
+  body.size.x += 1;
+  assert.notEqual(modelCadGeometryKey(body), key);
+  assert.equal(modelCadGeometryKey(ownProjectData(body, owned)), modelCadGeometryKey(body));
+  assert.equal(modelCadGeometryKey(owned), key);
+});
 
 test('CAD footprint links use native UUIDs, validate targets and share GUI/Agent undo', async () => {
   const project = createProject(emptyCircuit());

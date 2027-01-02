@@ -607,6 +607,13 @@ test('pour rules use current pad courtyards and reject unsupported Zone courtyar
   };
   const before = structuredClone(board);
   const filled = fillCopperZones(board, undefined, rules);
+  // A zone has no courtyard geometry. Both branches must short-circuit
+  // before requesting it, even when the pair is checked in reverse order.
+  const guarded = rules.rulesSource.replace(
+    "A.Type == 'Zone' && B.intersectsCourtyard('J1')",
+    "(A.Type == 'Zone' || B.Type != 'Zone' && A.intersectsCourtyard('J1')) && B.intersectsCourtyard('J1')",
+  );
+  assert.deepEqual(fillCopperZones(board, undefined, { rulesSource: guarded }), filled);
   const copper = filledCopperPolygons(filled).get(board.zones[0].id)!;
   assert.equal(contains(copper, 18, 5.65), false);
   assert.equal(contains(copper, 18, 5.8), true);

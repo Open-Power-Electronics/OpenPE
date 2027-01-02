@@ -5,6 +5,8 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { temporaryDirectory } from '../fixtures/temporary-directory';
 import { createProject, parseProject, serializeProject } from '../../lib/project/model';
+import { createProjectAdmissions, type RecoveryAdmission } from '../../lib/project/admission';
+import { isOwnedProject } from '../../lib/project/immutable';
 import { createPart, emptyCircuit } from '../../lib/circuit';
 import {
   restoreKeptConversations as restoreServiceConversations,
@@ -20,6 +22,7 @@ import {
   type DocumentState,
 } from '../../lib/workspace-state';
 import { startServer } from '../../server/index.mjs';
+import { retainRecoverySource } from '../../server/recovery-sources';
 const { FileGrants } = createRequire(import.meta.url)('../../electron/file-grants.cjs');
 
 function document(title: string): DocumentState {
@@ -321,6 +324,70 @@ test('workspace restoration rejects retired schematic tab fields without rewriti
   }
 });
 
+test('only a complete workspace can hand off exact owned snapshots to reopened projects', () => {
+  const a = document('One');
+  const b = document('Two');
+  a.source = '\n' + a.source;
+  a.sourceDraft = 'unfinished';
+  a.dirty = true;
+  a.saveBaseline = b.source;
+  const state = {
+    version: 2,
+    documents: [a, b],
+    activeDocumentId: b.id,
+    ...defaultAgentPreferences,
+  };
+  const checked = new Map<string, RecoveryAdmission>();
+  for (const invalid of [
+    { documents: [a, { ...b, source: '{' }] },
+    { documents: [{ ...a, saveBaseline: '{' }, b] },
+    { documents: [a, { ...b, sessions: a.sessions, activeSessionId: a.activeSessionId }] },
+    { approvalMode: 'unsupported' },
+  ]) {
+    assert.throws(() => restoreWorkspace({ ...state, ...invalid }, checked));
+    assert.equal(checked.size, 0);
+  }
+  const restored = restoreWorkspace(structuredClone(state), checked);
+  assert.deepEqual(restored, state);
+  assert.equal(checked.size, 2);
+  const slots = createProjectAdmissions();
+  const originalParse = JSON.parse;
+  const reads: string[] = [];
+  const parse = mock.method(JSON, 'parse', (...args: Parameters<typeof JSON.parse>) => {
+    if (args[0] === a.source || args[0] === b.source) reads.push(args[0]);
+    return originalParse(...args);
+  });
+  try {
+    for (const { id, source } of [b, a]) {
+      const entry = checked.get(id)!;
+      assert.ok(Object.isFrozen(entry));
+      const project = slots.restore(id, source, entry);
+      assert.ok(isOwnedProject(project));
+      assert.ok(Object.isFrozen(project.schematic));
+      assert.equal(slots.get(id, source), project);
+      assert.equal(serializeProject(project), source.trimStart());
+    }
+    assert.deepEqual(reads, []);
+    slots.restore(a.id, a.source, checked.get(a.id));
+    slots.restore(b.id, b.source, checked.get(b.id));
+    assert.deepEqual(reads, [a.source, b.source]);
+    restoreWorkspace(state, checked);
+    reads.length = 0;
+    slots.restore(a.id, b.source, checked.get(b.id));
+    slots.restore(b.id, b.source, checked.get(b.id));
+    slots.restore(a.id, a.source, Object.freeze({ ...checked.get(a.id)! }));
+    assert.deepEqual(reads, [b.source, b.source, a.source]);
+  } finally {
+    parse.mock.restore();
+  }
+  // Disk contents may change, even after the host has reopened a known location.
+  restoreWorkspace(state, checked);
+  assert.equal(slots.restore(b.id, a.source, checked.get(b.id)).schematic.title, 'One');
+  assert.throws(() => slots.restore(b.id, '{', checked.get(a.id)));
+  assert.equal(slots.get(b.id, a.source)?.schematic.title, 'One');
+  assert.deepEqual(restored, state);
+});
+
 test('repeated recovery reuses source validation while checking every live envelope', () => {
   const a = document('Cached recovery');
   const state = {
@@ -437,6 +504,62 @@ test('reused recovery metadata retains explicit example identity and filename', 
     }).documents[0];
     assert.equal(explicit.exampleKey, null);
     assert.equal(explicit.filename, 'User filename.kicad_pro');
+  }
+});
+
+test('host recovery compares every UTF-16 unit including at block boundaries within a byte budget', () => {
+  const text = 'a'.repeat(512 * 1024 - 1) + '\ud83d\ude80\ud800x\udc00';
+  const stored = retainRecoverySource(text, 16_000_000);
+  assert.ok(stored && typeof stored !== 'string');
+  assert.ok(stored.bytes < text.length * 2);
+  assert.ok(stored.matches(text));
+  assert.ok(!stored.matches(text + ' '));
+  assert.ok(!stored.matches(text.replace('\ud800', '\ufffd')));
+  assert.ok(!stored.matches(text.slice(0, -1) + '\udc01'));
+  assert.ok(!stored.matches('b' + text.slice(1)));
+  assert.equal(retainRecoverySource(text, 1), undefined);
+  const unicode = '\u03a9\u4e2d\u6587\ud83d\ude80'.repeat(160_000);
+  const packed = retainRecoverySource(unicode, 16_000_000);
+  assert.ok(packed && typeof packed !== 'string');
+  assert.ok(packed.matches(unicode));
+  assert.ok(!packed.matches(unicode.slice(0, -2) + '\ud83d\ude81'));
+  const short = '\u7535'.repeat(190_000);
+  const block = retainRecoverySource(short, 50_000);
+  assert.ok(block && typeof block !== 'string' && block.matches(short));
+  assert.ok(!block.matches(short.substring(1) + '\u6d41'));
+});
+
+test('generated recovery reuses large validated text but rejects changed tails, drafts and baselines', () => {
+  const a = document('Pressure');
+  const b = document('Packed');
+  a.source += ' '.repeat(5_000_000);
+  b.source += ' '.repeat(4_000_000);
+  const state = {
+    version: 2,
+    documents: [a, b],
+    activeDocumentId: b.id,
+    ...defaultAgentPreferences,
+  };
+  const originalParse = JSON.parse;
+  let imports = 0;
+  const parse = mock.method(JSON, 'parse', (...args: Parameters<typeof JSON.parse>) => {
+    if (args[0] === b.source) imports++;
+    return originalParse(...args);
+  });
+  try {
+    assert.deepEqual(restoreServiceWorkspace(state), state);
+    b.sessions[0].draft = 'Updated after the first write';
+    const changed = b.source.slice(0, -1) + '#';
+    for (const bad of [
+      { source: changed },
+      { sourceDraft: 42 },
+      { dirty: true, saveBaseline: changed },
+    ])
+      assert.throws(() => restoreServiceWorkspace({ ...state, documents: [a, { ...b, ...bad }] }));
+    assert.deepEqual(restoreServiceWorkspace(state), state);
+    assert.equal(imports, 1);
+  } finally {
+    parse.mock.restore();
   }
 });
 

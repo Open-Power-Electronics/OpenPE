@@ -47,7 +47,13 @@ import {
   ownProject,
   ownProjectData,
 } from '../project/immutable';
-import { materializedPCBTree, preparePCBTree, serializePCB, type PCB } from '../pcb/board';
+import {
+  materializedPCBTree,
+  preparePCBTree,
+  releasePCBFillTrees,
+  serializePCB,
+  type PCB,
+} from '../pcb/board';
 import { assemblyDocument, assemblyModel } from '../assembly/freecad/document';
 import {
   MODEL_CAD_EXTENSION,
@@ -75,6 +81,7 @@ import {
   quote,
   val,
   num,
+  renderNativeSExpr,
   writeSExpr,
   writeSExprJsonPayload,
   primeSExprJsonChildren,
@@ -177,13 +184,14 @@ function checkNativeFiles(input: unknown, snapshot?: KiCadProjectFile[]): string
     const owned = isOwnedProjectNode(raw);
     const file = snapshot && !owned ? { ...raw } : raw;
     const { name, source, encoding } = file;
+    const textBytes = cachedSize === undefined ? renderedFiles.get(file)?.textBytes : undefined;
     if (
       cachedSize === undefined &&
       (Object.keys(file).some((key) => !['name', 'source', 'encoding'].includes(key)) ||
         !safeName(name) ||
         !nativeName(name) ||
         typeof source !== 'string' ||
-        source.includes('\0') ||
+        (textBytes === undefined && source.includes('\0')) ||
         (encoding !== undefined && encoding !== 'latin1' && encoding !== 'fcstd') ||
         (encoding === 'fcstd') !== ext(name, '.fcstd') ||
         (encoding === 'latin1' &&
@@ -201,7 +209,8 @@ function checkNativeFiles(input: unknown, snapshot?: KiCadProjectFile[]): string
     if (board) boards++;
     else if (key.endsWith('.kicad_pro')) projects++;
     else if (key.endsWith('.kicad_sch')) sheets++;
-    const size = cachedSize ?? (encoding === 'latin1' ? source.length : utf8ByteLength(source));
+    const size =
+      cachedSize ?? textBytes ?? (encoding === 'latin1' ? source.length : utf8ByteLength(source));
     const fileLimit = board ? MAX_NATIVE_PCB_BYTES : MAX_PROJECT_BYTES;
     if (size > fileLimit) fail(`${name} exceeds ${fileLimit / 1_000_000} MB.`);
     total += size;
@@ -358,6 +367,7 @@ type ParsedNative = {
   board: PCB | (Pick<PCB, 'groupLocks' | 'layers'> & { comparison: string }) | null;
   projectFile?: KiCadProjectFile;
   projectName?: string;
+  settings?: { root?: string; models: string };
   assemblyMaskColor?: string;
   models?: SimulationModelReference[];
   assembly?: KiCadProjectFile;
@@ -417,6 +427,7 @@ function sealParsedSheet(value: unknown): void {
 function parseSchematicPages(
   bundle: KiCadProjectFiles,
   settings?: Record<string, unknown>,
+  retainChildren = true,
 ): NativePage[] {
   const projectFile = bundle.files.find(({ name }) => ext(name, '.kicad_pro'));
   const declared = projectFile && topLevelSchematic(settings ?? projectSettings(projectFile.source));
@@ -518,19 +529,26 @@ function parseSchematicPages(
       ...createProject(circuit),
       id: nativeIdentity(circuit.id + ':sheet-validation'),
     });
-    if (isOwnedProjectNode(bundle)) sealParsedSheet(circuit);
+    if (retainChildren && isOwnedProjectNode(bundle)) sealParsedSheet(circuit);
   }
   return pages;
 }
 
+// A retained file is immutable. Its private normalized syntax can serve the
+// first board edit if still alive. The editable import path below never lends
+// its parse, and no strong reference keeps a second copy of the polygons.
+const openingBoardTrees = new WeakMap<KiCadProjectFile, WeakRef<SExpr>>();
 function parseFiles(bundle: KiCadProjectFiles): ParsedNative {
   const cached = ownedParsedFiles.get(bundle);
   if (cached) return cached;
   validateKiCadProjectFiles(bundle);
-  return parseValidatedFiles(bundle);
+  return parseValidatedFiles(bundle, 'retained');
 }
 
-function parseValidatedFiles(bundle: KiCadProjectFiles) {
+function parseValidatedFiles(
+  bundle: KiCadProjectFiles,
+  target: 'project' | 'snapshot' | 'retained',
+) {
   const owned = isOwnedProjectNode(bundle);
   const projectFile = bundle.files.find((file) => ext(file.name, '.kicad_pro'));
   const settings = projectFile && projectSettings(projectFile.source);
@@ -554,14 +572,17 @@ function parseValidatedFiles(bundle: KiCadProjectFiles) {
       fail('embedded Model CAD is unsupported. Assembly uses a separate .FCStd file.');
     projectName = nativeProjectName(settings);
   }
-  const pages = parseSchematicPages(bundle, settings);
+  // A snapshot validates every child but returns only text. Its temporary
+  // child circuits never reach a reader or need their own cache entries.
+  const pages = parseSchematicPages(bundle, settings, target !== 'snapshot');
   const nativeSchematic = pages[0];
   const boardFile = bundle.files.find((file) => ext(file.name, '.kicad_pcb'));
   const schematic =
     nativeSchematic?.circuit ?? blankNativeSchematic(projectFile?.name ?? bundle.entry);
   const boardCircuit = pages.length > 1 ? schematicSymbols(pages) : schematic;
   if (componentRules) validateComponentRuleParts(boardCircuit, componentRules);
-  const board = boardFile ? parseKiCadPCB(boardFile.source, boardCircuit, schematic.id).board : null;
+  const projection = boardFile ? parseKiCadPCB(boardFile.source, boardCircuit, schematic.id) : null;
+  const board = projection?.board ?? null;
   if (modelCad && !board) fail('Model CAD requires its PCB layout.');
   if (!nativeSchematic && !board) fail('no supported schematic or PCB file was found.');
   const parsed = {
@@ -570,12 +591,19 @@ function parseValidatedFiles(bundle: KiCadProjectFiles) {
     board,
     projectFile,
     projectName,
+    settings: owned && settings
+      ? { root: topLevelSchematic(settings)?.filename, models: JSON.stringify(models ?? []) }
+      : undefined,
     assemblyMaskColor: settings && nativeAssemblyMaskColor(settings),
     models,
     assembly,
     modelCad,
   };
-  if (owned) ownedParsedFiles.set(bundle, parsed);
+  if (owned) {
+    ownedParsedFiles.set(bundle, parsed);
+    if (target === 'retained' && boardFile && projection)
+      openingBoardTrees.set(boardFile, new WeakRef(projection.normalized));
+  }
   return parsed;
 }
 
@@ -649,11 +677,11 @@ export function validateNativeSourceFiles(bundle: KiCadProjectFiles, owner?: Pro
 
 // Each import gets a private key, even when the caller supplied a Core
 // packet. Only the detached packet can carry the parse through validation.
-function parseNativeProject(input: KiCadProjectFiles) {
+function parseNativeProject(input: KiCadProjectFiles, target: 'project' | 'snapshot' = 'project') {
   const files: KiCadProjectFile[] = [];
   const entry = checkNativeFiles(input, files);
   const bundle = ownProjectData({ entry, files });
-  const parsed = parseValidatedFiles(bundle);
+  const parsed = parseValidatedFiles(bundle, target);
   const { modelCad, models } = parsed;
   const schematic =
     parsed.schematic?.circuit ?? blankNativeSchematic(parsed.projectFile?.name ?? bundle.entry);
@@ -677,7 +705,12 @@ function parseNativeProject(input: KiCadProjectFiles) {
 /** Desktop and example opens only need a validated IPC snapshot. Keep the
  * parse private until serialization has checked the complete project. */
 export function serializeNativeProject(input: KiCadProjectFiles): string {
-  return serializeProject(parseNativeProject(input));
+  const project = parseNativeProject(input, 'snapshot');
+  try {
+    return serializeProject(project);
+  } finally {
+    ownedParsedFiles.delete(project.nativeFiles);
+  }
 }
 
 export function projectFromNativeFiles(input: KiCadProjectFiles): Project {
@@ -739,7 +772,12 @@ const ownedSchematicInstanceSymbols = new WeakMap<
   Circuit['parts'][number],
   Map<string, { original: SExpr | undefined; schematicId: string; input: SExpr; symbol: SExpr }>
 >();
-function schematicProjectInstances(
+function schematicProjectInstances(...args: Parameters<typeof prepareSchematicInstances>): string {
+  const result = prepareSchematicInstances(...args);
+  return typeof result === 'string' ? result : writeSExpr(result) + '\n';
+}
+
+function prepareSchematicInstances(
   source: string | SExpr,
   original: SExpr | undefined,
   schematic: Circuit,
@@ -747,7 +785,7 @@ function schematicProjectInstances(
   reuseOwned = false,
   instances?: readonly Pick<NativePage, 'instancePath' | 'nativeIds' | 'circuit'>[],
   reserved: readonly string[] = [],
-): string {
+): string | SExpr {
   const root = typeof source === 'string' ? parseSExpr(source) : source;
   const before = typeof source === 'string' ? JSON.stringify(root) : undefined;
   const originals = original
@@ -881,9 +919,7 @@ function schematicProjectInstances(
     );
     root[root.indexOf(sheet)] = replacement;
   }
-  return typeof source === 'string' && JSON.stringify(root) === before
-    ? source
-    : writeSExpr(root) + '\n';
+  return typeof source === 'string' && JSON.stringify(root) === before ? source : root;
 }
 
 const ownedCleanSchematicSeeds = new WeakMap<
@@ -906,13 +942,14 @@ function seedCleanSchematicSource(
   const previous = ownedCleanSchematicSeeds.get(schematic);
   if (previous?.original === original && previous.destinations.has(projectName)) return;
   try {
-    schematicProjectInstances(
+    const seeded = prepareSchematicInstances(
       exportKiCadSchematicTree(project, schematic.id),
       originalRoot,
       schematic,
       projectName,
       true,
     );
+    if (Array.isArray(seeded)) primeSExprJsonChildren(seeded);
     const destinations =
       previous?.original === original ? previous.destinations : new Set<string>();
     destinations.add(projectName);
@@ -1004,11 +1041,12 @@ function* prepareBoardMergeSource(
   const owned = isOwnedProjectNode(original);
   const cached = owned ? ownedBoardSourceTrees.get(original) : undefined;
   if (cached?.schematicId === schematicId) return cached;
-  const input = parseNativePCBSource(original.source);
+  const normalized = openingBoardTrees.get(original)?.deref();
+  const input = normalized ?? parseNativePCBSource(original.source);
   if (owned) yield;
   const placements = new Map<string, readonly NativePCBPlacementLayer[]>();
   const expanded = expandNativeBoardZones(
-    normalizeNativePCBIdentifiers(input),
+    normalized ?? normalizeNativePCBIdentifiers(input),
     schematicId,
     (layers) => {
       for (const { id } of layers) placements.set(id, layers);
@@ -1049,6 +1087,7 @@ function* prepareBoardMergeSource(
   Object.freeze(tree);
   const result = { schematicId, tree, placements };
   ownedBoardSourceTrees.set(original, result);
+  openingBoardTrees.delete(original);
   return result;
 }
 
@@ -1069,10 +1108,11 @@ function* prepareBoardMerge(
   const owned = isOwnedProjectNode(original);
   const retainedSource = yield* prepareBoardMergeSource(original, schematicId);
   const { tree: before, placements } = retainedSource;
-  const after = isOwnedProjectNode(board)
+  const immutable = isOwnedProjectNode(board);
+  const after = immutable
     ? [...materializedPCBTree(board, schematic)]
     : parseNativePCBSource(generated);
-  const reusable = owned && isOwnedProjectNode(board);
+  const reusable = owned && immutable;
   // Compare the complete context once per revision. Reuse the equal string
   // so each unchanged record need not compare the entire net and part table.
   let context = reusable ? boardMergeContext(keepLayers, schematicId, schematic, board) : '';
@@ -1114,7 +1154,7 @@ function* prepareBoardMerge(
   }
   const oldGeneral = child(before, 'general');
   let newGeneral = child(after, 'general');
-  if (newGeneral && isOwnedProjectNode(newGeneral)) {
+  if (newGeneral && immutable) {
     const index = after.indexOf(newGeneral);
     after[index] = newGeneral = [...newGeneral];
   }
@@ -1123,19 +1163,20 @@ function* prepareBoardMerge(
   const nativeLock = (node: SExpr) =>
     node.includes('locked') || val(child(node, 'locked')) === 'yes';
   const inheritedGroupLocks = board.groupLocks?.length ? nativePCBGroupLocks(before) : undefined;
-  const retain = (
-    old: SExpr,
-    node: SExpr,
-    keys: string[],
-    retainLocks = nativeLock(old) === nativeLock(node),
-  ) => {
-    for (const key of new Set([...keys, ...(retainLocks ? ['locked'] : [])])) {
+  const retain = (old: SExpr, node: SExpr, keys: string[]) => {
+    const bare = old.includes('locked');
+    const flag = child(old, 'locked');
+    const retainLocks = (bare || !!flag) && (bare || val(flag) === 'yes') === nativeLock(node);
+    // Each selector is unique, with the lock always last. Most graphics
+    // retain no fields at all. Avoid a set and two arrays per record.
+    for (let i = 0; i < keys.length + Number(retainLocks); i++) {
+      const key = i < keys.length ? keys[i] : 'locked';
+      if (!child(old, key)) continue;
       const source = children(old, key);
-      if (!source.length) continue;
       for (const item of children(node, key)) node.splice(node.indexOf(item), 1);
       node.push(...source);
     }
-    if (retainLocks && old.includes('locked')) {
+    if (retainLocks && bare) {
       for (const item of children(node, 'locked')) node.splice(node.indexOf(item), 1);
       if (!node.includes('locked')) node.push('locked');
     }
@@ -1143,7 +1184,7 @@ function* prepareBoardMerge(
     let newLayer = child(node, 'layer');
     // Layer modifiers such as text knockout are independent of the edited layer.
     if (oldLayer && newLayer && oldLayer.length > 2) {
-      if (isOwnedProjectNode(newLayer)) {
+      if (immutable) {
         const index = node.indexOf(newLayer);
         node[index] = newLayer = [...newLayer];
       }
@@ -1176,7 +1217,7 @@ function* prepareBoardMerge(
       // Metadata changes these containers, never their geometry leaves. Copy
       // only the frozen container; nested matched records replace their own
       // containers below, retaining the immutable parsed coordinate trees.
-      const node = isOwnedProjectNode(candidate) ? [...candidate] : candidate;
+      const node = immutable ? [...candidate] : candidate;
       if (node !== candidate) container[position] = node;
       // A fully retained group needs no UUID lookup over the original records.
       originals ??= new Map(
@@ -1192,11 +1233,23 @@ function* prepareBoardMerge(
           for (const flag of children(node, 'locked')) node.splice(node.indexOf(flag), 1);
         apply(previous.node, node, previous.index);
       }
+      // Retaining the surrounding footprint often leaves its individual
+      // pads and drawings untouched. Keep their already frozen containers.
+      const unchanged =
+        node !== candidate &&
+        node.length === candidate.length &&
+        node.every((child, i) => child === candidate[i]);
+      if (unchanged) container[position] = candidate;
+      else if (reusable) {
+        // Only the original generated fields belong to the frozen chunk.
+        // New lists and retained native metadata still go through ownProjectData.
+        for (const field of candidate) if (Array.isArray(field)) recordOwnedProjectNode(field);
+      }
       if (item) {
         // All geometry is keyed by the exact owned record. Caption/net changes
         // and a different retained native file invalidate the derived packet.
         // Keep one context per record; public native results expose strings only.
-        const tree = ownProjectData(node);
+        const tree = unchanged ? candidate : ownProjectData(node);
         ownedMergedBoardNodes.set(item, { original, context, tree });
         container[position] = tree;
         // Only pause between fully assembled records, never halfway through
@@ -1267,11 +1320,7 @@ function* prepareBoardMerge(
     children(before, 'segment'),
     children(after, 'segment'),
     (i) => `track:${i}`,
-    (old, node) => {
-      const locked = (segment: SExpr) =>
-        segment.includes('locked') || val(child(segment, 'locked')) === 'yes';
-      retain(old, node, [], locked(old) === locked(node));
-    },
+    (old, node) => retain(old, node, []),
     after,
   );
   yield* matched(
@@ -1411,15 +1460,73 @@ export function* prepareCleanBoardSource(project: Project): Generator<void> {
   }
 }
 
-/** The complete text file set that is written to a native KiCad project directory. */
-const ownedNativeFiles = new WeakMap<Project, Map<string | undefined, KiCadProjectFiles>>();
+type NativeRevision = {
+  entry: string;
+  active?: KiCadProjectFiles;
+  restore?: () => KiCadProjectFiles;
+};
+const ownedNativeFiles = new WeakMap<Project, Map<string | undefined, NativeRevision>>();
+
+// Consuming the final string can flatten a large schematic or merged board.
+// Retain the shared body and reuse a live file across edits to other documents.
+type RenderedFile = {
+  name: string;
+  body: string;
+  textBytes?: number;
+  live?: WeakRef<KiCadProjectFile>;
+};
+const renderedFiles = new WeakMap<KiCadProjectFile, RenderedFile>();
+
+function nativeFile(input: KiCadProjectFile | RenderedFile): KiCadProjectFile {
+  if ('source' in input) return input;
+  const cached = input.live?.deref();
+  if (cached) return cached;
+  const file = ownProjectData({ name: input.name, source: input.body + '\n' });
+  renderedFiles.set(file, input);
+  input.live = new WeakRef(file);
+  return file;
+}
+
+function nativeRevision(packet: KiCadProjectFiles): NativeRevision {
+  const { entry } = packet;
+  // Only private writer packets that survived matching and complete bundle
+  // validation qualify. Originals retain their metadata, key order and bytes.
+  if (!packet.files.some((file) => renderedFiles.has(file))) return { entry, active: packet };
+  const inputs = packet.files.map((file) => renderedFiles.get(file) ?? file);
+  let live = new WeakRef(packet);
+  return {
+    entry,
+    active: packet,
+    restore() {
+      // Immediate undo can still see the exact validated, immutable packet.
+      const current = live.deref();
+      if (current) return current;
+      const result = ownProjectData({ entry, files: inputs.map(nativeFile) });
+      validateKiCadProjectFiles(result);
+      live = new WeakRef(result);
+      return result;
+    },
+  };
+}
+
+export function releaseNativeSourceText(project: Project, next: Project) {
+  if (project.pcb && project.pcb !== next.pcb) {
+    for (const record of releasePCBFillTrees(project.pcb, next.pcb))
+      ownedMergedBoardNodes.delete(record);
+  }
+  const entries = ownedNativeFiles.get(project);
+  if (!entries) return;
+  for (const record of entries.values()) if (record.restore) record.active = undefined;
+}
+
 /** A cache miss must not force another destination to be materialized. */
 export function cachedNativeFiles(project: Project, entryName?: string) {
   const entries = ownedNativeFiles.get(project);
   if (!entries) return;
-  const cached = entries.get(entryName);
-  if (cached || entryName === undefined) return cached;
-  for (const packet of entries.values()) if (packet.entry === entryName) return packet;
+  let cached = entries.get(entryName);
+  if (!cached && entryName !== undefined)
+    cached = [...entries.values()].find((item) => item.entry === entryName);
+  if (cached) return (cached.active ??= cached.restore!());
 }
 
 // Retain one validated board packet across poses and destination changes.
@@ -1429,7 +1536,7 @@ type BoardInput = {
   generated: string;
   clean?: { original: KiCadProjectFile; keepLayers: boolean; schematicId: string };
 };
-const ownedNativeBoards = new WeakMap<PCB, BoardInput & { file: KiCadProjectFile }>();
+const ownedNativeBoards = new WeakMap<PCB, BoardInput & { file: KiCadProjectFile | RenderedFile }>();
 const ownedRenamedSchematicSources = new WeakMap<
   Circuit,
   Map<string, { original: KiCadProjectFile; source: string }>
@@ -1482,17 +1589,28 @@ export function* prepareNativeFilesSnapshot(
   }
   const targetStem = stem(entry);
   const projectRenamed = targetStem !== oldStem;
+  // Large projects retain hundreds of unrelated assets. Resolve destinations
+  // once per bundle and fold each filename only once per lookup.
+  const filenames = new Map([
+    [(oldStem + '.kicad_pro').toLowerCase(), entry],
+    [`symbols/${oldStem}.kicad_sym`.toLowerCase(), `symbols/${targetStem}.kicad_sym`],
+  ]);
+  for (const suffix of ['.kicad_sch', '.kicad_pcb', '.kicad_dru', '.kicad_sym', '.FCStd'])
+    filenames.set((oldStem + suffix).toLowerCase(), targetStem + suffix);
+  const libraries = ['', 'footprints/'].map((directory) => {
+    const prefix = directory + oldStem + '.pretty/';
+    return {
+      key: prefix.toLowerCase(),
+      length: prefix.length,
+      target: directory + targetStem + '.pretty/',
+    };
+  });
   const rename = (name: string) => {
-    if (name.toLowerCase() === (oldStem + '.kicad_pro').toLowerCase()) return entry;
-    for (const suffix of ['.kicad_sch', '.kicad_pcb', '.kicad_dru', '.kicad_sym', '.FCStd'])
-      if (name.toLowerCase() === (oldStem + suffix).toLowerCase()) return targetStem + suffix;
-    if (name.toLowerCase() === `symbols/${oldStem}.kicad_sym`.toLowerCase())
-      return `symbols/${targetStem}.kicad_sym`;
-    for (const directory of ['', 'footprints/']) {
-      const libraryPrefix = directory + oldStem + '.pretty/';
-      if (name.toLowerCase().startsWith(libraryPrefix.toLowerCase()))
-        return directory + targetStem + '.pretty/' + name.slice(libraryPrefix.length);
-    }
+    const key = name.toLowerCase();
+    const target = filenames.get(key);
+    if (target !== undefined) return target;
+    for (const library of libraries)
+      if (key.startsWith(library.key)) return library.target + name.slice(library.length);
     return name;
   };
   const renameLibraryTable = (file: KiCadProjectFile) => {
@@ -1527,14 +1645,18 @@ export function* prepareNativeFilesSnapshot(
     )
     .map((file) => ({ ...file, name: rename(file.name), source: renameLibraryTable(file) }));
   let settings = oldProject?.source ?? newSettings(entry.split('/').at(-1)!);
-  const data = projectSettings(settings);
+  // Compare only the fields this writer can change. A new parse for edits
+  // keeps the original bytes and the validated settings summary independent.
+  const saved = parsed?.settings;
+  let pending: Record<string, unknown> | undefined;
+  const readSettings = () => (pending ??= projectSettings(settings));
   let settingsChanged = false;
-  const declaredRoot = topLevelSchematic(data);
-  if (declaredRoot && rename(declaredRoot.filename) !== declaredRoot.filename) {
-    declaredRoot.filename = rename(declaredRoot.filename);
+  const declaredRoot = saved ? saved.root : topLevelSchematic(readSettings())?.filename;
+  if (declaredRoot && rename(declaredRoot) !== declaredRoot) {
+    topLevelSchematic(readSettings())!.filename = rename(declaredRoot);
     settingsChanged = true;
   }
-  const existingName = nativeProjectName(data);
+  const existingName = saved ? parsed.projectName : nativeProjectName(readSettings());
   const name = project.name ?? project.schematic.title;
   const filenameName = stem(oldProject?.name ?? entry)
     .split('/')
@@ -1543,6 +1665,7 @@ export function* prepareNativeFilesSnapshot(
     existingName !== name &&
     (existingName !== undefined || (!oldProject && name !== filenameName))
   ) {
+    const data = readSettings();
     data.text_variables = {
       ...(data.text_variables as Record<string, string> | undefined),
       [PROJECT_NAME_VARIABLE]: name,
@@ -1550,14 +1673,16 @@ export function* prepareNativeFilesSnapshot(
     settingsChanged = true;
   }
   if (oldProject && rename(oldProject.name) !== oldProject.name) {
+    const data = readSettings();
     data.meta = {
       ...(data.meta && typeof data.meta === 'object' && !Array.isArray(data.meta) ? data.meta : {}),
       filename: entry.split('/').at(-1)!,
     };
     settingsChanged = true;
   }
-  const existingModels = referencedModels(data);
-  if (JSON.stringify(existingModels ?? []) !== JSON.stringify(project.simulationModels ?? [])) {
+  const existingModels = saved?.models ?? JSON.stringify(referencedModels(readSettings()) ?? []);
+  if (existingModels !== JSON.stringify(project.simulationModels ?? [])) {
+    const data = readSettings();
     const variables = { ...(data.text_variables as Record<string, string> | undefined) };
     if (project.simulationModels?.length)
       variables[MODEL_VARIABLE] = JSON.stringify(
@@ -1567,9 +1692,10 @@ export function* prepareNativeFilesSnapshot(
     data.text_variables = variables;
     settingsChanged = true;
   }
-  if (settingsChanged) settings = JSON.stringify(data, null, 2) + '\n';
+  if (settingsChanged) settings = JSON.stringify(pending, null, 2) + '\n';
   files.unshift({ name: entry, source: settings });
   const schematic = project.schematic;
+  const owned = isOwnedProject(project);
   const previousSchematic = parsed?.schematic;
   const original = previousSchematic?.circuit.id === schematic.id ? previousSchematic : undefined;
   const schematicName = original ? rename(original.file.name) : targetStem + '.kicad_sch';
@@ -1589,26 +1715,31 @@ export function* prepareNativeFilesSnapshot(
     const paper = child(original.root, 'paper');
     if (paper) (source as SExpr).push(paper);
   }
-  let renamedSchematicSource: string | undefined;
+  // The writer finishes instance records in this private root. Only a
+  // regenerated sheet is encoded from syntax. Retained text and renames
+  // can have different whitespace, even with the same schematic data.
+  let rememberRename = false;
   if (!unchanged || projectRenamed) {
     // Layout edits can retain this exact schematic and native packet.
-    const reusable = unchanged && isOwnedProject(project) && isOwnedProjectNode(original.file);
+    const reusable = !!unchanged && owned && isOwnedProjectNode(original.file);
     const cached = reusable
       ? ownedRenamedSchematicSources.get(schematic)?.get(projectName)
       : undefined;
     if (cached && cached.original === original?.file) source = cached.source;
     else {
-      source = schematicProjectInstances(
-        source,
-        original?.root,
-        schematic,
-        projectName,
-        isOwnedProject(project),
-      );
-      if (reusable) renamedSchematicSource = source;
+      source = prepareSchematicInstances(source, original?.root, schematic, projectName, owned);
+      rememberRename = reusable;
     }
   }
-  files.push({ name: schematicName, source: source as string });
+  let sheetFile: KiCadProjectFile;
+  const generatedSheet = owned && !unchanged && Array.isArray(source) ? source : undefined;
+  if (generatedSheet) {
+    sheetFile = nativeFile({ name: schematicName, ...renderNativeSExpr(generatedSheet) });
+  } else {
+    const text = typeof source === 'string' ? source : writeSExpr(source) + '\n';
+    sheetFile = { name: schematicName, source: text };
+  }
+  files.push(sheetFile);
   const childrenByFile = new Map<string, NativePage[]>();
   for (const page of parsed?.pages.slice(1) ?? []) {
     const siblings = childrenByFile.get(page.file.name) ?? [];
@@ -1631,7 +1762,6 @@ export function* prepareNativeFilesSnapshot(
         : page.file.source,
     });
   }
-  const owned = isOwnedProject(project);
   let pendingBoard: BoardInput | undefined;
   let encodeBoardSource: (() => string) | undefined;
   if (project.pcb) {
@@ -1650,7 +1780,10 @@ export function* prepareNativeFilesSnapshot(
     const basis = previous && !parsed?.schematic ? project : retained;
     const cached = owned ? ownedNativeBoards.get(project.pcb) : undefined;
     if (cached && cached.basis === basis && cached.generated === generated) {
-      files.push(cached.file.name === name ? cached.file : { name, source: cached.file.source });
+      const { file } = cached;
+      if (file.name === name) files.push(nativeFile(file));
+      else if ('source' in file) files.push({ name, source: file.source });
+      else files.push(nativeFile({ name, body: file.body, textBytes: file.textBytes }));
     } else {
       const originalSchematic = parsed?.pages.length
         ? schematicSymbols(parsed.pages)
@@ -1676,9 +1809,9 @@ export function* prepareNativeFilesSnapshot(
             };
         }
       }
-      let boardSource = generated;
+      let boardFile: KiCadProjectFile;
       if (previous && unchanged) {
-        boardSource = previous.source;
+        boardFile = { name, source: previous.source };
         if (owned)
           pendingBoard = {
             basis,
@@ -1704,10 +1837,12 @@ export function* prepareNativeFilesSnapshot(
           project.pcb,
         );
         const merged = incremental ? yield* merge : complete(merge);
-        boardSource = writeSExpr(merged) + '\n';
+        boardFile = owned
+          ? nativeFile({ name, ...renderNativeSExpr(merged) })
+          : { name, source: writeSExpr(merged) + '\n' };
         if (owned) encodeBoardSource = () => '"' + writeSExprJsonPayload(merged) + '\\n"';
-      }
-      files.push({ name, source: boardSource });
+      } else boardFile = { name, source: generated };
+      files.push(boardFile);
       if (owned && !unchanged) pendingBoard = { basis, generated };
     }
     const model = modelCadFromProject(project);
@@ -1744,13 +1879,17 @@ export function* prepareNativeFilesSnapshot(
       })
     : { entry, files };
   validateKiCadProjectFiles(bundle);
+  if (generatedSheet) {
+    const file = bundle.files.find((file) => file.name === schematicName)!;
+    rememberNativeSourceJson(file, () => '"' + writeSExprJsonPayload(generatedSheet) + '\\n"');
+  }
   if (pendingBoard && project.pcb) {
     // Keep the clean packet tied to its source name. Destination wrappers
     // belong exclusively to the bounded rename cache below.
     const file = pendingBoard.clean?.original ??
       bundle.files.find((file) => ext(file.name, '.kicad_pcb'))!;
     if (encodeBoardSource) rememberNativeSourceJson(file, encodeBoardSource);
-    ownedNativeBoards.set(project.pcb, { ...pendingBoard, file });
+    ownedNativeBoards.set(project.pcb, { ...pendingBoard, file: renderedFiles.get(file) ?? file });
   }
   if (owned) {
     if (unchanged)
@@ -1761,16 +1900,16 @@ export function* prepareNativeFilesSnapshot(
       while (destinations.size > 3) destinations.delete(destinations.keys().next().value!);
       ownedRenamedNativeFiles.set(original, destinations);
     }
-    if (original && renamedSchematicSource !== undefined) {
+    if (original && rememberRename) {
       const destinations = ownedRenamedSchematicSources.get(schematic) ?? new Map();
-      destinations.set(projectName, { original: original.file, source: renamedSchematicSource });
+      destinations.set(projectName, { original: original.file, source: sheetFile.source });
       while (destinations.size > 3) destinations.delete(destinations.keys().next().value!);
       ownedRenamedSchematicSources.set(schematic, destinations);
     }
     // Another destination may have finished while this snapshot yielded.
     const nextEntries =
-      ownedNativeFiles.get(project) ?? new Map<string | undefined, KiCadProjectFiles>();
-    nextEntries.set(entryName, bundle);
+      ownedNativeFiles.get(project) ?? new Map<string | undefined, NativeRevision>();
+    nextEntries.set(entryName, nativeRevision(bundle));
     // Native Source, the current destination and Save as reuse the same owned
     // snapshot. Keep only a few destinations rather than retaining every name.
     while (nextEntries.size > 3) nextEntries.delete(nextEntries.keys().next().value);

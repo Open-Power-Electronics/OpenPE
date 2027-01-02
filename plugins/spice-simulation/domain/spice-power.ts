@@ -1,5 +1,5 @@
 import models from '../../../resources/power-models-lock.json';
-import profiles from './power-spice-profiles.json';
+import resource from './power-spice-profiles.json';
 import { partFields } from '../../../lib/library/catalog';
 import { passiveValue } from '../../../lib/passive-value';
 import { effectiveSimulationModelFields } from '../../../lib/simulation/model-source';
@@ -7,10 +7,17 @@ import { primitiveInitialCondition } from '../../../lib/simulation/initial-condi
 import { simulationSourceExpression } from '../../../lib/simulation/source-parameters';
 import { simulationParameterValue } from '../../../lib/simulation/parameters';
 import { transientOutputStep, validateTransientTiming } from './spice-timing';
-import { checkPowerProfile, powerCircuit, type PowerDevice } from './power-circuit';
-import type { SpiceCircuit, SpiceDeck, SpiceTrace, TransientConfig } from './spice';
+import {
+  checkPowerProfile,
+  powerCircuit,
+  unpackPowerProfile,
+  type PowerCircuitProfile,
+  type PowerDevice,
+} from './power-circuit';
+import type { SpiceCircuit, SpiceDeck, SpiceTrace, TransientConfig } from './spice-circuit';
 
-type Profile = keyof typeof profiles;
+type Profile = keyof typeof resource.profiles;
+const profiles = new Map<Profile, PowerCircuitProfile>();
 type Study = {
   title: string;
   voltage: number;
@@ -237,7 +244,12 @@ function primitive({ kind, part, fields }: PowerDevice) {
 
 function validated(d: SpiceCircuit, key: Profile) {
   const circuit = powerCircuit(d, key);
-  checkPowerProfile(circuit.profile, profiles[key]);
+  let expected = profiles.get(key);
+  if (!expected) {
+    expected = unpackPowerProfile(resource.profiles[key], resource.signatures);
+    profiles.set(key, expected);
+  }
+  checkPowerProfile(circuit.profile, expected);
   for (const device of circuit.devices.values()) {
     if (device.kind === 'off' || device.kind === 'SUBCKT') continue;
     primitive(device);

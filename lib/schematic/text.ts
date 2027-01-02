@@ -1,6 +1,7 @@
 import { child, children, num, val, type SExpr } from '../kicad/sexpr';
 import type { Point } from '../circuit';
 import { boundsRect, pointBounds } from '../point-bounds';
+import { isOwnedProjectNode } from '../project/ownership.mjs';
 
 export const schematicNoteStrokeTypes = [
   'default',
@@ -99,8 +100,22 @@ function readNote(node: SExpr, geometry: string[]) {
   };
 }
 
+const ownedNotes = new WeakMap<SExpr, ReturnType<typeof readNote>>();
+
 export function schematicTexts(original?: SExpr) {
-  return children(original ?? [], 'text').map((node) => readNote(node, []));
+  return children(original ?? [], 'text').map((node) => {
+    if (!isOwnedProjectNode(node)) return readNote(node, []);
+    let note = ownedNotes.get(node);
+    if (!note) {
+      note = readNote(node, []);
+      ownedNotes.set(node, note);
+    }
+    // Validation, projection and drawing read the same native notes. Return
+    // independent objects, including the only mutable field.
+    const copy = { ...note };
+    if (note.color) copy.color = [...note.color];
+    return copy;
+  });
 }
 
 /** Read the supported geometry and effects of native text boxes. */

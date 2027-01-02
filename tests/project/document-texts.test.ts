@@ -5,6 +5,7 @@ import { createProject } from '../../lib/project/model';
 import { toProjectDocument } from '../../lib/project/document';
 import { ownProject } from '../../lib/project/immutable';
 import { child, quote, type SExpr } from '../../lib/kicad/sexpr';
+import { schematicTexts } from '../../lib/schematic/text';
 
 function textNode(id: string, text: string, excluded?: string): SExpr {
   return [
@@ -29,6 +30,23 @@ function textProject(...nodes: SExpr[]) {
   return project;
 }
 
+test('repeated note reads isolate color and text while caller-frozen notes stay live', () => {
+  const note = textNode('10000000-0000-4000-8000-000000000001', 'Stable');
+  const project = textProject(note);
+  const root = ownProject(project).schematic.original!;
+  const [first] = schematicTexts(root);
+  first.text = 'Edited';
+  first.color![0] = 100;
+  assert.equal(schematicTexts(root)[0].text, 'Stable');
+  assert.deepEqual(schematicTexts(root)[0].color, [12, 34, 56, 0.5]);
+  Object.freeze(note);
+  const original = project.schematic.original!;
+  assert.equal(schematicTexts(original)[0].x, 10);
+  child(note, 'at')![1] = '42';
+  assert.equal(schematicTexts(original)[0].x, 42);
+  assert.equal(schematicTexts(root)[0].x, 10);
+});
+
 test('document text lookup retains first duplicate UUID metadata and original text order', () => {
   const id = '10000000-0000-4000-8000-000000000001';
   const first = textNode(id, 'First note', 'yes');
@@ -36,6 +54,23 @@ test('document text lookup retains first duplicate UUID metadata and original te
   child(second, 'at')![1] = '30';
   const project = textProject(first, second);
   const texts = toProjectDocument(project).schematic.texts!;
+  const owned = ownProject(project);
+  const original = owned.schematic.original!;
+  const a = original.at(-2)!;
+  const b = original.at(-1)!;
+  assert.deepEqual(toProjectDocument(owned, true).schematic.texts, texts);
+  const reversed = ownProject({
+    ...owned,
+    schematic: { ...owned.schematic, original: [...original.slice(0, -2), b, a] },
+  });
+  assert.deepEqual(
+    toProjectDocument(reversed, true).schematic.texts!.map((t) => [t.text, t.excludeFromSimulation]),
+    [
+      ['Second note', false],
+      ['First note', false],
+    ],
+  );
+  assert.deepEqual(toProjectDocument(owned).schematic.texts, texts);
   assert.deepEqual(
     texts.map((text) => [text.text, text.position, text.excludeFromSimulation]),
     [

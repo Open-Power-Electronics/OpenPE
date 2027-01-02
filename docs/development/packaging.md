@@ -47,7 +47,7 @@ Starting with v0.3.0, use `OpenPE <version>` for GitHub release titles and
 without a prerelease label or the GitHub **Pre-release** flag unless the
 maintainer explicitly requests a prerelease.
 
-1. Review the [release notes](../releases/v0.3.2.md), the Home update highlights
+1. Review the [release notes](../releases/v0.3.3.md), the Home update highlights
    and the version in `package.json`, `package-lock.json` and the workflow
    default. Use the numeric version without the leading `v` for `expected_version`.
 2. Select **Actions → Release build (no publication) → Run workflow** on the

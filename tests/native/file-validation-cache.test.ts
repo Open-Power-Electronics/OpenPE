@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { ownProjectData } from '../../lib/project/immutable';
 import { MAX_PROJECT_BYTES } from '../../lib/project/model';
 import { maxSchematicFiles } from '../../lib/schematic/hierarchy';
+import { pcbFillRuleContext } from '../../lib/pcb/clearance-sources';
 import {
   validateKiCadProjectFiles,
   type KiCadProjectFile,
@@ -15,6 +16,33 @@ const bundle = (files: KiCadProjectFile[], name = entry.name): KiCadProjectFiles
   files,
 });
 const own = (file: KiCadProjectFile) => ownProjectData(file);
+
+test('fill rules follow the exact settings and companion files, with independent results', () => {
+  const settings = (value: number) =>
+    JSON.stringify({ board: { design_settings: { rules: { min_clearance: value } } } });
+  const original = bundle([
+    { ...entry, source: settings(0.2) },
+    { name: 'Root.kicad_dru', source: '(version 1)' },
+  ]);
+  const files = ownProjectData(original);
+  const read = (nativeFiles: KiCadProjectFiles) => pcbFillRuleContext({ nativeFiles });
+  const first = read(files);
+  const expected = read(original);
+  assert.deepEqual(first, expected);
+  first.rulesSource = '';
+  first.projectSource = '';
+  assert.deepEqual(read(files), expected);
+  Object.freeze(original);
+  original.files[0].source = settings(0.4);
+  assert.notEqual(read(original).projectSource, expected.projectSource);
+  original.files[1].source = '(version 1)\n';
+  const changed = ownProjectData(original, files);
+  assert.deepEqual(read(changed), read(original));
+  assert.notEqual(read(changed).rulesSource, expected.rulesSource);
+  assert.deepEqual(read(files), expected);
+  original.files[0].source = '{';
+  assert.throws(() => read(ownProjectData(original, changed)), SyntaxError);
+});
 
 test('owned native packets retain exact ASCII, Unicode and Latin-1 encoded byte limits', () => {
   for (const source of [

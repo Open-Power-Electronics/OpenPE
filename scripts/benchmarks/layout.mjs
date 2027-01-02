@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
 import { homeExampleCatalog } from '../../lib/home-examples.ts';
-import { hasNativePCBTeardrops, requireSupportedPCBCopper } from '../../lib/pcb/board.ts';
+import { requireSupportedPCBCopper } from '../../lib/pcb/board.ts';
 import { pcbFillRuleContext } from '../../lib/pcb/clearance-sources.ts';
 import { trackTouchesPolygon } from '../../lib/pcb/collision.ts';
 import { borrowPCBPadCopperContour } from '../../lib/pcb/pad-contour.ts';
@@ -335,8 +335,6 @@ async function refillHeap(ops, board, rules, expected) {
 // Classify documented exclusions before timing. A failed calculation on a
 // supported input must stop the sweep, even if both implementations fail.
 function refillRestriction(board) {
-  if (hasNativePCBTeardrops(board))
-    return 'Copper refill on boards with native teardrops requires KiCad.';
   try {
     requireSupportedPCBCopper(board, 'Copper refill', 'refill');
   } catch (error) {

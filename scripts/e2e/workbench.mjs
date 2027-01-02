@@ -752,7 +752,6 @@ async function checkAppearancePreferences(page) {
     .check();
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
   assert.equal(await css('--surface'), '#f2f4f8');
-  await dialog.getByRole('switch', { name: 'Translucent sidebar' }).click();
   await dialog.getByRole('tab', { name: 'Home', exact: true }).click();
   await dialog.getByRole('radio', { name: 'Full width', exact: true }).check();
   await dialog.getByRole('tab', { name: 'Agents' }).click();
@@ -779,10 +778,6 @@ async function checkAppearancePreferences(page) {
   assert.equal(
     await page.locator('.home-content').evaluate((el) => getComputedStyle(el).maxWidth),
     'none',
-  );
-  assert.match(
-    await page.locator('.home-sidebar').evaluate((el) => getComputedStyle(el).backdropFilter),
-    /blur/,
   );
   await waitForAsync(page, async () => {
     const c = await window.openpe.connection();
@@ -811,7 +806,7 @@ async function checkAppearancePreferences(page) {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.waitForFunction(() => document.documentElement.dataset.smartPunctuation === 'false');
   console.log(
-    'PASS: custom colors/fonts, shared theme profile, system motion, smart typing, translucent/full-width layouts and persistence.',
+    'PASS: custom colors/fonts, shared theme profile, system motion, smart typing, full-width layout and persistence.',
   );
 }
 async function checkGrid(page) {

@@ -305,7 +305,8 @@ import SchematicNoteProperties, {
 } from './schematic/SchematicNoteProperties';
 import { validateAnnotations, type AgentAnnotation } from '@/lib/agent/annotations';
 import { captureAgentPresentation } from '@/context/agent-presentation';
-import { agentSource, type AgentWorkspaceContext } from '@/context/agent-workspace-context';
+import { agentSource } from '@/context/agent-source-context';
+import type { AgentWorkspaceContext } from '@/context/agent-workspace-context';
 import { resolveDesignTargets } from '@/context/agent-reference-context';
 import type { DesignReference } from '@/lib/agent/references';
 import { prepareSpiceModelRequest } from '../plugins/spice-simulation/renderer/model-request';

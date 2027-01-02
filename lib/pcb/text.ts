@@ -1,6 +1,7 @@
 import { child, children, quote, val, type SExpr } from '../kicad/sexpr';
 import type { BoardLine, BoardText, Footprint } from './board';
 import type { Project } from '../project/model';
+import { isOwnedProject } from '../project/immutable';
 import type { Circuit } from '../circuit';
 import {
   maxPCBTextCachePolygons,
@@ -161,8 +162,28 @@ export function assertNativePCBArtworkUnchanged(
   next: Project,
   symbols: (project: Project) => Circuit,
 ): void {
-  if (!previous || (previous.pcb === next.pcb && symbols(previous).parts === symbols(next).parts))
-    return;
+  if (!previous) return;
+  if (previous.pcb === next.pcb) {
+    if (!next.pcb) return;
+    const before = symbols(previous).parts;
+    const after = symbols(next).parts;
+    // On the identical board only a change in symbol association or caption
+    // can affect the retained artwork. Include every sheet in this comparison.
+    if (
+      before === after ||
+      (isOwnedProject(previous) &&
+        isOwnedProject(next) &&
+        before.length === after.length &&
+        before.every((part, index) => {
+          const current = after[index];
+          return (
+            part === current ||
+            (part.id === current.id && part.ref === current.ref && part.value === current.value)
+          );
+        }))
+    )
+      return;
+  }
   const records = (project: Project) => {
     const result = new Map<string, { kind?: string; value: unknown[] }>();
     if (!project.pcb) return result;

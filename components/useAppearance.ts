@@ -93,7 +93,6 @@ export function useAppearance() {
       root.dataset.textSize = appearance.textSize;
       root.dataset.motion = appearance.motion;
       root.dataset.sourceWhitespace = appearance.sourceWhitespace;
-      root.dataset.translucentSidebar = String(appearance.translucentSidebar);
       root.dataset.fullWidth = String(appearance.fullWidth);
       root.dataset.smartPunctuation = String(appearance.smartPunctuation);
       root.dataset.uiStyle = activeProfile(appearance, mode).uiStyle;

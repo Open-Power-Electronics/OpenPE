@@ -8,9 +8,9 @@ import {
   isEmcFlyback,
   emcFlybackCapacitors,
   emcFlybackResistors,
-} from '../../plugins/spice-simulation/domain/spice-emc-flyback';
+} from '../../plugins/spice-simulation/domain/emc-flyback-parts';
 import { emcFlybackCapacitorEsr, emcFlybackInitialNodeGroups } from '../emc-flyback-initial-state';
-import { spiceNets } from '../../plugins/spice-simulation/domain/spice';
+import { spiceNets } from '../../plugins/spice-simulation/domain/spice-circuit';
 import { participatesInSimulation } from './participation';
 import {
   basicSimulationAvailable,

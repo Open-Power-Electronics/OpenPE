@@ -104,6 +104,7 @@ OpenPE 自动检测本机的 Codex、Claude Code、DeepSeek Harness、Pi 和 Ant
 - **本地检查和制造文件。** 无需安装 KiCad，即可运行只读的 [ERC、DRC 和装配规则检查（ARC）](docs/rules/README.md)，并[导出 Gerber X2、Excellon 和板框 DXF](docs/projects/export.md#manufacturing-export)。
 - **层级原理图。** 复用子图时，各实例有独立位号。可按路径或层级树切换图页，用 ERC 检查引脚与端口是否匹配，并将封装和网络同步到 Layout。[层级支持范围](docs/projects/electrical.md#schematic-hierarchy)
 - **绘制元器件。** 在 Draw component 中，用 Symbol 绘制符号、Footprint 绘制焊盘和封装图形、Model 创建 STEP 模型。Model 与 Assembly 共用[草图、拉伸、切削和边角处理工具](docs/assembly/cad.md)。
+- **PCB 泪滴。** 在 Layout 中按网络或整板添加、替换或移除焊盘、过孔和走线变宽处的[泪滴](docs/layout/zones.md#teardrops)。一次即可撤销整个操作。
 - **元件标签与网络。** 在 **Properties → Setup** 分配标签，通过 **Visualization → Tags** 跨编辑器追踪导线、[PCB 走线和铺铜](docs/layout/display.md#tag-connections)，或用 **Visualization → Nets** 查看网络分支。[高亮操作说明](docs/design/panels.md#properties-visualization-and-selection)
 - **装配文件。** 将同名 `.FCStd` 与 KiCad 工程放在一起，也可导出 STEP。在 OpenPE、KiCad 和 [FreeCAD](docs/examples/emc-flyback.md#edit-in-freecad-and-return-to-assembly) 之间切换前，请先保存并关闭工程。
 - **装配检查。** 查看[焊盘与连接](docs/assembly/README.md#assembly-tag-inspection)、调整高亮透明度，或用[爆炸视图](docs/assembly/README.md#exploded-presentation)分层查看，元件实际位置保持不变。

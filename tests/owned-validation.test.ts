@@ -82,6 +82,11 @@ test('cached and uncached validation agree for every Home project and changed in
     const original = readExampleProject(entry.id);
     const owned = ownProject(original);
     validateProject(owned);
+    // The first reuse can keep the number of non-board IDs while changing
+    // their membership. A case-only difference cannot hide a board collision.
+    const collision = ownProject({ ...owned, id: owned.pcb!.tracks[0].id.toUpperCase() }, owned);
+    assert.equal(collision.pcb, owned.pcb);
+    assert.throws(() => validateProject(collision), /duplicate UUID/, entry.id);
     for (const variant of [
       owned,
       ownProject({ ...owned, name: 'Changed project name' }, owned),
@@ -159,6 +164,20 @@ test('browser bundles share the ownership registry without runtime code generati
 });
 
 test('validator generation rejects context-sensitive or unfamiliar generated validation', () => {
+  for (const expression of [
+    'inspect({nested:parentData})',
+    'inspect({rootData})',
+    'inspect(arguments[1])',
+    'outside(data,{instancePath:"",parentData:data,parentDataProperty:"item",rootData})',
+    'validate1(data,{instancePath:"",parentData:data,parentDataProperty:effect(),rootData})',
+  ])
+    assert.throws(
+      () =>
+        ownedValidatorSource(
+          `function validate1(data){let errors=0;${expression};return errors===0;}`,
+        ),
+      /Context-sensitive/,
+    );
   assert.throws(
     () =>
       ownedValidatorSource(
@@ -234,7 +253,9 @@ test('static schema pruning preserves complete native snapshot validation and er
   );
   const source = standalone(ajv, ajv.compile(schema));
   const reference = await load(source);
-  const pruned = await load(ownedValidatorSource(source));
+  const generated = ownedValidatorSource(source);
+  assert.doesNotMatch(generated, /\b(?:parentData|parentDataProperty|rootData)\b/);
+  const pruned = await load(generated);
   assert.ok(reference.bytes - pruned.bytes > 40_000, 'Unobserved schema branches are omitted.');
   for (const id of ['emc-flyback-demo', ...homeReferences.map((entry) => entry.id)]) {
     const fixture = toProjectDocument(readExampleProject(id));
@@ -309,6 +330,89 @@ test('property membership retains all keys while enum error values retain their 
     JSON.parse(JSON.stringify(optimized.validate(value))),
     JSON.parse(JSON.stringify(original.validate(value))),
   );
+});
+
+test('local and recursive validators keep escaped property and array paths', async () => {
+  const ajv = new Ajv({ code: { source: true, esm: true }, inlineRefs: false });
+  const raw = standalone(
+    ajv,
+    ajv.compile({
+      type: 'object',
+      properties: { 'a/b~c': { type: 'array', items: { $ref: '#' } } },
+      additionalProperties: { $ref: '#/$defs/value' },
+      $defs: { value: { type: 'number', minimum: 0 } },
+    }),
+  );
+  const generated = ownedValidatorSource(raw);
+  assert.doesNotMatch(generated, /\b(?:parentData|parentDataProperty|rootData)\b/);
+  const reference = await load(raw);
+  const optimized = await load(generated);
+  for (const value of [-1, 0, 'bad', 1]) {
+    const data = { 'a/b~c': [{}, { 'a/b~c': [{ 'x~/y': value }] }] };
+    assert.equal(optimized.validate(data), reference.validate(data));
+    assert.deepEqual(
+      JSON.parse(JSON.stringify(optimized.validate.errors)),
+      JSON.parse(JSON.stringify(reference.validate.errors)),
+    );
+  }
+});
+
+test('exported validators keep their context when another schema calls them', async () => {
+  const ajv = new Ajv({ code: { source: true, esm: true }, inlineRefs: false });
+  const item = 'urn:openpe:test:item';
+  const list = 'urn:openpe:test:list';
+  ajv.addSchema({ $id: item, type: 'number', minimum: 0 });
+  ajv.addSchema({ $id: list, type: 'array', items: { $ref: item } });
+  const { context } = await browserBundle(ownedValidatorSource(standalone(ajv, { item, list })));
+  const api = context.validator;
+  assert.equal(api.item(-1, { instancePath: '/selected' }), false);
+  assert.equal(api.item.errors[0].instancePath, '/selected');
+  assert.equal(api.list([1, -1], { instancePath: '/input' }), false);
+  assert.equal(api.list.errors[0].instancePath, '/input/1');
+});
+
+test('shared diagnostics keep dynamic keys, messages and temporary branch failures local', async () => {
+  const ajv = new Ajv({ code: { source: true, esm: true }, inlineRefs: false });
+  const raw = standalone(
+    ajv,
+    ajv.compile({
+      type: 'object',
+      properties: {
+        mode: {
+          anyOf: [
+            { type: 'string', pattern: '^ok(/|$)' },
+            { type: 'number', maximum: 2 },
+          ],
+        },
+        kind: { enum: ['a', 'b'] },
+        list: { type: 'array', items: { type: 'string' }, uniqueItems: true },
+      },
+      required: ['mode'],
+      additionalProperties: false,
+    }),
+  );
+  const reference = await load(raw);
+  const compiled = await load(ownedValidatorSource(raw));
+  for (const data of [
+    {},
+    { mode: 'ok', 'x~/y': 0 },
+    { mode: 'invalid' },
+    { mode: 2 },
+    { mode: 'ok/a', list: ['a', 'b', 'a'] },
+    { mode: 'ok' },
+    { mode: 3 },
+    { mode: 1, kind: 'other' },
+  ]) {
+    const valid = reference.validate(data);
+    const expected = JSON.parse(JSON.stringify(reference.validate.errors));
+    for (let i = 0; i < 2; i++) {
+      assert.equal(compiled.validate(data), valid);
+      assert.deepEqual(JSON.parse(JSON.stringify(compiled.validate.errors)), expected);
+      if (valid) continue;
+      for (const issue of compiled.validate.errors as { params: Record<string, unknown> }[])
+        issue.params.changed = true;
+    }
+  }
 });
 
 test('shared numeric diagnostics preserve paths and create fresh error objects and params', async () => {

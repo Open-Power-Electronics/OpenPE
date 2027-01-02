@@ -98,6 +98,7 @@ export type Appearance = {
   codeSize: number | null;
   separateModes: boolean;
   profiles: { shared: VisualProfile; light: VisualProfile; dark: VisualProfile };
+  // Required by the v1 storage format. Preserve both fields without applying them to the UI.
   translucentSidebar: boolean;
   sidebarOpacity: number;
   contrast: number;
@@ -362,7 +363,6 @@ export function appearanceVariables(
     '--content-font':
       fontFamilies[profile.contentFont === 'inherit' ? profile.uiFont : profile.contentFont],
     '--code-font': codeFamilies[profile.codeFont],
-    '--sidebar-opacity': `${settings.sidebarOpacity}%`,
   };
   for (const [target, style] of [
     ['ui', profile.uiStyle],

@@ -665,12 +665,24 @@ try {
   await button('New commit').click();
   const saveNotice = history.getByText('Save once to enable Git commits.', { exact: true });
   await saveNotice.waitFor();
-  await button('Save project').click();
+  await settled();
+  const saveProject = history.getByRole('button', { name: 'Save project', exact: true });
+  for (const control of [saveNotice, saveProject]) {
+    assert.ok(
+      await control.evaluate((element) => {
+        const text = document.createRange();
+        text.selectNodeContents(element.lastChild);
+        return text.getClientRects().length === 1 && element.scrollWidth <= element.clientWidth;
+      }),
+      'The first-save prompt and button each fit on one line.',
+    );
+  }
+  await saveProject.click();
   await saveNotice.waitFor();
   await page.evaluate(() => {
     window.testHistory.saveCancelled = false;
   });
-  await button('Save project').click();
+  await saveProject.click();
   await saveNotice.waitFor({ state: 'hidden' });
   await page.evaluate((source) => {
     window.testHistory.versions.unshift({

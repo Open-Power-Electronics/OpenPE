@@ -12,13 +12,13 @@ import type {
 } from '../parts/component-rule-target';
 import {
   ModelNeedsDownload,
-  prepareOpeningPackages,
   previewAssignedModel,
   sceneStepTemplates,
   previewFootprint,
   previewModel,
   type PreviewFootprint,
 } from './model-preview-cache';
+import { prepareOpeningPackages } from './opening-packages';
 import { readModelPreviewBudget, useModelPreviewBudget } from './useModelPreviewBudget';
 import { useModelTransparency } from './useModelTransparency';
 import PropertiesEmptyState, { propertyHints } from '../PropertiesEmptyState';

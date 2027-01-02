@@ -2,8 +2,8 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { once } from 'node:events';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import 'pdfjs-dist/legacy/build/pdf.worker.mjs';
+import { getDocument } from 'pdfjs-dist/legacy/build/pdf.min.mjs';
+import 'pdfjs-dist/legacy/build/pdf.worker.min.mjs';
 import { libraryPdfOutline, searchLibraryPdf } from './library/pdf-content.mjs';
 import {
   attachmentPage,

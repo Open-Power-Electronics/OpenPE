@@ -1,4 +1,6 @@
 import { importDocument, projectFilename } from './project/model';
+import { retainRecoverySource, type PackedRecoverySource } from './project/recovery-sources';
+import { checkRecoverySnapshot, type RecoveryAdmission } from './project/admission';
 import {
   hasConversationContent,
   restoreSessions,
@@ -153,34 +155,58 @@ const object = (value: unknown): Record<string, unknown> => {
   return value as Record<string, unknown>;
 };
 
-// Recovery posts often change only a conversation or pending draft. Reuse only
-// successful validations of exactly the same source. Envelope, draft and
-// session validation still run on every post. No mutable Project is retained.
-const validatedRecoverySources = new Set<string>();
-const maxValidatedRecoverySources = maxOpenProjects * 2;
-// Bound retained keys to eight million UTF-16 characters (about 16 MiB), as well
-// as the entry count. Oversized individual keys are validated without retention.
-const maxRecoverySourceCharacters = 8_000_000;
-let recoverySourceCharacters = 0;
-function validateRecoveryProject(source: string) {
+// Only successful validations of exact source are reusable. Every post
+// checks its live envelope, sessions and drafts. No project is retained.
+type RecoverySource = string | (PackedRecoverySource & { id: string });
+const validatedRecoverySources = new Set<RecoverySource>();
+const maxRecoverySourceBytes = 16_000_000;
+let recoverySourceBytes = 0;
+const storedBytes = (entry: RecoverySource) =>
+  typeof entry === 'string' ? entry.length * 2 : entry.bytes;
+function forgetSource(entry: RecoverySource) {
+  validatedRecoverySources.delete(entry);
+  recoverySourceBytes -= storedBytes(entry);
+}
+function validateRecoveryProject(id: string, source: string, rawShare: number) {
   if (validatedRecoverySources.delete(source)) {
     validatedRecoverySources.add(source);
     return;
   }
-  importDocument(source);
-  if (source.length > maxRecoverySourceCharacters) return;
-  validatedRecoverySources.add(source);
-  recoverySourceCharacters += source.length;
-  while (
-    validatedRecoverySources.size > maxValidatedRecoverySources ||
-    recoverySourceCharacters > maxRecoverySourceCharacters
-  ) {
-    const oldest = validatedRecoverySources.values().next().value!;
-    validatedRecoverySources.delete(oldest);
-    recoverySourceCharacters -= oldest.length;
+  // Limit decompression to two candidates per document (current and saved).
+  let first: RecoverySource | undefined;
+  let count = 0;
+  for (const entry of validatedRecoverySources) {
+    if (typeof entry === 'string' || entry.id !== id) continue;
+    if (entry.matches(source)) {
+      validatedRecoverySources.delete(entry);
+      validatedRecoverySources.add(entry);
+      return;
+    }
+    first ??= entry;
+    count++;
   }
+  importDocument(source);
+  const rawBytes = source.length * 2;
+  const stored =
+    rawBytes > rawShare || recoverySourceBytes + rawBytes > maxRecoverySourceBytes
+      ? retainRecoverySource(source, maxRecoverySourceBytes)
+      : source;
+  if (!stored) return;
+  if (first && count >= 2 && typeof stored !== 'string') forgetSource(first);
+  const entry = typeof stored === 'string' ? stored : { id, ...stored };
+  validatedRecoverySources.add(entry);
+  recoverySourceBytes += storedBytes(entry);
+  while (
+    validatedRecoverySources.size > maxOpenProjects * 2 ||
+    recoverySourceBytes > maxRecoverySourceBytes
+  )
+    forgetSource(validatedRecoverySources.values().next().value!);
 }
-export function restoreWorkspace(value: unknown): WorkspaceState {
+
+export function restoreWorkspace(
+  value: unknown,
+  admissions: Map<string, RecoveryAdmission> | undefined = undefined,
+): WorkspaceState {
   const state = object(value);
   if (state.version !== 2) throw new Error('Unsupported workspace version.');
   if (Object.keys(state).some((key) => !workspaceFields.has(key as keyof WorkspaceState)))
@@ -190,6 +216,10 @@ export function restoreWorkspace(value: unknown): WorkspaceState {
     throw new Error('Invalid open project list.');
   const ids = new Set<string>(),
     sessionIds = new Set<string>();
+  // Keep the first large document from evicting later ones before the
+  // next recovery write. This affects storage only, never admission.
+  const rawShare = maxRecoverySourceBytes / Math.max(1, entries.length);
+  const checked = admissions && new Map<string, RecoveryAdmission>();
   const documents = entries.map((entry) => {
     const doc = object(entry);
     if (Object.keys(doc).some((key) => !documentFields.has(key as keyof DocumentState)))
@@ -203,8 +233,11 @@ export function restoreWorkspace(value: unknown): WorkspaceState {
     ids.add(doc.id);
     if (doc.pinned !== undefined && doc.pinned !== true)
       throw new Error('Invalid saved project pin state.');
-    if (typeof doc.source !== 'string') throw new Error('Invalid project source.');
-    validateRecoveryProject(doc.source);
+    const source = doc.source;
+    if (typeof source !== 'string') throw new Error('Invalid project source.');
+    if (checked && source.trimStart().startsWith('{'))
+      checked.set(doc.id, checkRecoverySnapshot(doc.id, source, checked.size === 0));
+    else validateRecoveryProject(doc.id, source, rawShare);
     if (doc.exampleKey !== undefined && doc.exampleKey !== null && !validExampleKey(doc.exampleKey))
       throw new Error('Invalid example opening identity.');
     const exampleKey = doc.exampleKey;
@@ -230,7 +263,7 @@ export function restoreWorkspace(value: unknown): WorkspaceState {
     if (saveBaseline !== undefined) {
       if (!doc.dirty || typeof saveBaseline !== 'string' || !saveBaseline.trimStart().startsWith('{'))
         throw new Error('Invalid project save baseline.');
-      validateRecoveryProject(saveBaseline);
+      if (saveBaseline !== source) validateRecoveryProject(doc.id, saveBaseline, rawShare);
     }
     if (typeof doc.filename !== 'string' || !doc.filename)
       throw new Error('Invalid project filename.');
@@ -247,7 +280,7 @@ export function restoreWorkspace(value: unknown): WorkspaceState {
       ...(doc.localExample !== undefined ? { localExample: doc.localExample as boolean } : {}),
       ...(projectKey !== undefined ? { projectKey } : {}),
       ...(savedDigest !== undefined ? { savedDigest } : {}),
-      source: doc.source,
+      source,
       sourceDraft: doc.sourceDraft as string | null,
       ...(saveBaseline !== undefined ? { saveBaseline } : {}),
       dirty: doc.dirty,
@@ -299,7 +332,7 @@ export function restoreWorkspace(value: unknown): WorkspaceState {
     if (typeof models[id] !== 'string' || (models[id] !== '' && !validAgentModelId(id, models[id])))
       throw new Error('Invalid saved Agent model.');
   }
-  return {
+  const workspace: WorkspaceState = {
     version: 2,
     documents,
     activeDocumentId: state.activeDocumentId as string | null,
@@ -310,4 +343,9 @@ export function restoreWorkspace(value: unknown): WorkspaceState {
     approvalMode: state.approvalMode,
     models: Object.fromEntries(modelKeys.map((id) => [id, models[id] as string])),
   };
+  // Publish nothing from a partially accepted workspace.
+  if (checked && admissions) {
+    for (const [id, entry] of checked) admissions.set(id, entry);
+  }
+  return workspace;
 }

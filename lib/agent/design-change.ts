@@ -70,6 +70,7 @@ const operations: Record<string, string> = {
   'layout.via': 'Added via',
   'layout.net': 'Added net',
   'layout.fill': 'Filled copper',
+  'layout.teardrops': 'Edited teardrops',
   'layout.footprint.draw': 'Drew footprint',
   'layout.model.draw': 'Drew model',
   'layout.model.import': 'Imported model',

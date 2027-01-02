@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ProjectCore } from '../../core/project-core';
-import { projectFromNativeFiles } from '../../lib/kicad/project';
-import { matchingPCBTextRenderCache } from '../../lib/pcb/text';
+import { projectFromNativeFiles, projectSchematicSymbols } from '../../lib/kicad/project';
+import { assertNativePCBArtworkUnchanged, matchingPCBTextRenderCache } from '../../lib/pcb/text';
+import { ownProject } from '../../lib/project/immutable';
+import { exampleProject } from '../../lib/project/example';
 import { pcbStrokeText } from '../../lib/pcb/stroke-text';
 import { child, parseSExpr } from '../../lib/kicad/sexpr';
 
@@ -71,6 +73,25 @@ test('cached text and footprints cannot move or change their captions through or
     /cached outlines requires native Source/,
   );
   assert.equal(core.getSnapshot(), snapshot);
+});
+
+test('the same board still protects cached outlines when a linked symbol changes', () => {
+  const project = exampleProject();
+  project.pcb = open().pcb!;
+  const [part] = project.schematic.parts;
+  project.pcb.footprints[0].symbolId = part.id;
+  const before = ownProject(project);
+  const check = (change: Partial<typeof part>) => {
+    const { schematic } = before;
+    const parts = schematic.parts.map((p) => (p.id === part.id ? { ...p, ...change } : p));
+    const next = ownProject({ ...before, schematic: { ...schematic, parts } });
+    assert.equal(next.pcb, before.pcb);
+    assertNativePCBArtworkUnchanged(before, next, projectSchematicSymbols);
+  };
+  check({ x: part.x + 1 });
+  assert.throws(() => check({ ref: 'R55' }), /cached outlines requires native Source/);
+  assert.throws(() => check({ value: '470' }), /cached outlines requires native Source/);
+  assert.throws(() => check({ id: project.id }), /cached outlines requires native Source/);
 });
 
 test('a render cache rejects missing named font and unsupported polygon records', () => {

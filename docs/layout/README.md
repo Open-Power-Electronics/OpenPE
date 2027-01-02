@@ -7,7 +7,7 @@ view does not create board data or dirty the project. New projects include an em
 solid adds the [Assembly file](../projects/assembly.md). Layout displays
 two to 32 ordered copper layers in [supported boards](../projects/electrical.md#electrical-file-compatibility). Manual stack
 creation offers two or four layers. Bounded manual editing covers embedded
-footprints, straight tracks, through vias, polygon zones and saved fills.
+footprints, straight tracks, through vias, [teardrops](zones.md#teardrops), polygon zones and saved fills.
 Loaded supported artwork, holes,
 pads, keepouts, dimensions and model transforms survive round trips. There is no
 general importer, autorouter or full KiCad manufacturing-rule implementation.
@@ -21,7 +21,7 @@ routing checks and export do not establish manufacturing readiness.
 | Start from a schematic | [Synchronization and locks](sync.md) · [Board objects and imported geometry](objects.md) |
 | Set up the editor | [Navigation](#layout-tools-and-navigation) · [Controls and camera](controls.md) · [Layers, airwires and tag connections](display.md) |
 | Place parts or change the outline | [Manual tools and Properties](placement.md) · [Draw a region](placement.md#drawing-a-closed-region) · [Grid and suggestions](placement.md#grid-and-placement) · [Custom component drawings](../components/publishing.md) |
-| Route copper | [Walk Around and track corners](routing.md) · [Connected footprint and track drag](drag.md) · [Saved zone fills](zones.md) |
+| Route copper | [Walk Around and track corners](routing.md) · [Connected footprint and track drag](drag.md) · [Teardrops](zones.md#teardrops) · [Saved zone fills](zones.md) |
 | Inspect results | [Measurement, annotations and PNG export](measurement.md) · [Assembly](../assembly/README.md) · [Layout DRC](../rules/drc.md) |
 | Integrate and verify | [Layout API](API.md) · [Rendering and workers](rendering.md) · [Examples and verification](verification.md) |
 
@@ -86,7 +86,7 @@ object actions that apply to the entire group.
 ## Shared Layout capabilities
 
 `core/layout-commands.ts` registers board reads/route previews and typed move,
-drag, rotate, flip, delete, duplicate, route, via, zone, fill, net and property
+drag, rotate, flip, delete, duplicate, route, via, zone, teardrop, fill, net and property
 commands. `layout.get` returns canonical board content/counts; `workbench.state`
 adds bounded presentation. Human/Agent operations share Core geometry, validation
 and one undo transaction. Runtime discovery defines exact IDs/schemas;

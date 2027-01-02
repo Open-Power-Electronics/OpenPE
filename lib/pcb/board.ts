@@ -2,7 +2,7 @@ import type { Circuit, Point } from '../circuit';
 import type { SchematicSymbols } from '../schematic/hierarchy';
 import {
   child,
-  parseOwnedSExpr,
+  parsePCBChunk,
   parseSExpr,
   quote as q,
   val,
@@ -414,7 +414,7 @@ export function requireSupportedPCBCopper(
     throw new Error(`${operation} is unavailable with native tables on a fabrication layer.`);
   if (hasPCBPhysicalBarcode(board.barcodes))
     throw new Error(`${operation} is unavailable with native barcodes on copper or Edge.Cuts.`);
-  if (!inspection && board.vias.some((via) => via.removeUnusedLayers))
+  if (!inspection && !refill && board.vias.some((via) => via.removeUnusedLayers))
     throw new Error(
       `${operation} is unavailable on boards with connection-dependent via copper layers.`,
     );
@@ -605,7 +605,11 @@ export function hasNativePCBTeardrops(board: PCB): boolean {
 }
 
 /** Native Source owns copper edits that the bounded editor cannot model. */
-export function assertImportedPCBCopperUnchanged(previous?: PCB | null, next?: PCB | null): void {
+export function assertImportedPCBCopperUnchanged(
+  previous?: PCB | null,
+  next?: PCB | null,
+  checkTeardrops?: (before: PCB, after: PCB) => void,
+): void {
   if (previous === next) return;
   if (previous?.zones !== next?.zones || previous?.footprints !== next?.footprints) {
     const edgeFills = (board?: PCB | null) =>
@@ -769,7 +773,10 @@ export function assertImportedPCBCopperUnchanged(previous?: PCB | null, next?: P
       throw new Error(
         'Copper edits on boards with native non-through, treated, or unassigned vias require native Source.',
       );
-    throw new Error('Copper edits on boards with native teardrops require native Source.');
+    if (teardrops && previous && next && checkTeardrops) return checkTeardrops(previous, next);
+    throw new Error(
+      'Use Teardrops to remove native teardrops before editing copper, or edit in Source.',
+    );
   }
 }
 
@@ -911,6 +918,30 @@ export function serializePCB(board: PCB, schematic: SchematicSymbols): string {
   return boardSource(board, schematic).source;
 }
 
+/** An inactive board retains its actual contours. Drop the parsed copies
+ * for replaced pours and their parent trees, keeping active records warm. */
+export function releasePCBFillTrees(board: PCB, next: PCB | null): object[] {
+  const removed: object[] = [];
+  if (board.zones !== next?.zones) {
+    const active = new Set(next?.zones);
+    for (const zone of board.zones)
+      if (zone.filledPolygons?.length && !active.has(zone)) removed.push(zone);
+  }
+  if (board.footprints !== next?.footprints) {
+    let active: Set<Footprint> | undefined;
+    for (const footprint of board.footprints) {
+      if (!footprint.zones?.some((zone) => zone.filledPolygons?.length)) continue;
+      active ??= new Set(next?.footprints);
+      if (!active.has(footprint)) removed.push(footprint);
+    }
+  }
+  if (removed.length) {
+    ownedBoardSources.delete(board);
+    for (const record of removed) ownedBoardChunks.delete(record);
+  }
+  return removed;
+}
+
 /** Private native assembly shares exact immutable record trees. Mutable callers
  * receive a fresh tree; public export continues to return the same text bytes. */
 export function materializedPCBTree(board: PCB, schematic: SchematicSymbols): SExpr {
@@ -932,8 +963,9 @@ export function* preparePCBTree(board: PCB, schematic: SchematicSymbols): Genera
     let node = chunk.tree;
     if (!node) {
       const source = chunk.source + (index ? '' : ')');
-      const parse = owned ? parseOwnedSExpr : parseSExpr;
-      node = parse(source, MAX_NATIVE_PCB_BYTES, MAX_NATIVE_PCB_NODES);
+      node = owned
+        ? parsePCBChunk(source)
+        : parseSExpr(source, MAX_NATIVE_PCB_BYTES, MAX_NATIVE_PCB_NODES);
       if (owned) {
         chunk.tree = node;
         pending += source.length;

@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ownProject } from '../../lib/project/immutable';
+import { ownProject, ownProjectData } from '../../lib/project/immutable';
+import { materializedCircuitTree, parseCircuitTree } from '../../lib/circuit';
 import { exampleProject } from '../../lib/project/example';
 import { serializeProject, validateProject, type Project } from '../../lib/project/model';
-import { child, children, quote, val } from '../../lib/kicad/sexpr';
+import { child, children, quote, val, type SExpr } from '../../lib/kicad/sexpr';
 
 function failure(project: Project): string {
   let message = '';
@@ -39,6 +40,52 @@ function multiUnitProject(): Project {
   second.unit = 2;
   return project;
 }
+
+test('owned symbol reads follow the current instance and library and never share editable fields', () => {
+  const sheet = multiUnitProject().schematic;
+  const [first] = sheet.parts;
+  const symbol = children(materializedCircuitTree(sheet), 'symbol')[0];
+  const instances = child(symbol, 'instances')!;
+  instances.push([
+    'project',
+    '"Shared"',
+    ['path', '"/Other"', ['reference', '"R42"'], ['unit', '2']],
+  ]);
+  const root = ownProjectData<SExpr>([
+    'kicad_sch',
+    ['version', '20231120'],
+    ['uuid', quote(sheet.id)],
+    ['lib_symbols', sheet.libraries[first.libId]],
+    symbol,
+  ]);
+  const read = (path?: string) => parseCircuitTree(root, path).parts[0];
+  assert.equal(read().ref, first.ref);
+  const other = read('/OTHER');
+  assert.equal(other.ref, 'R42');
+  assert.equal(other.unit, 2);
+  other.ref = 'Changed';
+  other.unit = 1;
+  assert.equal(read('/other').ref, 'R42');
+  assert.equal(read('/other').unit, 2);
+
+  const changed = [...root];
+  changed[3] = ownProjectData(['lib_symbols', exampleProject().schematic.libraries[first.libId]]);
+  assert.throws(() => parseCircuitTree(changed, '/other'), /unit is missing/);
+  changed[3] = ['lib_symbols'];
+  assert.throws(() => parseCircuitTree(changed, '/other'), /Missing embedded symbol/);
+  assert.equal(read().ref, first.ref);
+
+  const anonymous = ownProjectData([
+    ...root.slice(0, -1),
+    symbol.filter((node) => node !== child(symbol, 'uuid')),
+  ]);
+  assert.notEqual(parseCircuitTree(anonymous).parts[0].id, parseCircuitTree(anonymous).parts[0].id);
+  const mutable = structuredClone(root);
+  Object.freeze(child(mutable, 'symbol')!);
+  parseCircuitTree(mutable);
+  child(child(mutable, 'symbol')!, 'at')![1] = '42';
+  assert.equal(parseCircuitTree(mutable).parts[0].x, 42);
+});
 
 test('a sheet accepted without a PCB remains valid when later used for copper commits and global UUID checks', () => {
   const project = ownProject(exampleProject());

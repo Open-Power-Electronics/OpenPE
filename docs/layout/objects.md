@@ -104,11 +104,9 @@ retain the arc records. Copper-changing Workbench commands, routing previews,
 airwires, refill and PCB thermal, EMC and parasitics analysis require their own
 supported routing geometry.
 
-Native teardrop settings and their generated copper contours are preserved and
-shown with the saved copper. Active teardrops and generated teardrop zones keep
-their copper fixed during Workbench editing. Use KiCad to regenerate the
-teardrops after changing their routing or settings in native Source. Disabled
-settings alone do not restrict ordinary copper editing.
+Native teardrop settings and saved copper survive opening, Save and ordinary
+refill. [Teardrops](zones.md#teardrops) controls creation, replacement, removal
+and checked updates. Disabled settings alone do not restrict ordinary edits.
 
 Native length-tuning patterns retain supported settings and UUID references to
 their existing same-layer tracks. Their members keep accepted copper geometry.

@@ -683,19 +683,14 @@ try {
   assert.ok(docked.chat.width < before.chat.width && docked.editor.width < before.editor.width);
   assert.deepEqual(host.settings, { followUpMode: 'steer', conversationListPinned: true });
 
-  // The column shares the rail's surface, including the translucent sidebar setting.
-  for (const translucent of ['true', 'false'])
-    assert.equal(
-      await page.evaluate((value) => {
-        document.documentElement.dataset.translucentSidebar = value;
-        const paint = (node) => getComputedStyle(node).backgroundColor;
-        const list = document.querySelector('.conversation-column');
-        return (
-          paint(list.closest('.conversation-dock')) === paint(document.querySelector('.nav-rail'))
-        );
-      }, translucent),
-      true,
-    );
+  // The pinned conversation list and navigation rail share a surface.
+  assert.ok(
+    await page.evaluate(() => {
+      const paint = (selector) =>
+        getComputedStyle(document.querySelector(selector)).backgroundColor;
+      return paint('.conversation-dock:has(.conversation-column)') === paint('.nav-rail');
+    }),
+  );
 
   // Agent context names only the current project's conversations, once each, from their rings.
   await open(charger);

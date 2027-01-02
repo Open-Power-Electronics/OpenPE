@@ -12,6 +12,7 @@ import {
   polygonPath,
 } from '../lib/pcb/polygons.ts';
 import { fillCopperZones, planCopperFill } from '../lib/pcb/fill/solve.ts';
+import { preparePCBTeardrops, preparePCBTeardropsAsync } from '../lib/pcb/teardrop-edit.ts';
 import { applyPCBFillContours } from '../lib/pcb/fill/preparation.ts';
 import { packDisplayBoard } from '../components/layout/pcb-display-input.ts';
 import { analyzePCBConnectivity } from '../lib/pcb/connectivity.ts';
@@ -249,13 +250,48 @@ const independent = {
 const expectedZone = clipCopperZone(independent);
 assert.equal(expectedZone.length, 1);
 assert.equal(expectedZone[0].holes.length, 11);
-assert.deepEqual(await request('OpenPE copper zone', kernel, independent), expectedZone);
+const unclipped = { ...independent, priority: [] };
+assert.deepEqual(await request('OpenPE copper zone', kernel, [independent, unclipped]), [
+  expectedZone,
+  clipCopperZone(unclipped),
+]);
 const plan = planCopperFill(candidate);
 const commit = await request('OpenPE copper transaction', kernel, plan);
 assert.equal(commit.boardId, candidate.id);
 const solved = applyPCBFillContours(plan, commit.result.contours);
 assert.deepEqual(solved, fillCopperZones(candidate));
 checkDisplay(commit.result.display, solved);
+
+// A preview clips temporary flares with no display side effects. An ordinary
+// refill must preserve their exact contours and constrain the ground pour.
+const joint = structuredClone(basis);
+joint.vias = [
+  { id: uid(), netId: joint.tracks[0].netId, ...joint.tracks[0].start, diameter: 2, drill: 0.6 },
+];
+const teardropInput = { action: 'add', targets: ['via'] };
+const proposed = await preparePCBTeardropsAsync(
+  joint,
+  teardropInput,
+  undefined,
+  async (input) => {
+    const { result } = await request('OpenPE copper transaction', input);
+    assert.equal(result.display, undefined);
+    return result.contours;
+  },
+  new AbortController().signal,
+);
+assert.equal(proposed.counts.created, 1);
+assert.deepEqual(proposed, preparePCBTeardrops(joint, teardropInput));
+const fixedPlan = planCopperFill(proposed.board);
+const refill = await request('OpenPE copper transaction', kernel, fixedPlan);
+assert.deepEqual(
+  refill.result.contours.map(({ id }) => id),
+  [joint.zones[0].id],
+);
+const fixedBoard = applyPCBFillContours(fixedPlan, refill.result.contours);
+assert.deepEqual(fixedBoard, fillCopperZones(proposed.board));
+assert.deepEqual(fixedBoard.zones[1], proposed.board.zones[1]);
+checkDisplay(refill.result.display, fixedBoard);
 
 const input = {
   board: basis,

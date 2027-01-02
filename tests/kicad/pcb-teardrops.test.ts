@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ProjectCore } from '../../core/project-core';
 import { projectFromNativeFiles, projectNativeFiles } from '../../lib/kicad/project';
-import { fillCopperZones } from '../../lib/pcb/fill/solve';
+import { fillCopperZones, planCopperFill } from '../../lib/pcb/fill/solve';
 import { child, parseSExpr, val, writeSExpr } from '../../lib/kicad/sexpr';
 
 const boardName = 'Teardrops.kicad_pcb';
@@ -68,29 +68,27 @@ test('native teardrop settings and generated contours survive KiCad 10 Save and 
   assert.deepEqual(edited.zones, board.zones);
 });
 
-test('native teardrops prevent copper edits and refill without changing accepted Source', () => {
+test('native teardrops stay fixed during refill and block unreviewed route edits', () => {
   const core = new ProjectCore(open());
   const before = core.getSnapshot();
   const board = before.project!.pcb!;
   const tracks = board.tracks.map((track) => ({ ...track, width: 0.3 }));
-  assert.throws(
-    () => core.replaceBoard({ ...board, tracks }),
-    /native teardrops require native Source/,
-  );
+  assert.throws(() => core.replaceBoard({ ...board, tracks }), /native teardrops/i);
   assert.throws(
     () =>
       core.execute('layout.delete', {
         boardId: board.id,
         selection: [{ kind: 'track', id: tracks[0].id }],
       }),
-    /native teardrops require native Source/,
+    /native teardrops/i,
   );
   const footprints = board.footprints.map((footprint) => ({ ...footprint, x: footprint.x + 2 }));
   assert.throws(
     () => core.replaceBoard({ ...board, footprints }, undefined, 'footprint-position'),
-    /native teardrops require native Source/,
+    /native teardrops/i,
   );
-  assert.throws(() => fillCopperZones(board), /native teardrops requires KiCad/);
+  assert.deepEqual(fillCopperZones(board).zones, board.zones);
+  assert.throws(() => planCopperFill(board, board.zones[0].id), /Use Teardrops/);
   assert.equal(core.getSnapshot(), before);
   assert.equal(boardSource(core.getNativeFiles()), nativeBoard);
 });

@@ -21,7 +21,7 @@ import {
   type SpiceDeck,
   type SpiceTrace,
   type TransientConfig,
-} from './spice';
+} from './spice-circuit';
 import { transientOutputStep, validateTransientTiming } from './spice-timing';
 
 export const isFollower = (d: SpiceCircuit) =>

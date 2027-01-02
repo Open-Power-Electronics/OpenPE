@@ -3,7 +3,8 @@ import type { KiCadProjectFile } from '../kicad/project';
 
 // Keep a few indentation variants of internally owned geometry/text packets.
 // Caller-frozen data never enters this cache.
-const ownedNodeJson = new WeakMap<object, Map<number, string>>();
+type EncodedNode = { depth: number; text: string; older?: EncodedNode };
+const ownedNodeJson = new WeakMap<object, EncodedNode>();
 // Only native assembly registers exact owned final file packets after its
 // complete bundle checks. The one-shot closure retains merged syntax, not a PCB
 // or another whole escaped string beside the ordinary file-format cache.
@@ -73,23 +74,25 @@ function formatBody(document: unknown): string {
   const labels = new Map<string, string>();
   const format = (value: unknown, depth: number): string => {
     if (value === null || typeof value !== 'object') return JSON.stringify(value);
-    const reusable =
-      isOwnedProjectNode(value) &&
-      (Array.isArray(value)
-        ? value.length >= 8
-        : Object.keys(value).length > 2 ||
-          Object.values(value).some((item) => typeof item === 'string' && item.length >= 1024));
-    const cached = reusable ? ownedNodeJson.get(value)?.get(depth) : undefined;
-    if (cached !== undefined) {
+    const newest = ownedNodeJson.get(value);
+    for (let entry = newest; entry; entry = entry.older) {
+      if (entry.depth !== depth) continue;
       ownedNativeSourceJson.delete(value as KiCadProjectFile);
-      return cached;
+      return entry.text;
     }
+    const reusable =
+      newest ||
+      (isOwnedProjectNode(value) &&
+        (Array.isArray(value)
+          ? value.length >= 8
+          : Object.keys(value).length > 2 ||
+            Object.values(value).some((item) => typeof item === 'string' && item.length >= 1024)));
     const text = formatValue(value, depth);
     if (reusable) {
-      const entries = ownedNodeJson.get(value) ?? new Map<number, string>();
-      entries.set(depth, text);
-      while (entries.size > 3) entries.delete(entries.keys().next().value!);
-      ownedNodeJson.set(value, entries);
+      // Most nodes are written at one depth. Retain up to three without
+      // allocating a separate Map and backing store for every record.
+      if (newest?.older) newest.older.older = undefined;
+      ownedNodeJson.set(value, { depth, text, older: newest });
     }
     return text;
   };
@@ -130,7 +133,7 @@ function formatBody(document: unknown): string {
           row += (row ? ', ' : '') + point;
         }
         if (row) rows.push(row);
-        return '[\n' + rows.map((line) => next + line).join(',\n') + '\n' + indent + ']';
+        return '[\n' + next + rows.join(',\n' + next) + '\n' + indent + ']';
       }
       // Keep large cached subtrees intact while building the enclosing
       // arrays and objects. Joining at each level copies whole native files.

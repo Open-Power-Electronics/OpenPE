@@ -329,6 +329,7 @@ export const LayoutZoneFillDrawing = memo(function LayoutZoneFillDrawing({
 
 export const LayoutZoneOutlineDrawing = memo(function LayoutZoneOutlineDrawing({
   zoneId,
+  hasNet,
   layer,
   path,
   target,
@@ -336,6 +337,7 @@ export const LayoutZoneOutlineDrawing = memo(function LayoutZoneOutlineDrawing({
   selection,
 }: {
   zoneId: string;
+  hasNet?: boolean;
   layer: BoardLayer;
   path: string;
   target?: string;
@@ -344,7 +346,7 @@ export const LayoutZoneOutlineDrawing = memo(function LayoutZoneOutlineDrawing({
 }) {
   const selected = useLayoutSelection(selection, zoneId);
   return (
-    <g data-selection-id={zoneId}>
+    <g data-selection-id={zoneId} data-net-outline={hasNet || undefined}>
       {target && (
         <path
           d={target}

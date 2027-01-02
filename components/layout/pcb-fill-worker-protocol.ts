@@ -1,5 +1,6 @@
 import type { BoardZone, PCB } from '../../lib/pcb/board';
-import { pcbFillInputsChanged } from '../../lib/pcb/board';
+import { refreshTeardropAttachments } from '../../lib/pcb/teardrop-edit';
+import { hasNativePCBTeardrops, pcbFillInputsChanged } from '../../lib/pcb/board';
 import { ownProjectData } from '../../lib/project/immutable';
 import { filledCopperPolygons, polygonPath } from '../../lib/pcb/polygons';
 import { refreshPCBFill } from '../../lib/pcb/fill/solve';
@@ -59,13 +60,15 @@ const errorMessage = (error: unknown) =>
   (error instanceof Error ? error.message : String(error)).slice(0, 4096);
 
 function restoreUnchangedFills(basis: PCB, candidate: PCB): PCB {
-  if (pcbFillInputsChanged(basis, candidate)) return candidate;
+  const changed = pcbFillInputsChanged(basis, candidate);
+  if (changed && !hasNativePCBTeardrops(basis)) return candidate;
   const saved = new Map(
     [...basis.zones, ...basis.footprints.flatMap((footprint) => footprint.zones ?? [])].map(
       (zone) => [zone.id, zone.filledPolygons] as const,
     ),
   );
   const restore = (zone: BoardZone) => {
+    if (changed && !zone.teardrop) return zone;
     const filledPolygons = saved.get(zone.id);
     return zone.filledPolygons === undefined && filledPolygons !== undefined
       ? { ...zone, filledPolygons }
@@ -135,7 +138,11 @@ export function createPCBFillWorkerProcessor(
       if (candidate.id !== basis.id)
         throw new Error('Copper fill preview board no longer matches its basis.');
       const restored = restoreUnchangedFills(basis, candidate);
-      const board = calculations.refresh(basis, restored, true, rules);
+      const attached =
+        hasNativePCBTeardrops(basis) && pcbFillInputsChanged(basis, restored)
+          ? refreshTeardropAttachments(basis, restored, rules)
+          : restored;
+      const board = calculations.refresh(basis, attached, true, rules);
       const paths: [string, string][] = [...calculations.copper(board)].map(([id, polygons]) => [
         id,
         calculations.path(polygons),

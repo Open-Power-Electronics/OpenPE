@@ -1,11 +1,6 @@
 import { passiveValue } from '../../../lib/passive-value';
 import { libraries, type Circuit, type Part } from '../../../lib/circuit';
-import {
-  displayPartValue,
-  partFields,
-  partFootprint,
-  unitPins,
-} from '../../../lib/library/catalog';
+import { displayPartValue, partFields, partFootprint } from '../../../lib/library/catalog';
 import { primitiveInitialCondition } from '../../../lib/simulation/initial-conditions';
 import {
   activePassiveModel,
@@ -13,16 +8,21 @@ import {
   effectiveSimulationModelFields,
 } from '../../../lib/simulation/model-source';
 import { child, children, val } from '../../../lib/kicad/sexpr';
+import { isOwnedCircuit, ownProjectData } from '../../../lib/project/immutable';
 import {
   spiceLibrary,
-  spicePinSignature,
+  spiceUnitPins,
   spiceNoConnectPins,
   spiceNets,
   type SpiceCircuit,
   type SpiceDeck,
   type SpiceTrace,
   type TransientConfig,
-} from './spice';
+} from './spice-circuit';
+import {
+  emcFlybackCapacitors as capacitors,
+  emcFlybackResistors as resistors,
+} from './emc-flyback-parts';
 import { transientOutputStep, validateTransientTiming } from './spice-timing';
 import { simulationSourceExpression } from '../../../lib/simulation/source-parameters';
 import { participatesInSimulation } from '../../../lib/simulation/participation';
@@ -33,58 +33,6 @@ import {
   emcFlybackInitialNodeGroups,
 } from '../../../lib/emc-flyback-initial-state';
 
-export const isEmcFlyback = (d: Circuit) =>
-  d.parts.some((p) => p.libId === 'EMC_Demo:Wurth_750311591');
-export const emcFlybackResistors = [
-  'R1',
-  'R2',
-  'R3',
-  'R4',
-  'R5',
-  'R6',
-  'R7',
-  'R8',
-  'R9',
-  'R10',
-  'R11',
-  'R13',
-  'R14',
-  'R15',
-  'R16',
-  'R17',
-  'R18',
-  'R19',
-  'R20',
-  'R21',
-  'R22',
-];
-export const emcFlybackCapacitors = [
-  'C1',
-  'C2',
-  'C3',
-  'C4',
-  'C5',
-  'C6',
-  'C7',
-  'C8',
-  'C9',
-  'C10',
-  'C11',
-  'C12',
-  'C13',
-  'C14',
-  'C15',
-  'C16',
-  'C18',
-  'C19',
-  'C20',
-  'C21',
-  'C22',
-  'C23',
-  'C24',
-];
-const resistors = emcFlybackResistors;
-const capacitors = emcFlybackCapacitors;
 const sources = new Set(['V1', 'V2', 'I1']);
 const virtualResistors = new Set(['R21', 'R22']);
 const inductors = ['L1', 'L2'];
@@ -122,27 +70,35 @@ function value(p: Part, kind: 'R' | 'C' | 'L', explicit = false) {
   const text = (explicit ? displayPartValue(p) : p.value).trim().split(/\s+/)[0];
   return passiveValue(kind === 'R' ? text.replace(/R$/i, '') : text, kind);
 }
-function validate(circuit: SpiceCircuit) {
+const flagViews = new WeakMap<SpiceCircuit, SpiceCircuit>();
+function modeledCircuit(circuit: SpiceCircuit) {
   // The official single-pin ERC flag is a declaration with no simulation stamp.
   // Validate all modeled pins and their connections against the same profile.
   const flagId = 'power:PWR_FLAG';
-  const d =
-    JSON.stringify(circuit.libraries[flagId]) === JSON.stringify(libraries[flagId])
-      ? {
-          ...circuit,
-          parts: circuit.parts.filter(
-            (part) =>
-              !(
-                part.libId === flagId &&
-                /^#FLG\d+$/.test(part.ref) &&
-                part.value === 'PWR_FLAG' &&
-                !participatesInSimulation(part) &&
-                !partFootprint(part)
-              ),
-          ),
-        }
-      : circuit;
-  const expectedReferences = new Set(profile.parts.map(({ ref }) => ref));
+  if (JSON.stringify(circuit.libraries[flagId]) !== JSON.stringify(libraries[flagId])) return circuit;
+  const cached = flagViews.get(circuit);
+  if (cached) return cached;
+  const parts = circuit.parts.filter(
+    (part) =>
+      !(
+        part.libId === flagId &&
+        /^#FLG\d+$/.test(part.ref) &&
+        part.value === 'PWR_FLAG' &&
+        !participatesInSimulation(part) &&
+        !partFootprint(part)
+      ),
+  );
+  if (parts.length === circuit.parts.length) return circuit;
+  const filtered = { ...circuit, parts };
+  if (!isOwnedCircuit(circuit)) return filtered;
+  const owned = ownProjectData(filtered);
+  flagViews.set(circuit, owned);
+  return owned;
+}
+
+const expectedReferences = new Set(profile.parts.map(({ ref }) => ref));
+function validate(circuit: SpiceCircuit) {
+  const d = modeledCircuit(circuit);
   if (
     d.parts.filter((part) => participatesInSimulation(part) || expectedReferences.has(part.ref))
       .length !== profile.parts.length
@@ -150,19 +106,20 @@ function validate(circuit: SpiceCircuit) {
     throw new Error('EMC Flyback simulation requires the complete bundled simulation circuit.');
   const groups = new Map<string, string[]>();
   const nets = spiceNets(d, zeroNames);
+  const byRef = new Map<string, Part | undefined>();
+  for (const part of d.parts) byRef.set(part.ref, byRef.has(part.ref) ? undefined : part);
   for (const expected of profile.parts) {
-    const matches = d.parts.filter((p) => p.ref === expected.ref);
-    const p = matches[0];
-    if (matches.length !== 1 || p.libId !== expected.libId || (p.unit || 1) !== 1)
+    const p = byRef.get(expected.ref);
+    if (!p || p.libId !== expected.libId || (p.unit || 1) !== 1)
       throw new Error(`${expected.ref}: restore the bundled EMC Flyback symbol and reference.`);
     assertSimulationModelConfiguration(p);
-    if (partFields(p)['OpenPE.ModelSource'] === 'basic' && !configurable.has(p.ref))
+    const initial = partFields(p);
+    if (initial['OpenPE.ModelSource'] === 'basic' && !configurable.has(p.ref))
       throw new Error(`${p.ref}: retain this device's reviewed EMC Flyback model.`);
     if (!participatesInSimulation(p) !== expected.excluded)
       throw new Error(
         `${p.ref}: this bounded EMC Flyback model requires the original simulation participation.`,
       );
-    const initial = partFields(p);
     const model = activePassiveModel(initial);
     if (model && !resistors.includes(p.ref) && !capacitors.includes(p.ref))
       throw new Error(`${p.ref}: this EMC Flyback device requires its original model.`);
@@ -174,8 +131,8 @@ function validate(circuit: SpiceCircuit) {
       throw new Error(
         `${p.ref}: this initial condition is not supported by the EMC Flyback device.`,
       );
-    const pins = unitPins(spiceLibrary(d, p), p.unit || 1);
-    if (spicePinSignature(pins) !== expected.pins)
+    const { pins, signature } = spiceUnitPins(spiceLibrary(d, p), p.unit || 1);
+    if (signature !== expected.pins)
       throw new Error(`${p.ref}: modified electrical pin definitions are not supported.`);
     const simulation = Object.fromEntries(
       Object.entries(

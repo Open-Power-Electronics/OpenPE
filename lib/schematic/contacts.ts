@@ -18,6 +18,11 @@ export function schematicAnchors(limitError: string | null) {
     parents.push(index);
     return index;
   };
+  return { points, add, ...schematicJoins(parents) };
+}
+
+/** A caller can start with a private copy of an existing partition. */
+export function schematicJoins(parents: number[]) {
   const root = (i: number): number => {
     while (parents[i] !== i) {
       parents[i] = parents[parents[i]];
@@ -28,7 +33,7 @@ export function schematicAnchors(limitError: string | null) {
   const join = (a: number, b: number) => {
     parents[root(a)] = root(b);
   };
-  return { points, add, root, join };
+  return { root, join };
 }
 
 /** A cell filters candidates only. Long spans stay in wire order without

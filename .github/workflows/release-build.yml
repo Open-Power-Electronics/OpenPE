@@ -12,7 +12,7 @@ on:
       expected_version:
         description: Package version to verify before building
         required: true
-        default: '0.3.2'
+        default: '0.3.3'
         type: string
 
 permissions:

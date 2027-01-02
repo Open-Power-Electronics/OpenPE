@@ -12,7 +12,7 @@ import { createLibraryPart, partFields, unitPins } from '../../../lib/library/ca
 import { child, children, parseSExpr, quote, val } from '../../../lib/kicad/sexpr';
 import { moveSelection } from '../../../lib/schematic/edit';
 import { onWire, samePoint } from '../../../lib/schematic/wiring';
-import { spiceNets, spicePinSignature } from '../../../plugins/spice-simulation/domain/spice';
+import { spiceNets, spicePinSignature } from '../../../plugins/spice-simulation/domain/spice-circuit';
 import models from '../../../resources/reference-models-lock.json';
 import { lm2596AdjustableDerivedModel, lm2596SourceModel } from '../../../lib/reference-models';
 
@@ -423,4 +423,22 @@ export function referenceProfile(d: Circuit, id: string, title: string, modelId:
     initialConditions: modelId !== 'reference-tps61046',
     magnetic: modelId === 'reference-lm25017' ? { ref: 'L1' } : undefined,
   };
+}
+
+/** Preserve every instance in sheet order and store identical definitions once. */
+export function referenceSimulationResource(profiles: ReturnType<typeof referenceProfile>[]) {
+  const indices = new Map<string, number>();
+  const definitions: Omit<(typeof profiles)[number]['parts'][number], 'ref' | 'value'>[] = [];
+  const entries = profiles.map((profile) => ({
+    ...profile,
+    parts: profile.parts.map(({ ref, value, ...definition }) => {
+      const key = JSON.stringify(definition);
+      if (!indices.has(key)) {
+        indices.set(key, definitions.length);
+        definitions.push(definition);
+      }
+      return { ref, definition: indices.get(key)!, value };
+    }),
+  }));
+  return JSON.stringify({ definitions, profiles: entries }, null, 2) + '\n';
 }

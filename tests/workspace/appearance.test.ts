@@ -196,8 +196,6 @@ test('appearance persists across service origins without creating or changing pr
     customized.uiSize = 18;
     customized.contentSize = 22;
     customized.codeSize = 16;
-    customized.translucentSidebar = true;
-    customized.sidebarOpacity = 70;
     customized.fullWidth = true;
     customized.smartPunctuation = true;
     customized.motion = 'full';
@@ -216,11 +214,16 @@ test('appearance persists across service origins without creating or changing pr
       codeFont: 'consolas',
       codeStyle: 'medium',
     };
-    assert.equal((await request(customized)).status, 200);
+    // The v1 storage fields must round-trip without affecting either theme.
+    const savedProfile = { ...customized, translucentSidebar: true, sidebarOpacity: 70 };
+    assert.equal((await request(savedProfile)).status, 200);
     const nextServer = await startServer({ dataDir: dir });
     await server.close();
     server = nextServer;
-    assert.deepEqual(await (await request()).json(), customized);
+    const restored = await (await request()).json();
+    assert.deepEqual(restored, savedProfile);
+    for (const mode of ['light', 'dark'] as const)
+      assert.deepEqual(appearanceVariables(restored, mode), appearanceVariables(customized, mode));
     assert.equal(await readFile(path.join(dir, 'openpe-workspace-v2.json'), 'utf8'), recovery);
     await writeFile(path.join(dir, 'appearance-v1.json'), '{broken');
     assert.equal((await request()).status, 500);

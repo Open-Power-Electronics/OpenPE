@@ -482,7 +482,7 @@ const CanvasAnnotations = forwardRef<CanvasAnnotationsHandle, Props>(
             undefined,
             !annotations.length && !current,
           )}
-          {iconButton('Exit annotation mode', <X size={17} />, () => {
+          {iconButton('Exit annotation mode', <X className="toolbar-exit-icon" size={17} />, () => {
             if (closeEditor()) onExit();
           })}
         </div>

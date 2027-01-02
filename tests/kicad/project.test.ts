@@ -80,6 +80,26 @@ test('import parses and retains exactly the native text it validated', () => {
   assert.throws(() => serializeNativeProject(input), /valid JSON/);
 });
 
+test('each synchronous snapshot checks the current model and complete native set', () => {
+  const project = projectFromNativeFiles(nativeFixture());
+  const expected = serializeProject(project);
+  Object.freeze(project);
+  const part = project.schematic.parts[0];
+  const id = part.id;
+  part.id = project.id;
+  assert.throws(() => serializeProject(project), /duplicate UUID/i);
+  part.id = id;
+  const files = project.nativeFiles!.files;
+  files.push({ ...files[0] });
+  assert.throws(() => serializeProject(project), /duplicate file/i);
+  files.pop();
+  assert.equal(serializeProject(project), expected);
+  part.x += 1.27;
+  const changed = serializeProject(project);
+  assert.notEqual(changed, expected);
+  assert.deepEqual(JSON.parse(changed).nativeFiles, projectNativeFiles(project));
+});
+
 test('native boards round-trip more than ten thousand straight track records', () => {
   const bundle = nativeFixture();
   const file = bundle.files.find(({ name }) => name.endsWith('.kicad_pcb'))!;
@@ -1297,6 +1317,31 @@ test('private native snapshots do not certify foreign frozen projects or stale s
   caller.nativeFiles!.files.find((file) => file.name.endsWith('.kicad_sch'))!.source += ')';
   assert.throws(() => projectNativeFilesSnapshot(caller), /trailing/);
   assert.throws(() => serializeProject(caller), /trailing/);
+});
+
+test('Save as folds only matching native filenames and library prefixes', () => {
+  const bundle = nativeFixture();
+  const names = [
+    ['FiLtEr.KICAD_SYM', 'New.kicad_sym'],
+    ['Symbols/FILTER.kicad_sym', 'symbols/New.kicad_sym'],
+    ['FILTER.Pretty/R_1.kicad_mod', 'New.pretty/R_1.kicad_mod'],
+    ['Footprints/filter.pretty/R_2.kicad_mod', 'footprints/New.pretty/R_2.kicad_mod'],
+    ['filter-extra.pretty/R_3.kicad_mod', 'filter-extra.pretty/R_3.kicad_mod'],
+    ['other/filter.pretty/R_4.kicad_mod', 'other/filter.pretty/R_4.kicad_mod'],
+  ];
+  for (const [name] of names)
+    bundle.files.push({
+      name,
+      source: name.endsWith('.kicad_mod')
+        ? '(footprint "R" (version 20241229) (layer "F.Cu"))\r\n'
+        : '(kicad_symbol_lib (version 20241209))\n',
+    });
+  const project = ownProject(projectFromNativeFiles(bundle));
+  const saved = projectNativeFilesSnapshot(project, 'New.kicad_pro');
+  for (const [before, after] of names) {
+    const original = bundle.files.find((file) => file.name === before)!;
+    assert.deepEqual(saved.files.find((file) => file.name === after), { ...original, name: after });
+  }
 });
 
 test('renamed native packets retain local byte validation across schematic pose edits without exposing cached wrappers', () => {

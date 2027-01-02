@@ -65,6 +65,26 @@ test('featured routes use exact horizontal, vertical and 45 degree copper on the
   }
 });
 
+test('ADP1074 refills its planes around 150 fixed teardrops without editing any via or losing native undo', async () => {
+  const project = projectFromNativeFiles(await native('adp1074-forward'));
+  const core = new ProjectCore(project);
+  const board = core.getSnapshot().project!.pcb!;
+  const original = core.getNativeFiles();
+  const fixed = (pcb: typeof board) => pcb.zones.filter((z) => z.teardrop);
+  assert.equal(fixed(board).length, 150);
+  assert.ok(board.vias.some((v) => v.removeUnusedLayers));
+  core.execute('layout.fill', { boardId: board.id });
+  const result = core.getSnapshot().project!.pcb!;
+  assert.deepEqual(fixed(result), fixed(board));
+  assert.deepEqual(result.vias, board.vias);
+  assert.equal(core.getSnapshot().undoDepth, 1);
+  const reopened = projectFromNativeFiles(core.getNativeFiles()).pcb!;
+  assert.deepEqual(fixed(reopened), fixed(board));
+  assert.deepEqual(reopened.vias, board.vias);
+  assert.ok(core.undo());
+  assert.deepEqual(core.getNativeFiles(), original);
+});
+
 test('ADP1074 retains teardrops and gives T1 a clear courtyard and disjoint STEP solids', async (t) => {
   const project = projectFromNativeFiles(await native('adp1074-forward'));
   const board = project.pcb!;

@@ -642,7 +642,7 @@ export default function ProjectHistoryView({
               aria-keyshortcuts="Escape"
               onClick={onClose}
             >
-              <X size={17} aria-hidden />
+              <X className="toolbar-exit-icon" size={17} aria-hidden />
             </button>
           </>
         }

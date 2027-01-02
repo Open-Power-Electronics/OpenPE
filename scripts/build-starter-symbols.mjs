@@ -18,13 +18,14 @@ const ids = [
 ];
 const service = createLibraryService({ dataDir: '.openpe/library-build' });
 try {
-  const symbols = {};
+  const records = [];
   for (const id of ids) {
     const detail = await service.request({ action: 'detail', kind: 'symbols', id });
     if (detail.error) throw new Error(`${id}: ${detail.error}`);
-    symbols[id] = detail.symbol;
+    if (!Array.isArray(detail.symbol)) throw new Error(`${id}: missing symbol definition`);
+    records.push(`  ${JSON.stringify(id)}: ${JSON.stringify(detail.symbol)}`);
   }
-  await writeFile('lib/kicad/starter-symbols.json', JSON.stringify(symbols, null, 2) + '\n');
+  await writeFile('lib/kicad/starter-symbols.json', `{\n${records.join(',\n')}\n}\n`);
   console.log(`Embedded ${ids.length} unmodified KiCad symbols for examples and Agent aliases.`);
 } finally {
   service.close();

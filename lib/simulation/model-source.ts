@@ -1,7 +1,7 @@
 import type { Circuit, Part } from '../circuit';
 import { partFields, unitPins } from '../library/catalog';
 import { child, val } from '../kicad/sexpr';
-import references from '../reference-simulation.json';
+import { definitions as referenceDefinitions } from '../reference-simulation.json';
 
 type SimulationModelSource = 'basic' | 'external';
 type BasicSimulationKind = 'R' | 'C' | 'L' | 'V' | 'I' | 'D' | 'Q' | 'M';
@@ -22,15 +22,18 @@ export function activePassiveModel(
     : undefined;
 }
 type BasicDefinition = {
-  libId: string;
   kind: string;
   sim: Partial<Record<string, string>>;
+  libId: string;
   modelId: string;
   modelName: string;
 };
-const definitions = (references.profiles as { parts: BasicDefinition[] }[]).flatMap(
-  (profile) => profile.parts,
-);
+const definitions = new Map<string, BasicDefinition[]>();
+for (const definition of referenceDefinitions) {
+  const models = definitions.get(definition.libId) ?? [];
+  models.push(definition);
+  definitions.set(definition.libId, models);
+}
 
 /** Current native KiCad bindings define the mode unless an explicit override is stored. */
 export function simulationModelSource(fields: Record<string, string>): SimulationModelSource {
@@ -60,12 +63,13 @@ export function basicSimulationKind(part: Pick<Part, 'libId'>): BasicSimulationK
     const kind = part.libId.split(':')[1][0];
     return kind as 'R' | 'C' | 'L';
   }
-  const definition = definitions.find(
-    (candidate) =>
-      candidate.libId === part.libId &&
-      (['R', 'C', 'L', 'V'].includes(candidate.kind) ||
-        (['D', 'Q', 'M'].includes(candidate.kind) && !candidate.modelId && !candidate.modelName)),
-  );
+  const definition = definitions
+    .get(part.libId)
+    ?.find(
+      (candidate) =>
+        ['R', 'C', 'L', 'V'].includes(candidate.kind) ||
+        (['D', 'Q', 'M'].includes(candidate.kind) && !candidate.modelId && !candidate.modelName),
+    );
   return definition ? (definition.kind as BasicSimulationKind) : null;
 }
 
@@ -97,7 +101,7 @@ export function canSelectPassiveSimulationModel(
 export function reviewedSimulationDevice(part: Pick<Part, 'libId'>): string | null {
   if (part.libId === 'Transistor_FET:IRF540N' || part.libId === 'Transistor_FET:IRF520N')
     return 'NMOS';
-  const candidates = definitions.filter((definition) => definition.libId === part.libId);
+  const candidates = definitions.get(part.libId) ?? [];
   const devices = [
     ...new Set(
       candidates
@@ -118,8 +122,7 @@ export function reviewedSimulationPins(part: Pick<Part, 'libId'>): string | null
   if (part.libId === 'Transistor_FET:IRF520N') return '1=G 2=D 3=S';
   const mappings = [
     ...new Set(
-      definitions
-        .filter((definition) => definition.libId === part.libId)
+      (definitions.get(part.libId) ?? [])
         .map((definition) => definition.sim['Sim.Pins'])
         .filter((pins): pins is string => !!pins),
     ),
@@ -166,10 +169,10 @@ export function effectiveSimulationModelFields(
   fields: Record<string, string>,
   reviewedDefaults?: Record<string, string>,
 ): Record<string, string> {
-  simulationModelSource(fields);
+  const source = simulationModelSource(fields);
   const result = { ...fields };
   if (
-    simulationModelSource(fields) === 'basic' &&
+    source === 'basic' &&
     ['V', 'I'].includes(basicSimulationKind(part) || '') &&
     fields['OpenPE.SourceType']
   )
@@ -180,9 +183,7 @@ export function effectiveSimulationModelFields(
   for (const name of ['Sim.Library', 'Sim.Name', 'Sim.Device', 'Sim.Type', 'Sim.Pins'])
     delete result[name];
   const kind = basicSimulationKind(part) ?? passive!;
-  const definition = definitions.find(
-    (candidate) => candidate.libId === part.libId && candidate.kind === kind,
-  );
+  const definition = definitions.get(part.libId)?.find((candidate) => candidate.kind === kind);
   const defaults =
     reviewedDefaults ??
     definition?.sim ??

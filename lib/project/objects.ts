@@ -107,13 +107,16 @@ function ordered<T extends { order: number }>(items: T[], name: string): Omit<T,
 }
 const vector = (value: { x: number; y: number; z: number }, n: number) =>
   value.x === n && value.y === n && value.z === n;
-const ownedPackedFootprints = new WeakMap<Footprint, ObjectFootprint>();
-function packFootprint(footprint: Footprint, order: number): ObjectFootprint {
+const ownedPackedFootprints = new WeakMap<Footprint, BoardFootprint>();
+function packFootprint(footprint: Footprint, order: number, onBoard = false): BoardFootprint {
+  // Root components own their link implicitly. Board-level footprints from
+  // other sheets must keep the explicit link, even when their order matches.
+  const symbolId = onBoard && footprint.symbolId ? footprint.symbolId : undefined;
   const reusable = isOwnedProjectNode(footprint);
   const cached = reusable ? ownedPackedFootprints.get(footprint) : undefined;
-  if (cached?.order === order) return cached;
+  if (cached?.order === order && cached.symbolId === symbolId) return cached;
   const { symbolId: _symbolId, models, ...body } = footprint;
-  const result: ObjectFootprint = {
+  const result: BoardFootprint = {
     ...body,
     order,
     ...(models
@@ -129,6 +132,7 @@ function packFootprint(footprint: Footprint, order: number): ObjectFootprint {
           }),
         }
       : {}),
+    ...(symbolId ? { symbolId } : {}),
   };
   if (reusable) {
     const owned = ownProjectData(result);
@@ -159,7 +163,7 @@ const ownedAttachedComponents = new WeakMap<
   Component,
   { footprints: ObjectFootprint[]; component: ObjectComponent }
 >();
-const ownedBoardNetworks = new WeakMap<PCB, Map<string, NonNullable<ObjectNet['pcb']>>>();
+const ownedBoardNetworks = new WeakMap<PCB, ObjectNet[]>();
 const ownedCopperRecords = new WeakMap<object, { order: number; packet: object }>();
 const ownedNetPackets = new WeakMap<object, NonNullable<ObjectNet['pcb']>>();
 function packCopper<T extends { netId: string | null }>(
@@ -370,7 +374,7 @@ export function groupProjectDocument(
     const cachedNetworks = shareGeometry && board ? ownedBoardNetworks.get(board) : undefined;
     const networks: ObjectNet[] = (board?.nets ?? []).map((net, order) => ({
       ...net,
-      pcb: cachedNetworks?.get(net.id) ?? { order },
+      pcb: cachedNetworks?.[order].pcb ?? { order },
     }));
     const byId = new Map(networks.map((net) => [net.id, net]));
     const positions = {
@@ -406,14 +410,21 @@ export function groupProjectDocument(
             const net = byId.get(item.netId)!;
             ((net.pcb![key] ??= []) as unknown[]).push(packCopper(item, order));
           });
-      if (shareGeometry && !cachedNetworks) {
-        const packets = new Map<string, NonNullable<ObjectNet['pcb']>>();
-        for (const net of networks)
-          if (net.pcb) {
-            net.pcb = retainNetPacket(board.nets[net.pcb.order], net.pcb);
-            packets.set(net.id, net.pcb);
+      if (shareGeometry) {
+        // Only the board prefix has a fixed order. Recompute the physical
+        // joins above before reusing a complete net with its exact drawing.
+        const packets = cachedNetworks ?? [];
+        for (let i = 0; i < board.nets.length; i++) {
+          const previous = cachedNetworks?.[i];
+          const net = networks[i];
+          if (previous && previous.schematic === net.schematic) networks[i] = previous;
+          else {
+            if (!previous) net.pcb = retainNetPacket(board.nets[i], net.pcb!);
+            packets[i] = ownProjectData(net);
+            networks[i] = packets[i];
           }
-        ownedBoardNetworks.set(board, packets);
+        }
+        if (!cachedNetworks) ownedBoardNetworks.set(board, packets);
       }
     }
     if (networks.length) result.nets = networks;
@@ -431,8 +442,7 @@ export function groupProjectDocument(
       const rootIds = new Set(root.map(({ id }) => id));
       const footprints: BoardFootprint[] = pcb.footprints.flatMap((footprint, order) => {
         if (footprint.symbolId && rootIds.has(footprint.symbolId)) return [];
-        const packed = packFootprint(footprint, order);
-        return [footprint.symbolId ? { ...packed, symbolId: footprint.symbolId } : packed];
+        return [packFootprint(footprint, order, true)];
       });
       const tracks = unlinkedCopper(pcb.tracks);
       const arcTracks = unlinkedCopper(pcb.arcTracks);

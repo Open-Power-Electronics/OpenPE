@@ -86,9 +86,10 @@ Registration additionally supplies `handler(input, context)`, optional `availabl
 
 The numeric schema subset includes positive finite `multipleOf`, using the document
 validators' four-decimal quotient tolerance for binary division noise. PCB
-property schemas in [`core/layout-property-schemas.json`](../../core/layout-property-schemas.json)
-are generated from the canonical definitions in `scripts/build-format.mjs`;
-local nonrecursive references are expanded before registration. Complete Core
+property schemas in [`core/layout-property-schemas.ts`](../../core/layout-property-schemas.ts)
+are generated from the canonical definitions in `scripts/build-format.mjs`.
+Repeated shapes use functions that return independent objects. Generation
+checks the expanded JSON against every canonical field before registration. Complete Core
 validation still checks object associations, aggregate limits and native geometry.
 
 Inputs/results must be finite JSON. Defaults are 32 MiB per input/result, nesting depth at most 128, 64 KiB per event and 256 retained events. Host options can change `maxDataBytes`, `maxEventBytes`, `eventLimit` (clamped to 1–2,000), `now` and `revision`. Inputs use the bounded interpreted JSON Schema subset in [`api/capability-schema.ts`](../../api/capability-schema.ts); unsupported keywords fail registration. Results are checked as bounded JSON; there is no registered output-schema field.

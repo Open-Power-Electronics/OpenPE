@@ -6,18 +6,18 @@ import styles from './HomeUpdateNotice.module.css';
 
 const highlightsByVersion: Readonly<Record<string, readonly { title: string; detail: string }[]>> =
   {
-    '0.3.2': [
+    '0.3.3': [
       {
-        title: 'Example projects',
-        detail: 'Open a child sheet from the project tree to inspect one circuit at a time.',
+        title: 'Altium Designer import',
+        detail: 'Review supported sheets and boards before importing them into a new project.',
       },
       {
-        title: 'Agent messages',
-        detail: 'One button switches between Send, Queue, Steer and Stop as you type.',
+        title: 'Split editor',
+        detail: 'View the schematic and board side by side with a shared undo history.',
       },
       {
-        title: 'Layout',
-        detail: 'Changing a copper fill color can now reuse the existing drawing geometry.',
+        title: 'Teardrops',
+        detail: 'Add or remove teardrops on one net or across the board.',
       },
     ],
   };

@@ -226,27 +226,29 @@ export default function Home({
                 }}
               />
             </div>
-            {sections
-              .filter((section) => section.id !== 'reference-heading')
-              .map((section) => (
-                <HomeProjectSection
-                  key={section.id}
-                  columns={homeColumns}
-                  title={section.title}
-                  entries={section.examples}
-                  starred={section.id === 'example-heading' ? starred : undefined}
-                  additional={section.id === 'example-heading' ? additionalExamples : undefined}
-                  isStarred={isStarred}
-                  onToggleStar={toggleStar}
-                  active={contentActive}
-                  recent={section.id === 'recent-heading'}
-                  revision={revision}
-                  loadPreview={loadPreview}
-                  onOpen={onExample}
-                  onRename={onRenameRecent}
-                  onError={setActionError}
-                />
-              ))}
+            <div className="home-projects">
+              {sections
+                .filter((section) => section.id !== 'reference-heading')
+                .map((section) => (
+                  <HomeProjectSection
+                    key={section.id}
+                    columns={homeColumns}
+                    title={section.title}
+                    entries={section.examples}
+                    starred={section.id === 'example-heading' ? starred : undefined}
+                    additional={section.id === 'example-heading' ? additionalExamples : undefined}
+                    isStarred={isStarred}
+                    onToggleStar={toggleStar}
+                    active={contentActive}
+                    recent={section.id === 'recent-heading'}
+                    revision={revision}
+                    loadPreview={loadPreview}
+                    onOpen={onExample}
+                    onRename={onRenameRecent}
+                    onError={setActionError}
+                  />
+                ))}
+            </div>
           </div>
         </div>
         {contentActive && <HomeUpdateNotice />}

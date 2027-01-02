@@ -25,6 +25,16 @@ accepted sheet tree with the [shared hierarchy connectivity](../layout/sync.md#p
 Voltage and current targets retain their native object IDs. Existing model,
 profile, timing and saved-destination requirements still apply.
 
+For one internally owned immutable sheet, a successful physical contact search
+can serve both support checks and deck generation. Each call starts with a
+private copy of the contact groups before applying labels and model grounds.
+Node names and probes belong to that call. Hierarchical contacts also require
+the same ordered sheet identities, names, parents and block IDs. Page wrappers
+are checked on every call. Mutable or changed sheets repeat the bounded search.
+Open terminal lists come from the same immutable sheet and are copied before
+sorting across sheets. All compiler paths still check the applicable model
+bindings and circuit profile.
+
 Run uses the complete accepted circuit and its explicit `exclude_from_sim`
 settings. [Board inclusion](../schematic/README.md#real-and-virtual-sections) and
 Footprint assignment do not determine SPICE participation or model support.

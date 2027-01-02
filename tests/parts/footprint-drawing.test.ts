@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import schemas from '../../core/layout-property-schemas.json';
+import schemas from '../../core/layout-property-schemas';
 import { compileCapabilitySchema } from '../../api/capability-schema';
 import { createPart, pinPositions, uid } from '../../lib/circuit';
 import { createEmptyPCB } from '../../lib/pcb/layout';
