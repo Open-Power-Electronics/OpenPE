@@ -64,15 +64,26 @@ maintainer explicitly requests a prerelease.
    The runner workspace and `RUNNER_TEMP` can be on [ReFS](https://github.com/actions/runner-images/issues/15315).
 3. Check the shared kernel job, all three packaging jobs and the verification
    job. The latter downloads each artifact separately and compares the SHA-256
-   sums of all four installers with the uploaded manifests. For local review, download one
-   `OpenPE-<version>-<platform>` artifact per platform. Each includes
-   `SHA256SUMS`. Verify the four installers against their respective checksum
-   files and job summaries. Extract each artifact into its own directory so
-   one checksum file cannot overwrite another.
-4. After approval, tag the exact reviewed commit as `v<version>`. Attach the
-   four installers and include the verified SHA-256 values in the release
-   notes. GitHub supplies the two source archives. Leave workflow-only files,
-   including the shared kernel module, off the public asset list.
+   sums of all four installers with the uploaded manifests. Review the build
+   and its checksums before approving publication.
+4. After approval, run [Publish desktop release](../../.github/workflows/release-publish.yml)
+   manually on `main`. Enter the numeric `version`, the release build's
+   `build_run_id` from its Actions URL and its full 40-character `source_sha`.
+   The build must have run on `main` with successful push CI. Run publication
+   while its artifacts are available and the npm manifests on `main` still
+   match the version.
+
+The [publisher](../../scripts/release-publish.mjs) downloads the three platform
+artifacts on the GitHub runner and checks each installer against its
+`SHA256SUMS`. It tags the reviewed source commit, reads its release notes,
+and stages the four installers and their SHA-256 values in a draft.
+It checks the uploaded names, sizes and digests before publishing as **Latest**.
+GitHub supplies the two source archives. No local installer transfer or
+rebuild is required.
+
+Retry with the same inputs to resume a matching draft or verify an existing
+release. Conflicting tags, unexpected assets and mismatched checksums stop
+publication. The workflow never moves tags or replaces uploaded files.
 
 The Linux job rebuilds the existing pinned solver archives with the documented
 toolchain, then prepares them locally. File or archive hash differences fail

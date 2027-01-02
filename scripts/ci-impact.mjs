@@ -96,6 +96,7 @@ const related = [
     /^\.github\/workflows\/release-build\.yml$/,
     ['ci-preparation', 'release-artifacts', 'solver-release'],
   ],
+  [/^\.github\/workflows\/release-publish\.yml$/, ['release-publish']],
   [/^scripts\/build-format\.mjs$/, ['core/project', 'owned-validation', 'ajv-length-guard']],
   [
     /^(?:examples\/|resources\/example-catalog\/|scripts\/build-home-previews\.mjs$)/,

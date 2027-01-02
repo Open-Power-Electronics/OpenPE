@@ -1,0 +1,48 @@
+name: Publish desktop release
+run-name: Publish OpenPE ${{ inputs.version }} from build ${{ inputs.build_run_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Reviewed numeric version without the v prefix
+        required: true
+        type: string
+      build_run_id:
+        description: Successful Release build run ID on main
+        required: true
+        type: string
+      source_sha:
+        description: Full commit SHA of the reviewed build
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: desktop-release-publication
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'Open-Power-Electronics/OpenPE' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Verify the build, tag its commit and publish the four installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          BUILD_RUN_ID: ${{ inputs.build_run_id }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: node scripts/release-publish.mjs

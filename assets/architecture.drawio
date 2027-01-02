@@ -1,6 +1,6 @@
 <mxfile host="65bd71144e">
     <diagram id="openpe-architecture" name="Architecture">
-        <mxGraphModel dx="1683" dy="1122" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1360" pageHeight="1110" background="#ffffff" math="0" shadow="0">
+        <mxGraphModel dx="1683" dy="1122" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1360" pageHeight="1190" background="#ffffff" math="0" shadow="0">
             <root>
                 <mxCell id="0"/>
                 <mxCell id="1" parent="0"/>
@@ -102,6 +102,9 @@
                 </mxCell>
                 <mxCell id="step" parent="1" style="rounded=1;html=0;whiteSpace=wrap;fontFamily=Arial;fontSize=15;fontColor=#202020;fillColor=#ffffff;strokeColor=#bdbdbd;strokeWidth=1;shadow=0;arcSize=8;fontStyle=0;align=center;verticalAlign=middle;spacing=6;" value="Design / manufacturing export&#xa;XML · DXF · STEP · OpenSCAD · CSV&#xa;CAM ZIP · Gerber contour index" vertex="1">
                     <mxGeometry height="66" width="290" x="980" y="1020" as="geometry"/>
+                </mxCell>
+                <mxCell id="desktop-releases" parent="1" style="rounded=1;html=0;whiteSpace=wrap;fontFamily=Arial;fontSize=15;fontColor=#202020;fillColor=#fafafa;strokeColor=#bdbdbd;align=center;verticalAlign=middle;" value="GitHub Actions · Release build → Three platform artifacts → Manual publication → Verify SHA-256 → Tag source commit → Verify four draft assets → GitHub Release" vertex="1">
+                    <mxGeometry height="44" width="1190" x="80" y="1120" as="geometry"/>
                 </mxCell>
                 <mxCell id="human-gui" edge="1" parent="1" source="human" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;strokeColor=#848484;strokeWidth=1.5;endArrow=block;endFill=1;startArrow=none;startFill=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontFamily=Arial;fontSize=12;fontColor=#5c5c5c;labelBackgroundColor=#fafafa;" target="gui" value="">
                     <mxGeometry relative="1" as="geometry"/>
